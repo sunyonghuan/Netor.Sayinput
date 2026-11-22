@@ -1,0 +1,27 @@
+# 忽略任意层级以点开头的文件与目录（含 .madorin、.tfs、.tmp、.vs 等）
+.*
+# 忽略规则自身必须入库，便于审计
+# 换行与文本归一化策略，避免 CRLF/LF 反复变更（autocrlf 环境下必要）
+!.gitattributes
+# 按需放行的配置项（确实需要时再启用以未注释形式提交）
+# !.editorconfig
+# !.github/
+# !.github/
+
+# 模型资产：体积大（约 1.6 GB），按 06-推理引擎方案 从制品库/发行包获取，不入库
+/models/
+# 静态资源与素材（图标、提示音等），体积大且可重建，不入库
+/resources/
+
+# 常规生成物与 IDE 临时文件
+bin/
+obj/
+node_modules/
+*.user
+*.suo
+*.log
+
+# 构建与发布中间产物（build/ 目录内的脚本本身仍需入库）
+build/bin/
+build/obj/
+releases/
