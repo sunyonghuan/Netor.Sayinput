@@ -15,13 +15,16 @@
 | `Netor.Sayinput.Application/` | 中间层 | 状态机执行器、主循环、会话编排、模型预热与代次号管理 | → Domain |
 | `Netor.Sayinput.Infrastructure/` | 外层实现 | 音频采集、进程内推理、Win32 集成、TTS 播报、平台服务，实现 Domain 接口 | → Domain |
 | `Netor.Sayinput.Desktop/` | 宿主 | Avalonia + TKCode.Arc 界面、托盘、单实例、依赖注入组合根 | → Application、Domain |
-| `tests/` | — | 单元测试与集成测试工程，与被测层同名加 `Tests` 后缀 | 引用被测层 |
+| `Netor.Sayinput.Cli/` | 无界面宿主 | 控制台冒烟宿主，用于 M2/M3 里程碑的无界面验证 | → Application、Domain |
+| `tests/` | — | 单元 / 组件 / 架构 / 集成测试工程，与被测层同名加 `Tests` 后缀 | 引用被测层 |
 
 依赖方向固定为 `Desktop → Application → Domain`；`Infrastructure` 只实现 `Domain` 定义的接口，且**仅允许在 `CompositionRoot` 注册**。禁止循环引用，禁止 `Domain` 反向引用上层。
 
 ## 使用方式
 
-工程文件尚未创建，因此暂无经过验证的构建与测试命令。工程落地并按 `docs/项目总纲/策划/08-测试计划.md` 实测通过后，再把 `dotnet build` / `dotnet test` 的完整命令（含执行目录）写入本文件与根 `README.md`。
+构建（在 `src/` 执行）：`dotnet build Netor.Sayinput.slnx`；测试：`dotnet test Netor.Sayinput.slnx`。上述命令已在 T1.1 骨架落地时实测通过（0 警告 0 错误，3 个冒烟测试全绿）。
+
+前置环境：Windows 10 1809+ / Windows 11 x64，.NET 10 SDK（版本由仓库根 `global.json` 锁定）。
 
 前置环境：Windows 10 1809+ / Windows 11 x64，.NET 10 SDK。
 

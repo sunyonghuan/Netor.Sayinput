@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Netor.Sayinput.Desktop</RootNamespace>
+    <AssemblyName>Netor.Sayinput.Desktop</AssemblyName>
+    <!-- T1.1 骨架阶段暂为类库；引入 Avalonia 后改为 WinExe -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Netor.Sayinput.Application\Netor.Sayinput.Application.csproj" />
+    <ProjectReference Include="..\Netor.Sayinput.Domain\Netor.Sayinput.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

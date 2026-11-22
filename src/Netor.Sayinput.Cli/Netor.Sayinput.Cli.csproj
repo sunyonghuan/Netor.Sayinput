@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Netor.Sayinput.Cli</RootNamespace>
+    <AssemblyName>Netor.Sayinput.Cli</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Netor.Sayinput.Application\Netor.Sayinput.Application.csproj" />
+    <ProjectReference Include="..\Netor.Sayinput.Domain\Netor.Sayinput.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

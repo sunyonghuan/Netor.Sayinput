@@ -13,6 +13,8 @@
 | --- | --- | --- |
 | `Netor.Sayinput.Domain.Tests/` | 状态机转移、命令词匹配、置信度过滤、文本规则 | 否 |
 | `Netor.Sayinput.Application.Tests/` | 会话编排、预热代次号、提醒与催办流程 | 否，外部依赖用伪实现 |
+| `Netor.Sayinput.Infrastructure.Tests/` | 组件测试：真实 IO 桩推理（音频切句、配置、日志等） | 否 |
+| `Netor.Sayinput.Architecture.Tests/` | 分层规则校验（AT-01..15） | 否 |
 | `Netor.Sayinput.Integration.Tests/` | 真实模型推理、音频采集、UIA 注入、TTS | 是 |
 
 ## 执行约定
@@ -20,7 +22,7 @@
 - 单元测试与集成测试**分开执行**：涉及模型的测试一律归入集成测试，不混入单元测试套件。
 - 测试文件名与被测类型同名加 `Tests` 后缀，例如 `CommandMatcherTests.cs` 对应 `CommandMatcher`。
 - 性能结论必须写明测量条件（硬件、模型是否常驻、样本量），并对照 `docs/项目总纲/策划/01-需求规格说明.md` 的 NFR 目标值。
-- 工程文件尚未创建，暂无经过验证的测试命令；落地并实测后补录到 `src/README.md` 与根 `README.md`。
+- 构建命令（在 `src/` 执行）：`dotnet build Netor.Sayinput.slnx`；测试命令：`dotnet test Netor.Sayinput.slnx`。
 
 ## 维护规则
 

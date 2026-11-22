@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Netor.Sayinput.Architecture.Tests</RootNamespace>
+    <AssemblyName>Netor.Sayinput.Architecture.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" Version="4.2.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Netor.Sayinput.Domain\Netor.Sayinput.Domain.csproj" />
+    <ProjectReference Include="..\..\Netor.Sayinput.Application\Netor.Sayinput.Application.csproj" />
+    <ProjectReference Include="..\..\Netor.Sayinput.Infrastructure\Netor.Sayinput.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Netor.Sayinput.Desktop\Netor.Sayinput.Desktop.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Netor.Sayinput.Domain</RootNamespace>
+    <AssemblyName>Netor.Sayinput.Domain</AssemblyName>
+  </PropertyGroup>
+
+</Project>

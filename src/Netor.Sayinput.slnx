@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/tests/">
+    <Project Path="tests/Netor.Sayinput.Application.Tests/Netor.Sayinput.Application.Tests.csproj" />
+    <Project Path="tests/Netor.Sayinput.Architecture.Tests/Netor.Sayinput.Architecture.Tests.csproj" />
+    <Project Path="tests/Netor.Sayinput.Domain.Tests/Netor.Sayinput.Domain.Tests.csproj" />
+    <Project Path="tests/Netor.Sayinput.Infrastructure.Tests/Netor.Sayinput.Infrastructure.Tests.csproj" />
+    <Project Path="tests/Netor.Sayinput.Integration.Tests/Netor.Sayinput.Integration.Tests.csproj" />
+  </Folder>
+  <Project Path="Netor.Sayinput.Application/Netor.Sayinput.Application.csproj" />
+  <Project Path="Netor.Sayinput.Cli/Netor.Sayinput.Cli.csproj" />
+  <Project Path="Netor.Sayinput.Desktop/Netor.Sayinput.Desktop.csproj" />
+  <Project Path="Netor.Sayinput.Domain/Netor.Sayinput.Domain.csproj" />
+  <Project Path="Netor.Sayinput.Infrastructure/Netor.Sayinput.Infrastructure.csproj" />
+</Solution>

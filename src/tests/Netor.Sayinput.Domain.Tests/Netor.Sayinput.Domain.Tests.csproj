@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Netor.Sayinput.Domain.Tests</RootNamespace>
+    <AssemblyName>Netor.Sayinput.Domain.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" Version="4.2.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Netor.Sayinput.Domain\Netor.Sayinput.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

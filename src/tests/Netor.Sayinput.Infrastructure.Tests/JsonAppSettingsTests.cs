@@ -1,0 +1,115 @@
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using Netor.Sayinput.Domain.Models;
+using Netor.Sayinput.Infrastructure.Platform.Config;
+
+namespace Netor.Sayinput.Infrastructure.Tests;
+
+[TestClass]
+public sealed class JsonAppSettingsTests
+{
+    private string _directory = string.Empty;
+
+    [TestInitialize]
+    public void Setup()
+    {
+        _directory = Path.Combine(Path.GetTempPath(), "sayinput-settings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_directory);
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        if (Directory.Exists(_directory))
+        {
+            Directory.Delete(_directory, recursive: true);
+        }
+    }
+
+    private string ConfigPath => Path.Combine(_directory, "config.json");
+
+    private JsonAppSettings Create(IReadOnlyList<IConfigMigrator>? migrators = null) =>
+        new(ConfigPath, migrators ?? [new V1ToV2ConfigMigrator()], NullLogger<JsonAppSettings>.Instance);
+
+    [TestMethod]
+    public void Ctor_MissingFile_ShouldWriteDefaults()
+    {
+        var settings = Create();
+
+        Assert.IsTrue(File.Exists(ConfigPath), "首次运行应写入默认配置");
+        Assert.AreEqual(2, settings.Current.SchemaVersion);
+        Assert.AreEqual(InputMode.PushToTalk, settings.Current.InputMode);
+    }
+
+    [TestMethod]
+    public void Ctor_MissingKey_ShouldFillDefaultAndPreserveUserValue()
+    {
+        File.WriteAllText(ConfigPath, "{\"schemaVersion\":2,\"autostart\":true}");
+
+        var settings = Create();
+
+        Assert.IsTrue(settings.Current.Autostart, "用户值应保留");
+        Assert.IsTrue(settings.Current.TtsEnabled, "缺失键应回填默认值");
+
+        var json = File.ReadAllText(ConfigPath);
+        Assert.IsTrue(json.Contains("\"ttsEnabled\"", StringComparison.Ordinal), "新增项应补写回盘");
+    }
+
+    [TestMethod]
+    public void Ctor_InvalidJson_ShouldBackupBadAndUseDefaults()
+    {
+        File.WriteAllText(ConfigPath, "{ not valid json ");
+
+        var settings = Create();
+
+        Assert.AreEqual(2, settings.Current.SchemaVersion);
+        Assert.IsTrue(File.Exists(Path.Combine(_directory, "config.bad.json")), "损坏配置应备份为 config.bad.json");
+    }
+
+    [TestMethod]
+    public void Ctor_V1Config_ShouldMigrateToV2()
+    {
+        File.WriteAllText(ConfigPath, "{\"input_mode\":\"voice_wake\",\"ptt_keep_model\":false}");
+
+        var settings = Create();
+
+        Assert.AreEqual(InputMode.VoiceWake, settings.Current.InputMode);
+        Assert.IsFalse(settings.Current.Ptt.KeepModel);
+        Assert.AreEqual(2, settings.Current.SchemaVersion);
+    }
+
+    [TestMethod]
+    public void Ctor_NewerVersion_ShouldThrow()
+    {
+        File.WriteAllText(ConfigPath, "{\"schemaVersion\":99}");
+
+        Assert.ThrowsExactly<InvalidOperationException>(() => Create());
+    }
+
+    [TestMethod]
+    public async Task SaveAsync_ShouldPersistAndReload()
+    {
+        var settings = Create();
+        var next = settings.Current with { Autostart = true };
+
+        await settings.SaveAsync(next, CancellationToken.None);
+
+        var json = File.ReadAllText(ConfigPath);
+        Assert.IsTrue(json.Contains("\"autostart\": true", StringComparison.Ordinal), "应 camelCase + 2 空格缩进序列化");
+
+        settings.Reload();
+        Assert.IsTrue(settings.Current.Autostart);
+    }
+
+    [TestMethod]
+    public void Reload_ShouldRaiseChanged()
+    {
+        var settings = Create();
+        AppOptions? received = null;
+        settings.Changed += (_, o) => received = o;
+
+        settings.Reload();
+
+        Assert.IsNotNull(received);
+    }
+}
