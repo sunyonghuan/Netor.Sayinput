@@ -9,6 +9,11 @@
   <ItemGroup>
     <ProjectReference Include="..\Netor.Sayinput.Application\Netor.Sayinput.Application.csproj" />
     <ProjectReference Include="..\Netor.Sayinput.Domain\Netor.Sayinput.Domain.csproj" />
+    <ProjectReference Include="..\Netor.Sayinput.Infrastructure\Netor.Sayinput.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
   </ItemGroup>
 
 </Project>

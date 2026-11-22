@@ -1,0 +1,55 @@
+using Microsoft.Extensions.DependencyInjection;
+using Netor.Sayinput.Domain.Models;
+using Netor.Sayinput.Infrastructure.Composition;
+using Netor.Sayinput.Infrastructure.Logging;
+using Netor.Sayinput.Infrastructure.Platform.Config;
+
+namespace Netor.Sayinput.Desktop.Composition;
+
+/// <summary>
+/// 唯一的依赖注入组合根（02 §5.2）。把 Domain 接口绑定到 Infrastructure 实现，
+/// 装配日志与配置，并以 ValidateOnBuild / ValidateScopes 校验注册完整性。
+/// 尚未实现的引擎 / 音频 / 回填等组件留待对应阶段补充注册。
+/// </summary>
+public static class CompositionRoot
+{
+    /// <summary>
+    /// 构建服务容器。
+    /// </summary>
+    /// <param name="options">已加载并迁移完成的强类型配置。</param>
+    /// <param name="installDirectory">安装目录（只读资源基准，07 §1.1）。</param>
+    /// <param name="userDataDirectory">用户数据目录（可写数据基准，07 §1.2）。</param>
+    public static IServiceProvider Build(
+        AppOptions options,
+        string installDirectory,
+        string userDataDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(installDirectory);
+        ArgumentNullException.ThrowIfNull(userDataDirectory);
+
+        var services = new ServiceCollection();
+
+        // 配置本身作为单例注入。
+        services.AddSingleton(options);
+
+        // 日志：按 07 §6 文件日志落地到用户数据目录。
+        var logDirectory = ResolveLogDirectory(options, installDirectory, userDataDirectory);
+        services.AddLogging(b => b.AddSayinputFileLogger(logDirectory));
+
+        // 基础设施已落地组件。
+        services.AddSayinputInfrastructure(installDirectory, userDataDirectory);
+
+        return services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true,
+        });
+    }
+
+    private static string ResolveLogDirectory(AppOptions options, string installDirectory, string userDataDirectory)
+    {
+        var resolver = new PathResolver(installDirectory, userDataDirectory);
+        return resolver.ResolveUserData(options.Paths.LogDir);
+    }
+}

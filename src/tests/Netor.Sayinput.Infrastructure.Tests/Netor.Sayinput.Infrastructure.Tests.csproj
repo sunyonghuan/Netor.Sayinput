@@ -8,10 +8,12 @@
 
   <ItemGroup>
     <PackageReference Include="MSTest" Version="4.2.3" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\Netor.Sayinput.Infrastructure\Netor.Sayinput.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Netor.Sayinput.Desktop\Netor.Sayinput.Desktop.csproj" />
   </ItemGroup>
 
 </Project>
