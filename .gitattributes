@@ -9,6 +9,7 @@
 *.ico binary
 *.wav binary
 *.mp3 binary
+*.bin binary
 
 # PowerShell 脚本保持 CRLF 兼容（Windows PowerShell 5.1 对 LF 支持有限）
 *.ps1 text eol=crlf

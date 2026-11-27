@@ -5,4 +5,10 @@
     <AssemblyName>Netor.Sayinput.Domain</AssemblyName>
   </PropertyGroup>
 
+  <!-- 内置读音表：唤醒词转 KWS 音素串用，见 04 §2.2.1 WAKE-C7 与 res/README.md -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\res\kws\pinyin-table.bin"
+                      LogicalName="Netor.Sayinput.Domain.kws.pinyin-table.bin" />
+  </ItemGroup>
+
 </Project>

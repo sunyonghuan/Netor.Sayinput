@@ -21,7 +21,20 @@
 
 ## 文件说明
 
-当前**为空**：源码与界面尚未落地，尚无确定要入库的素材。规划中的内容：
+已入库：
+
+| 资源 | 大小 | 说明 | 生成方式 | 对应文档 |
+| --- | --- | --- | --- | --- |
+| `kws/pinyin-table.bin` | 45457 B | 汉字→声母+带调韵母读音表，供唤醒词转 KWS 音素串。格式 v1，覆盖 U+4E00–U+9FFF 共 20992 字，1379 个音节 | `python scripts/new-pinyin-table.py`（pypinyin 0.55.0 导出） | `04-模块详细设计.md` §2.2.1、`语音唤醒/策划/01-唤醒词关键词生成规范.md` §10 |
+
+`kws/pinyin-table.bin` 细节：
+
+- SHA256：`ea41f241737c026e836b36e8e9df3264c2660bc2496d15ab13f909f2aab73bf8`
+- 编译为嵌入资源，运行时只读，**不落在用户数据目录、不允许用户修改**
+- 不压缩：C# 侧用 `BinaryPrimitives` 直接读定长字段，无解压依赖、无序列化框架、Native AOT 安全
+- 换 pypinyin 版本后必须重生并重跑听觉验证，否则读音可能与已验证样本漂移
+
+规划中（尚未落地）：
 
 | 资源 | 说明 | 对应文档 |
 | --- | --- | --- |
@@ -31,7 +44,12 @@
 
 ## 使用方式
 
-无命令可执行。资源落地后须在 `src/` 工程中配置为 `Resource` 或 `Content` 并说明是否参与 AOT 发布；界面加载路径写进 `05-界面与交互设计.md`。
+唯一可执行命令是重生读音表（在仓库根执行）：
+
+- `python scripts/new-pinyin-table.py` —— 生成并自检，覆盖写入 `res/kws/pinyin-table.bin`
+- `python scripts/new-pinyin-table.py --check` —— 只校验现有表与当前 pypinyin 是否一致，不写文件
+
+其余资源落地后须在 `src/` 工程中配置为 `EmbeddedResource` / `Resource` 或 `Content` 并说明是否参与 AOT 发布；界面加载路径写进 `05-界面与交互设计.md`。
 
 ## 维护规则
 
