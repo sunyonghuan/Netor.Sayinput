@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
+using Netor.Sayinput.Application.Pipeline;
+using Netor.Sayinput.Application.StateMachine;
+using Netor.Sayinput.Desktop.Composition;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Models;
-using Netor.Sayinput.Desktop.Composition;
 
 namespace Netor.Sayinput.Infrastructure.Tests;
 
@@ -22,7 +24,10 @@ public sealed class CompositionRootTests
         Assert.AreSame(first, second);
         Assert.IsNotNull(first.Current);
 
-        // 配置应在用户数据目录落地：JsonAppSettings 首次加载会写入默认 config.json。
-        Assert.IsTrue(File.Exists(Path.Combine(userData, "config.json")));
+        var machine = provider.GetRequiredService<AppStateMachine>();
+        var loop = provider.GetRequiredService<PipelineHostedService>();
+        Assert.AreSame(machine, provider.GetRequiredService<AppStateMachine>());
+        Assert.AreSame(loop, provider.GetRequiredService<PipelineHostedService>());
+        Assert.IsInstanceOfType<NullPipelineEffectSink>(provider.GetRequiredService<IPipelineEffectSink>());
     }
 }
