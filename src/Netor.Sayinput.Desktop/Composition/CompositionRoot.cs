@@ -47,6 +47,8 @@ public static class CompositionRoot
         services.AddSingleton<TextInjectionPipeline>();
         services.AddSingleton<InjectionEventPublisher>();
         services.AddSingleton<AppStateMachine>();
+        services.AddSingleton<IPipelineEffectSink, NullPipelineEffectSink>();
+        services.AddSingleton<PipelineHostedService>();
 
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
