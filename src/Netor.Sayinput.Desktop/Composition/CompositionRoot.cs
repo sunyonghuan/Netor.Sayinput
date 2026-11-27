@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Netor.Sayinput.Application.Injection;
 using Netor.Sayinput.Application.Pipeline;
+using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Infrastructure.Composition;
 using Netor.Sayinput.Infrastructure.Logging;
@@ -45,6 +46,7 @@ public static class CompositionRoot
         services.AddSingleton<PipelineChannel>();
         services.AddSingleton<TextInjectionPipeline>();
         services.AddSingleton<InjectionEventPublisher>();
+        services.AddSingleton<AppStateMachine>();
 
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
