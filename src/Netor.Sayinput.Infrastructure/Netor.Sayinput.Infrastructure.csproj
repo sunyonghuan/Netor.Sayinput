@@ -15,4 +15,8 @@
     <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.15" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Netor.Sayinput.Infrastructure.Tests" />
+  </ItemGroup>
+
 </Project>
