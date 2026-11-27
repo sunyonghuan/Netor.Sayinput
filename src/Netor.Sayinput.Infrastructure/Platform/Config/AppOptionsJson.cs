@@ -10,9 +10,11 @@ namespace Netor.Sayinput.Infrastructure.Platform.Config;
 /// </summary>
 public static class AppOptionsJson
 {
-    public static JsonSerializerOptions Options { get; } = Create();
+    public static AppOptionsJsonContext Context { get; } = new(CreateOptions());
 
-    private static JsonSerializerOptions Create() => new(AppOptionsJsonContext.Default.Options)
+    public static JsonSerializerOptions Options => Context.Options;
+
+    private static JsonSerializerOptions CreateOptions() => new(AppOptionsJsonContext.Default.Options)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };

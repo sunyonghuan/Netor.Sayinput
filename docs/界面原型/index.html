@@ -37,8 +37,9 @@
   --shadow-panel:0 4px 24px rgba(16,24,40,.18);
 }
 
-:root{
-  --c-brand:var(--brand-500); --c-brand-strong:var(--brand-600);
+ :root{
+   --c-brand:var(--brand-500); --c-brand-strong:var(--brand-600);
+   --c-brand-500:var(--brand-500); --c-brand-600:var(--brand-600);
   --c-brand-glow:rgba(20,184,166,.35);
   --c-bg-page:#f4f6f9;
   --c-surface:#ffffff;
@@ -74,7 +75,12 @@ body[data-theme="dark"] .ctl-key kbd{background:var(--c-surface-2);color:var(--c
 body[data-theme="dark"] .appwindow{background:var(--c-surface)}
 body[data-theme="dark"] .appnav{background:var(--c-surface-2)}
 body[data-theme="dark"] .nav-item:hover{background:var(--ink-100);color:var(--c-text)}
-body[data-theme="dark"] .nav-item.active{background:var(--c-surface);color:var(--c-brand-300)}
+ body[data-theme="dark"] .nav-item.active{background:var(--c-surface);color:var(--c-brand-300)}
+ body[data-theme="dark"] .btn.on{background:rgba(20,184,166,.18);border-color:var(--brand-500);color:var(--brand-300)}
+ body[data-theme="dark"] .btn.danger,body[data-theme="dark"] .btn.primary{color:#fff}
+ body[data-theme="dark"] .tag.ok{color:#7ee08a;border-color:#2f5d3a;background:rgba(52,211,153,.12)}
+ body[data-theme="dark"] .tag.warn{color:#ffb4b4;border-color:#6b2f2f;background:rgba(220,53,53,.14)}
+ body[data-theme="dark"] .tag.dim{color:var(--c-text-3)}
 body[data-theme="dark"] .panel{background:linear-gradient(180deg,rgba(22,29,44,.96),rgba(22,29,44,.92));border-color:rgba(255,255,255,.12)}
 body[data-theme="dark"] .panel-body .raw{color:#a7b1c2}
 body[data-theme="dark"] .panel-foot .icon-btn{color:var(--c-text-2)}
@@ -162,18 +168,70 @@ body[data-theme="dark"] .swatch .meta b{color:#e2e8f2}
   padding:8px 16px;border-radius:var(--r-md);border:1px solid var(--c-border-strong);
   background:var(--c-surface);color:var(--c-text);cursor:pointer;transition:.15s}
 .btn:hover{border-color:var(--brand-400);color:var(--c-brand-strong);background:var(--brand-50)}
-.btn.primary{background:var(--c-brand);border-color:var(--c-brand);color:#fff}
+.svg-ico{width:18px;height:18px;display:block;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+.btn.iconly,.icon-btn,.ring,.tm-item,.tb-icon{outline-offset:2px}
+.btn.iconly:focus-visible,.icon-btn:focus-visible,.ring:focus-visible{outline:2px solid var(--c-brand-500);outline-offset:2px}
 .btn.primary:hover{background:var(--c-brand-strong)}
 .btn.danger{background:var(--warn);border-color:var(--warn);color:#fff}
 .btn.danger:hover{opacity:.88}
 .btn.on{background:var(--brand-50);border-color:var(--brand-500);color:var(--c-brand-500)}
 .btn.sm{padding:5px 12px;font-size:12px}
+.svg-ico{width:18px;height:18px;display:block;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+.btn.iconly{width:32px;height:32px;padding:0;justify-content:center}
+.btn.sm.iconly{width:28px;height:28px}
+.btn.iconly .svg-ico{width:16px;height:16px}
+.tag .svg-ico{width:12px;height:12px}
+.taginput .tk .x{display:inline-grid;place-items:center;line-height:0}
+.taginput .tk .svg-ico{width:11px;height:11px}
+.taskbar .tb-icon .svg-ico{width:18px;height:18px}
+.tray-state .tray-ico .svg-ico{width:13px;height:13px;stroke-width:2.2}
+.tray-state .tray-ico.loading .svg-ico{animation:spin 1s linear infinite}
+.tm-item .svg-ico{width:15px;height:15px;flex:none}
 
 .btnbar{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin-bottom:var(--sp-4)}
 .note{font-size:var(--fs-xs);color:var(--c-text-3);margin-top:var(--sp-3)}
 </style>
 </head>
 <body>
+<svg id="icoSprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+<symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3z"/><path d="M18.5 11a6.5 6.5 0 0 1-13 0"/><path d="M12 17.5V21M8.5 21h7"/></symbol>
+<symbol id="i-mic-live" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 14a2.5 2.5 0 0 0 2.5-2.5V6.2a2.5 2.5 0 0 0-5 0v5.3a2.5 2.5 0 0 0 2.5 2.5z"/><path d="M14.4 11.2a5.2 5.2 0 0 1-10.4 0"/><path d="M9.2 16.4V20M6.4 20h5.6"/><path d="M16.6 8a3.5 3.5 0 0 1 0 5.6"/><path d="M18.8 6.2a6 6 0 0 1 0 9.2"/></symbol>
+<symbol id="i-loader" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5a7.5 7.5 0 1 1-6.4 3.6"/></symbol>
+<symbol id="i-dots" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.7" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v5"/><path d="M12 16.2h.01" stroke-width="2.6"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 9.2 16.7 19 7"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M16.2 14.8A6.6 6.6 0 0 1 9.2 4.4 7 7 0 1 0 16.2 14.8z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.2v2.2M12 18.6v2.2M3.2 12h2.2M18.6 12h2.2M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8 5.6 18.4"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 20 4l-6 16-2.4-6.6L4 12z"/><path d="M11.6 13.4 20 4"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 13.5 9 19.2 10.5 13.5 12 12 17.8 10.5 12 4.8 10.5 10.5 9 12 3.2z"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15"/><path d="M9 7V5.2h6V7"/><path d="M7.2 7l.8 12h8l.8-12"/><path d="M10 10.5v5.2M14 10.5v5.2"/></symbol>
+<symbol id="i-chevrons" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10l4-4 4 4"/><path d="M8 14l4 4 4-4"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.2-5.5"/><path d="M20 4.2V8h-3.8"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.2h5.6l1.7 2H20.5V18a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3.5 18V7.2z"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="M8 10.5 12 14.5l4-4"/><path d="M5 19h14"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.2-4.2L15.6 5.4a1.7 1.7 0 0 1 2.4 0l.6.6a1.7 1.7 0 0 1 0 2.4L8.2 18.8 4 20z"/></symbol>
+<symbol id="i-chev-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6 8 12l6 6"/></symbol>
+<symbol id="i-chev-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-replay" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.1-5.2"/><path d="M4.5 4.2V8.5H8.8"/></symbol>
+<symbol id="i-keyboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M12 10h.01M17 10h.01M7 14h10"/></symbol>
+<symbol id="i-wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2M7.5 8v8M12 5v14M16.5 8v8M21 12h-2"/></symbol>
+<symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16v11H4z"/><path d="M4 8l8 6 8-6"/></symbol>
+<symbol id="i-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h3.2L11 6.2v11.6L7.2 14H4z"/><path d="M15 9.2a3.6 3.6 0 0 1 0 5.6"/><path d="M17.3 7a6.4 6.4 0 0 1 0 10"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><path d="M12 2.8V6M12 18v3.2M2.8 12H6M18 12h3.2"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/></symbol>
+<symbol id="i-layout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 9v11"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3.2v2.1M12 18.7v2.1M3.2 12h2.1M18.7 12h2.1M5.7 5.7l1.5 1.5M16.8 16.8l1.5 1.5M18.3 5.7l-1.5 1.5M7.2 16.8 5.7 18.3"/></symbol>
+<symbol id="i-beaker" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5h6"/><path d="M10 3.5v5.2L5.6 17.2A2.2 2.2 0 0 0 7.5 20.5h9a2.2 2.2 0 0 0 1.9-3.3L14 8.7V3.5"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.2V8h3.8"/><path d="M12 8.2V12l2.6 1.6"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 11v5"/><path d="M12 8h.01" stroke-width="2.6"/></symbol>
+<symbol id="i-window" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 9h16"/></symbol>
+<symbol id="i-swap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h11l-3-3"/><path d="M17 16H6l3 3"/></symbol>
+<symbol id="i-sleep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16.2A5 5 0 0 1 8.2 7 5.2 5.2 0 0 0 13 15.6 5 5 0 0 1 4 16.2z"/><path d="M14.2 6h5L14.2 9.2h5"/><path d="M16.2 11.2h3.8l-3.8 2.5h3.8"/></symbol>
+<symbol id="i-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h3.2L11 6.2v11.6L7.2 14H4z"/><path d="M16 9.5l4 4M20 9.5l-4 4"/></symbol>
+<symbol id="i-power" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v7"/><path d="M7.1 6.6a7 7 0 1 0 9.8 0"/></symbol>
+<symbol id="i-win" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="currentColor" stroke="none"/></symbol>
+</svg>
 <style>
 .stage{
   position:relative;border-radius:var(--r-xl);overflow:hidden;border:1px solid rgba(255,255,255,.12);
@@ -205,7 +263,7 @@ body[data-theme="dark"] .swatch .meta b{color:#e2e8f2}
   border:1px solid rgba(255,255,255,.18);
   box-shadow:0 8px 30px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.06);
 }
-.ring .glyph{font-size:20px;color:#fff;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))}
+.ring .glyph{width:24px;height:24px;display:grid;place-items:center;color:#fff;line-height:0;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))}.ring .glyph .svg-ico{width:22px;height:22px}
 .ring .glow{
   position:absolute;inset:-14px;border-radius:50%;pointer-events:none;
   border:2px solid rgba(52,211,191,.55);opacity:.7;
@@ -283,12 +341,14 @@ body[data-theme="dark"] .swatch .meta b{color:#e2e8f2}
 .panel-foot .icon-btn{width:28px;height:28px;border-radius:7px;border:1px solid var(--c-border-strong);
   display:grid;place-items:center;background:#fff;color:var(--c-text-2);cursor:pointer}
 .panel-foot .icon-btn:hover{color:var(--c-brand-500);border-color:var(--brand-400)}
+.panel-foot .btn.iconly{width:28px;height:28px;padding:0}
+.panel-foot .icon-btn .svg-ico{width:15px;height:15px}
 </style>
 
 <div class="topbar">
   <div class="brand"><span class="dot"></span>Sayinput<small>界面原型 · 设计参考标准</small></div>
   <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
-    <button class="btn sm" id="themeToggle" onclick="toggleTheme()" title="FR-UI-12 深浅色跟随系统">🌓 深色</button>
+    <button class="btn sm iconly" id="themeToggle" onclick="toggleTheme()" title="切换为深色" aria-label="切换为深色"><svg class="svg-ico" aria-hidden="true"><use href="#i-moon"/></svg></button>
     <span class="tag brand">对齐 05 / 07 文档</span>
     <span class="tag">Avalonia + TKCode.Arc</span>
   </div>
@@ -360,7 +420,7 @@ body[data-theme="dark"] .swatch .meta b{color:#e2e8f2}
     <div class="section-head">
       <span class="kicker">Color</span>
       <h2>② 配色方案</h2>
-      <p>品牌色取青绿（声波/语音感），语义色严格取自 07 <code>ui.panelTextRgb</code>、<code>ui.panelRawTextRgb</code>、<code>ui.panelHintTextRgb</code>、<code>ui.panelLowConfRgb</code> 默认值。顶栏「🌓」可切换深色主题（FR-UI-12）。</p>
+      <p>品牌色取青绿（声波/语音感），语义色严格取自 07 <code>ui.panelTextRgb</code>、<code>ui.panelRawTextRgb</code>、<code>ui.panelHintTextRgb</code>、<code>ui.panelLowConfRgb</code> 默认值。顶栏月亮图标可切换深色主题（FR-UI-12）。</p>
     </div>
 
     <div class="card card-pad" style="margin-bottom:var(--sp-4)">
@@ -400,7 +460,7 @@ body[data-theme="dark"] .swatch .meta b{color:#e2e8f2}
     <div class="section-head">
       <span class="kicker">U1 · U2</span>
       <h2>③ 悬浮胶囊</h2>
-      <p>常驻右下角（距边 24 逻辑像素）的圆环，随状态变换形态。点击下方按钮切换状态，观察动画差异。</p>
+      <p>常驻右下角（距边 24 逻辑像素）的圆环，随状态变换形态。圆环内是描边图标，不用表情。点击圆环或下方图标切换状态。</p>
     </div>
 
     <div class="stage">
@@ -418,27 +478,27 @@ body[data-theme="dark"] .swatch .meta b{color:#e2e8f2}
             <div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
             <div class="chars"><b>18</b><span>字</span></div>
           </div>
-          <div class="ring" id="ring" onclick="cycleState()">
+          <div class="ring" id="ring" role="button" tabindex="0" aria-label="就绪" onclick="cycleState()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();cycleState();}">
             <span class="glow"></span>
-            <span class="glyph" id="ringGlyph">🎤</span>
+            <span class="glyph" id="ringGlyph"><svg class="svg-ico" aria-hidden="true"><use href="#i-mic"/></svg></span>
           </div>
         </div>
 
         <div class="taskbar">
-          <span class="tb-icon">⊞</span>
-          <span class="tb-icon">📁</span>
-          <span class="tb-icon active">✳</span>
+          <span class="tb-icon" title="开始"><svg class="svg-ico" aria-hidden="true"><use href="#i-win"/></svg></span>
+          <span class="tb-icon" title="资源管理器"><svg class="svg-ico" aria-hidden="true"><use href="#i-folder"/></svg></span>
+          <span class="tb-icon active" title="Sayinput"><svg class="svg-ico" aria-hidden="true"><use href="#i-mic"/></svg></span>
           <div class="tb-clock">16:20<b>2026/11/22</b></div>
         </div>
       </div>
     </div>
 
     <div class="btnbar" style="margin-top:var(--sp-4)">
-      <button class="btn" data-state="idle" onclick="setState('idle')">Idle 就绪</button>
-      <button class="btn" data-state="warming" onclick="setState('warming')">Warming 预热</button>
-      <button class="btn" data-state="speaking" onclick="setState('speaking')">Speaking 说话</button>
-      <button class="btn" data-state="transcribing" onclick="setState('transcribing')">Transcribing 转写</button>
-      <button class="btn" data-state="degraded" onclick="setState('degraded')">Degraded 降级</button>
+      <button class="btn iconly" data-state="idle" onclick="setState('idle')" title="Idle 就绪" aria-label="Idle 就绪"><svg class="svg-ico" aria-hidden="true"><use href="#i-mic"/></svg></button>
+      <button class="btn iconly" data-state="warming" onclick="setState('warming')" title="Warming 预热" aria-label="Warming 预热"><svg class="svg-ico" aria-hidden="true"><use href="#i-loader"/></svg></button>
+      <button class="btn iconly" data-state="speaking" onclick="setState('speaking')" title="Speaking 说话" aria-label="Speaking 说话"><svg class="svg-ico" aria-hidden="true"><use href="#i-mic-live"/></svg></button>
+      <button class="btn iconly" data-state="transcribing" onclick="setState('transcribing')" title="Transcribing 转写" aria-label="Transcribing 转写"><svg class="svg-ico" aria-hidden="true"><use href="#i-dots"/></svg></button>
+      <button class="btn iconly" data-state="degraded" onclick="setState('degraded')" title="Degraded 降级" aria-label="Degraded 降级"><svg class="svg-ico" aria-hidden="true"><use href="#i-alert"/></svg></button>
     </div>
     <p class="note">动画均为 CSS 属性动画实时计算，模拟 05 §5.2 的 A1 呼吸光晕 / A2 心跳环 / A3 波形条 / A4 胶囊展开 / A11 加载扫掠 / A12 三点旋转，不涉及 GIF 或帧序列。</p>
   </section>
@@ -464,12 +524,12 @@ body[data-theme="dark"] .swatch .meta b{color:#e2e8f2}
           <div class="lowconf">这句置信度偏低，请留意识别是否正确。</div>
         </div>
         <div class="panel-foot">
-          <button class="btn primary">发送</button>
-          <button class="btn">整理</button>
-          <button class="btn">清空</button>
+          <button class="btn primary iconly" title="发送" aria-label="发送"><svg class="svg-ico" aria-hidden="true"><use href="#i-send"/></svg></button>
+          <button class="btn iconly" title="整理" aria-label="整理"><svg class="svg-ico" aria-hidden="true"><use href="#i-spark"/></svg></button>
+          <button class="btn iconly" title="清空" aria-label="清空"><svg class="svg-ico" aria-hidden="true"><use href="#i-trash"/></svg></button>
           <span class="spacer"></span>
-          <span class="icon-btn" title="折叠">⇅</span>
-          <span class="icon-btn" title="滚动">⟳</span>
+          <span class="icon-btn" role="button" tabindex="0" title="折叠" aria-label="折叠"><svg class="svg-ico" aria-hidden="true"><use href="#i-chevrons"/></svg></span>
+          <span class="icon-btn" role="button" tabindex="0" title="滚动" aria-label="滚动"><svg class="svg-ico" aria-hidden="true"><use href="#i-refresh"/></svg></span>
         </div>
       </div>
 
@@ -484,7 +544,7 @@ body[data-theme="dark"] .swatch .meta b{color:#e2e8f2}
           <tr><td>圆角</td><td>16 逻辑像素，Win11 叠加系统圆角</td></tr>
           <tr><td>阴影</td><td>轻投影 4px 模糊 8% 黑</td></tr>
         </table>
-        <p class="note">低置信段落自动描边染红并脉动 2 次（A10）。双击正文进入编辑态（Esc 取消 / Ctrl+Enter 保存），工具栏「发送」= 整理 + 回填 + 按 output.autoEnter 回车。</p>
+        <p class="note">低置信段落自动描边染红并脉动 2 次（A10）。双击正文进入编辑态（Esc 取消 / Ctrl+Enter 保存）。工具栏为图标按钮：发送、整理、清空（悬停可见名称）。发送 = 整理 + 回填 + 按 output.autoEnter 回车。</p>
       </div>
     </div>
   </section>
@@ -505,7 +565,7 @@ body[data-theme="dark"] .swatch .meta b{color:#e2e8f2}
 .nav-item:hover{background:var(--ink-100);color:var(--c-text)}
 .nav-item.active{background:var(--c-surface);color:var(--c-brand-500);font-weight:650;
   border-color:var(--c-border);box-shadow:var(--shadow-xs)}
-.nav-item .ico{width:18px;text-align:center;font-size:14px}
+.nav-item .ico{width:18px;height:18px;display:grid;place-items:center;flex:none}.nav-item .ico .svg-ico{width:16px;height:16px}
 
 .appcontent{flex:1;overflow:auto;padding:var(--sp-5)}
 .appcontent .page-title{font-size:var(--fs-xl);font-weight:700;color:var(--ink-900);margin-bottom:2px}
@@ -602,9 +662,9 @@ body[data-theme="dark"] .onboard .ob-title{color:#e2e8f2}
 .dialog .d-title{font-size:var(--fs-lg);font-weight:700;color:var(--ink-900);margin-bottom:6px}
 body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
 .dialog .d-desc{font-size:var(--fs-sm);color:var(--c-text-2);margin-bottom:var(--sp-4)}
-.dialog .d-warn{font-size:var(--fs-sm);color:var(--warn);background:var(--warn-soft);border:1px solid #f2c6c6;
+.dialog .d-warn{display:flex;align-items:flex-start;gap:8px;font-size:var(--fs-sm);color:var(--warn);background:var(--warn-soft);border:1px solid #f2c6c6;
   border-radius:var(--r-sm);padding:8px 12px;margin-bottom:var(--sp-4)}
-.dialog .d-foot{display:flex;justify-content:flex-end;gap:8px}
+.dialog .d-warn .svg-ico{width:16px;height:16px;margin-top:1px;flex:none}
 </style>
 
   <section id="main-window">
@@ -617,21 +677,21 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
     <div class="appwindow">
       <aside class="appnav">
         <div class="nav-title">输入与模型</div>
-        <div class="nav-item active" data-page="input"><span class="ico">⌨️</span>输入</div>
-        <div class="nav-item" data-page="audio"><span class="ico">🎙️</span>音频</div>
-        <div class="nav-item" data-page="polish"><span class="ico">✨</span>整理</div>
-        <div class="nav-item" data-page="output"><span class="ico">📤</span>输出</div>
+        <div class="nav-item active" data-page="input"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-keyboard"/></svg></span>输入</div>
+        <div class="nav-item" data-page="audio"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-wave"/></svg></span>音频</div>
+        <div class="nav-item" data-page="polish"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-spark"/></svg></span>整理</div>
+        <div class="nav-item" data-page="output"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-out"/></svg></span>输出</div>
         <div class="nav-title" style="padding-top:12px">反馈与增强</div>
-        <div class="nav-item" data-page="speech"><span class="ico">🔊</span>播报</div>
-        <div class="nav-item" data-page="hotwords"><span class="ico">🎯</span>热词</div>
-        <div class="nav-item" data-page="reminder"><span class="ico">⏰</span>提醒</div>
+        <div class="nav-item" data-page="speech"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-volume"/></svg></span>播报</div>
+        <div class="nav-item" data-page="hotwords"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-target"/></svg></span>热词</div>
+        <div class="nav-item" data-page="reminder"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-clock"/></svg></span>提醒</div>
         <div class="nav-title" style="padding-top:12px">外观与系统</div>
-        <div class="nav-item" data-page="ui"><span class="ico">🖼️</span>界面</div>
-        <div class="nav-item" data-page="system"><span class="ico">⚙️</span>系统</div>
+        <div class="nav-item" data-page="ui"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-layout"/></svg></span>界面</div>
+        <div class="nav-item" data-page="system"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-gear"/></svg></span>系统</div>
         <div class="nav-title" style="padding-top:12px">其他</div>
-        <div class="nav-item" data-page="env"><span class="ico">🧪</span>运行环境</div>
-        <div class="nav-item" data-page="history"><span class="ico">🕘</span>历史</div>
-        <div class="nav-item" data-page="about"><span class="ico">ℹ️</span>关于</div>
+        <div class="nav-item" data-page="env"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-beaker"/></svg></span>运行环境</div>
+        <div class="nav-item" data-page="history"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-history"/></svg></span>历史</div>
+        <div class="nav-item" data-page="about"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-info"/></svg></span>关于</div>
       </aside>
 
       <div class="appcontent" id="appcontent">
@@ -651,7 +711,7 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
           <div class="fc-title">按住说话（PTT）</div>
           <div class="form-row">
             <div class="fr-label">按键组合<small>支持最多 5 键组合，默认 Win+Alt</small><span class="fr-key">ptt.keys</span></div>
-            <div class="ctl-key"><kbd>Win</kbd><kbd>Alt</kbd><button class="btn sm">改</button></div>
+            <div class="ctl-key"><kbd>Win</kbd><kbd>Alt</kbd><button class="btn sm iconly" title="修改热键" aria-label="修改热键"><svg class="svg-ico" aria-hidden="true"><use href="#i-pencil"/></svg></button></div>
           </div>
           <div class="form-row">
             <div class="fr-label">预录时长<small>按住后回补的前置音频</small><span class="fr-key">ptt.prerollMs</span></div>
@@ -691,7 +751,7 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
           <div class="fc-title">语音唤醒（Voice Wake）</div>
           <div class="form-row">
             <div class="fr-label">唤醒词<small>多词，默认「小咪」</small><span class="fr-key">wake.words</span></div>
-            <div class="taginput"><span class="tk">小咪 <span class="x">×</span></span><span class="tag dim">+ 添加</span></div>
+            <div class="taginput"><span class="tk">小咪 <span class="x" title="移除" aria-label="移除"><svg class="svg-ico" aria-hidden="true"><use href="#i-x"/></svg></span></span><span class="tag dim">+ 添加</span></div>
           </div>
           <div class="form-row">
             <div class="fr-label">唤醒阈值<small>KWS 置信阈值 0.05–0.5</small><span class="fr-key">wake.threshold</span></div>
@@ -788,7 +848,7 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
           <div class="fc-title">热词偏置 <span class="tag">hotwords</span></div>
           <div class="form-row">
             <div class="fr-label">静态术语表<small>安装目录默认 terms.txt</small><span class="fr-key">hotwords.staticFile</span></div>
-            <div class="ctl-file"><span class="path">terms.txt</span><button class="btn sm">浏览…</button></div>
+            <div class="ctl-file"><span class="path">terms.txt</span><button class="btn sm iconly" title="浏览" aria-label="浏览"><svg class="svg-ico" aria-hidden="true"><use href="#i-folder"/></svg></button></div>
           </div>
           <div class="form-row">
             <div class="fr-label">屏幕提词<small>UIA 抓前台窗口上下文，只读不落盘</small><span class="fr-key">hotwords.screenEnabled</span></div>
@@ -878,10 +938,10 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
 
         <div class="form-card" data-pane="env" style="display:none">
           <div class="fc-title">运行环境自检</div>
-          <div class="form-row"><div class="fr-label">ASR 模型 GGUF</div><span class="tag ok">✓ 已就绪</span></div>
-          <div class="form-row"><div class="fr-label">多模态投影 mmproj</div><span class="tag ok">✓ 已就绪</span></div>
-          <div class="form-row"><div class="fr-label">整理 LoRA</div><span class="tag ok">✓ 已就绪</span></div>
-          <div class="form-row"><div class="fr-label">Silero VAD</div><span class="tag ok">✓ 已就绪</span></div>
+          <div class="form-row"><div class="fr-label">ASR 模型 GGUF</div><span class="tag ok"><svg class="svg-ico" aria-hidden="true"><use href="#i-check"/></svg>已就绪</span></div>
+          <div class="form-row"><div class="fr-label">多模态投影 mmproj</div><span class="tag ok"><svg class="svg-ico" aria-hidden="true"><use href="#i-check"/></svg>已就绪</span></div>
+          <div class="form-row"><div class="fr-label">整理 LoRA</div><span class="tag ok"><svg class="svg-ico" aria-hidden="true"><use href="#i-check"/></svg>已就绪</span></div>
+          <div class="form-row"><div class="fr-label">Silero VAD</div><span class="tag ok"><svg class="svg-ico" aria-hidden="true"><use href="#i-check"/></svg>已就绪</span></div>
           <div class="form-row"><div class="fr-label">sherpa-onnx KWS</div><span class="tag warn">未下载</span></div>
           <p class="hint">FR-UI-11：任一 P0 组件缺件时显示红色警告并锁定输入，引导补齐。</p>
         </div>
@@ -890,7 +950,7 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
           <div class="fc-title">历史记录（虚拟化列表，按天分组）</div>
           <div class="hist-toolbar">
             <input id="histSearch" placeholder="检索文本…（FR-UI-08 可检索）" oninput="filterHistory()">
-            <button class="btn sm">导出</button>
+            <button class="btn sm iconly" title="导出" aria-label="导出"><svg class="svg-ico" aria-hidden="true"><use href="#i-download"/></svg></button>
           </div>
           <div id="histList"></div>
           <p class="hint">数据源 <code>history/typed-YYYY-MM-DD.jsonl</code>，字段 t / text / mode / chars / conf / durMs（07 §4.1）。仅渲染可视区，滚动虚拟化。</p>
@@ -980,10 +1040,10 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
     <div class="appwindow" style="height:420px;position:relative">
       <aside class="appnav" style="opacity:.35;pointer-events:none">
         <div class="nav-title">Sayinput</div>
-        <div class="nav-item active"><span class="ico">⌨️</span>输入</div>
-        <div class="nav-item"><span class="ico">🎙️</span>音频</div>
-        <div class="nav-item"><span class="ico">✨</span>整理</div>
-        <div class="nav-item"><span class="ico">⚙️</span>系统</div>
+        <div class="nav-item active"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-keyboard"/></svg></span>输入</div>
+        <div class="nav-item"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-wave"/></svg></span>音频</div>
+        <div class="nav-item"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-spark"/></svg></span>整理</div>
+        <div class="nav-item"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-gear"/></svg></span>系统</div>
       </aside>
       <div class="appcontent" style="opacity:.35">
         <div class="page-title">输入</div>
@@ -1001,17 +1061,17 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
             <span class="chip">语音唤醒 VoiceWake</span>
           </div>
           <div class="ob-foot">
-            <button class="btn sm" id="obPrev">上一步</button>
+            <button class="btn sm iconly" id="obPrev" title="上一步" aria-label="上一步"><svg class="svg-ico" aria-hidden="true"><use href="#i-chev-left"/></svg></button>
             <div style="display:flex;gap:8px">
-              <button class="btn sm" id="obSkip">跳过</button>
-              <button class="btn sm primary" id="obNext">下一步</button>
+              <button class="btn sm iconly" id="obSkip" title="跳过" aria-label="跳过"><svg class="svg-ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+              <button class="btn sm primary iconly" id="obNext" title="下一步" aria-label="下一步"><svg class="svg-ico" aria-hidden="true"><use href="#i-chev-right"/></svg></button>
             </div>
           </div>
         </div>
       </div>
     </div>
     <div class="btnbar" style="margin-top:var(--sp-4)">
-      <button class="btn sm" onclick="resetOnboard()">重新播放引导</button>
+      <button class="btn sm iconly" onclick="resetOnboard()" title="重新播放引导" aria-label="重新播放引导"><svg class="svg-ico" aria-hidden="true"><use href="#i-replay"/></svg></button>
     </div>
     <p class="note">步骤数据仅演示；最终由 ViewModel 驱动，包含模型下载进度、完整性校验（FR-SYS-07）。</p>
   </section>
@@ -1027,21 +1087,21 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
       <div class="card-title">四种状态图标</div>
       <div class="card-sub">就绪 / 说话中 / 加载中 / 降级</div>
       <div class="tray-state" style="margin-bottom:var(--sp-4)">
-        <span class="tray-ico" title="就绪">✓</span>
-        <span class="tray-ico" title="说话中" style="animation:heartbeat .42s infinite">🎤</span>
-        <span class="tray-ico loading" title="加载中">⟳</span>
-        <span class="tray-ico warn" title="降级">⚠</span>
+        <span class="tray-ico" title="就绪"><svg class="svg-ico" aria-hidden="true"><use href="#i-check"/></svg></span>
+        <span class="tray-ico" title="说话中" style="animation:heartbeat .42s infinite"><svg class="svg-ico" aria-hidden="true"><use href="#i-mic-live"/></svg></span>
+        <span class="tray-ico loading" title="加载中"><svg class="svg-ico" aria-hidden="true"><use href="#i-loader"/></svg></span>
+        <span class="tray-ico warn" title="降级"><svg class="svg-ico" aria-hidden="true"><use href="#i-alert"/></svg></span>
       </div>
       <div class="grid g2" style="align-items:start">
         <div class="tray-menu">
           <div class="tm-head">Sayinput · 就绪</div>
-          <div class="tm-item"><span>🪟</span> 打开主界面</div>
-          <div class="tm-item"><span>🔄</span> 切换输入模式<span class="tick">PushToTalk</span></div>
+          <div class="tm-item"><span><svg class="svg-ico" aria-hidden="true"><use href="#i-window"/></svg></span> 打开主界面</div>
+          <div class="tm-item"><span><svg class="svg-ico" aria-hidden="true"><use href="#i-swap"/></svg></span> 切换输入模式<span class="tick">PushToTalk</span></div>
           <div class="tm-sep"></div>
-          <div class="tm-item"><span>😴</span> 立即休眠</div>
-          <div class="tm-item"><span>🔇</span> 暂停播报</div>
+          <div class="tm-item"><span><svg class="svg-ico" aria-hidden="true"><use href="#i-sleep"/></svg></span> 立即休眠</div>
+          <div class="tm-item"><span><svg class="svg-ico" aria-hidden="true"><use href="#i-mute"/></svg></span> 暂停播报</div>
           <div class="tm-sep"></div>
-          <div class="tm-item danger"><span>⏻</span> 退出</div>
+          <div class="tm-item danger"><span><svg class="svg-ico" aria-hidden="true"><use href="#i-power"/></svg></span> 退出</div>
         </div>
         <div class="card" style="box-shadow:none">
           <div class="card-pad">
@@ -1068,8 +1128,8 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
 
     <div class="card card-pad">
       <div class="btnbar" style="margin-bottom:0">
-        <button class="btn danger" onclick="openDialog('clear')">演示：清空缓冲</button>
-        <button class="btn danger" onclick="openDialog('quit')">演示：退出程序</button>
+        <button class="btn danger iconly" onclick="openDialog('clear')" title="演示：清空缓冲" aria-label="演示：清空缓冲"><svg class="svg-ico" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        <button class="btn danger iconly" onclick="openDialog('quit')" title="演示：退出程序" aria-label="演示：退出程序"><svg class="svg-ico" aria-hidden="true"><use href="#i-power"/></svg></button>
       </div>
       <p class="note">退出流程见 03 §16；确认后执行收尾（停采集、停播报、释放模型、清理托盘，FR-SYS-09）。</p>
     </div>
@@ -1144,15 +1204,18 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
   <div class="dialog">
     <div class="d-title" id="dTitle">清空缓冲？</div>
     <div class="d-desc" id="dDesc">将清空文本缓冲与待落盘音频，此操作不可撤销。</div>
-    <div class="d-warn" id="dWarn">⚠ 未发送的语音将整批丢弃，不落盘。</div>
+    <div class="d-warn" id="dWarn"><svg class="svg-ico" aria-hidden="true"><use href="#i-alert"/></svg><span id="dWarnText">未发送的语音将整批丢弃，不落盘。</span></div>
     <div class="d-foot">
-      <button class="btn" onclick="closeDialog()">取消</button>
-      <button class="btn danger" id="dConfirm">确认清空</button>
+      <button class="btn" onclick="closeDialog()"><svg class="svg-ico" aria-hidden="true"><use href="#i-x"/></svg>取消</button>
+      <button class="btn danger" id="dConfirm"><svg class="svg-ico" aria-hidden="true"><use href="#i-trash"/></svg>确认清空</button>
     </div>
   </div>
 </div>
 
 <script>
+function ico(id){return '<svg class="svg-ico" aria-hidden="true"><use href="#'+id+'"/></svg>';}
+function setIconButton(el,id,label){el.classList.add('iconly');el.setAttribute('aria-label',label);el.title=label;el.innerHTML=ico(id);}
+function setIconLabel(el,id,label){el.setAttribute('aria-label',label);el.innerHTML=ico(id)+'<span>'+label+'</span>';}
 const STATES = ['idle','warming','speaking','transcribing','degraded'];
 let idx = 0;
 function setState(s){
@@ -1172,8 +1235,14 @@ function apply(){
   capsule.className = 'capsule';
   ring.classList.add(s);
   if(s==='speaking'){ capsule.classList.add('speaking'); }
-  const map = {idle:'🎤',warming:'⏳',speaking:'🎙️',transcribing:'…',degraded:'⚠️'};
-  glyph.textContent = map[s];
+  const map = {idle:'i-mic',warming:'i-loader',speaking:'i-mic-live',transcribing:'i-dots',degraded:'i-alert'};
+  const names = {idle:'就绪',warming:'预热中',speaking:'说话中',transcribing:'转写中',degraded:'降级'};
+  glyph.innerHTML = '<svg class="svg-ico" aria-hidden="true"><use href="#'+map[s]+'"/></svg>';
+  ring.setAttribute('role','button');
+  ring.setAttribute('aria-label', names[s]);
+  document.querySelectorAll('.btnbar [data-state]').forEach(b=>{
+    b.classList.toggle('on', b.dataset.state === s);
+  });
 }
 apply();
 
@@ -1258,7 +1327,9 @@ function paintOnboard(){
   else { body = '<div style="height:8px;border-radius:4px;background:var(--ink-200);overflow:hidden"><div style="width:72%;height:100%;background:var(--c-brand)"></div></div><p class="hint" style="margin-top:8px">加载中 72% · 本地推理，无需联网</p>'; }
   document.getElementById('obBody').innerHTML = body;
   document.getElementById('obPrev').style.visibility = obStep===0 ? 'hidden' : 'visible';
-  document.getElementById('obNext').textContent = obStep===2 ? '完成' : '下一步';
+  setIconButton(document.getElementById('obPrev'),'i-chev-left','上一步');
+  setIconButton(document.getElementById('obNext'), obStep===2 ? 'i-check' : 'i-chev-right', obStep===2 ? '完成' : '下一步');
+  setIconButton(document.getElementById('obSkip'),'i-x','跳过');
   document.getElementById('obSkip').style.display = o.skip===false ? 'none' : 'inline-flex';
 }
 function resetOnboard(){ obStep=0; paintOnboard(); }
@@ -1272,13 +1343,13 @@ function openDialog(kind){
   if(kind==='clear'){
     document.getElementById('dTitle').textContent = '清空缓冲？';
     document.getElementById('dDesc').textContent = '将清空文本缓冲与待落盘音频，此操作不可撤销。';
-    document.getElementById('dWarn').textContent = '⚠ 未发送的语音将整批丢弃，不落盘。';
-    document.getElementById('dConfirm').textContent = '确认清空';
+    document.getElementById('dWarnText').textContent = '未发送的语音将整批丢弃，不落盘。';
+    setIconLabel(document.getElementById('dConfirm'),'i-trash','确认清空');
   } else {
     document.getElementById('dTitle').textContent = '退出 Sayinput？';
     document.getElementById('dDesc').textContent = '将停止采集、播报与推理，释放模型资源。';
-    document.getElementById('dWarn').textContent = '⚠ 缓冲中未发送的文字将丢失。';
-    document.getElementById('dConfirm').textContent = '确认退出';
+    document.getElementById('dWarnText').textContent = '缓冲中未发送的文字将丢失。';
+    setIconLabel(document.getElementById('dConfirm'),'i-power','确认退出');
   }
   mask.classList.add('open');
 }
@@ -1288,8 +1359,8 @@ document.getElementById('dConfirm').onclick = closeDialog;
 function toggleTheme(){
   const b = document.body;
   const btn = document.getElementById('themeToggle');
-  if(b.dataset.theme === 'dark'){ b.dataset.theme = ''; btn.textContent = '🌓 深色'; }
-  else { b.dataset.theme = 'dark'; btn.textContent = '☀️ 浅色'; }
+  if(b.dataset.theme === 'dark'){ b.dataset.theme = ''; setIconButton(btn,'i-moon','切换为深色'); }
+  else { b.dataset.theme = 'dark'; setIconButton(btn,'i-sun','切换为浅色'); }
 }
 </script>
 </body>

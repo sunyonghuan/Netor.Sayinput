@@ -30,20 +30,20 @@
 
 | 项 | 选型 |
 | --- | --- |
-| 语言与运行时 | C# / .NET 10（x64） |
+| 语言与运行时 | C# / .NET 10 |
 | 界面 | Avalonia + TKCode.Arc UI，MVVM，原生绘制 |
-| 音频 | WASAPI 采集 + Silero VAD v5（`silero_vad.onnx`） |
+| 音频 | 按平台适配采集 + Silero VAD v5（`silero_vad.onnx`） |
 | 推理 | 进程内 GGUF（LLamaSharp 系）；Qwen3-ASR-1.7B IQ4_NL + mmproj，整理为合一 LoRA |
 | 唤醒 | sherpa-onnx 流式 KWS（可选） |
-| 系统集成 | 低级键盘钩子、UIA 焦点定位、剪贴板注入、单实例、任务计划自启 |
-| 语音播报 | 委托 `md-tts`，失败降级 Windows SAPI（`System.Speech`） |
-| 目标平台 | Windows 10 1809+ / Windows 11 x64 |
+| 系统集成 | 按平台适配低级键盘/全局快捷键、焦点定位、剪贴板注入、单实例、自启 |
+| 语音播报 | 跨平台 TTS 适配；Windows SAPI 仅作为 Windows 后备 |
+| 目标平台 | Windows x64、macOS x64/Arm64、Linux x64/Arm64（Linux 覆盖 X11 与 Wayland） |
 
 ### 2.4 核心范围与硬约束
 
-在范围内：按住说话（PTT）、语音唤醒、VAD 切句、ASR 转写与置信度过滤、四人格文本整理、面板缓冲与手改、命令词、UIA 焦点回填、语音反馈与回声抑制、定时提醒与催办、热词偏置、悬浮胶囊与设置页、系统集成。
+在范围内：按住说话（PTT）、语音唤醒、VAD 切句、ASR 转写与置信度过滤、四人格文本整理、面板缓冲与手改、命令词、跨平台焦点回填与复制降级、语音反馈与回声抑制、定时提醒与催办、热词偏置、悬浮胶囊与设置页、系统集成。
 
-不在范围内：跨平台、云端 ASR / LLM、多语言界面、移动端 / Web、账号体系、富文本。
+不在范围内：云端 ASR / LLM、多语言界面、移动端 / Web、账号体系、富文本。
 
 硬约束（违反即为设计错误）：
 
@@ -53,7 +53,9 @@
 4. **TTS 必须后台异步**：合成与播放不得阻塞 UI 线程与音频采集线程；TTS 只合成，播放由应用自己控制起止（否则回声抑制失效）。
 5. **依赖只能向内**：Desktop → Application → Domain；Infrastructure 实现 Domain 接口，仅允许在 `CompositionRoot` 注册。
 6. **状态机转移必须有单元测试**：这是重写唯一无法从旧代码照抄的部分。
-7. **流程必须用 Mermaid 表达**：禁止文字流程图与截图替代。
+7. **首版平台与发布目标固定**：`win-x64`、`osx-x64`、`osx-arm64`、`linux-x64`、`linux-arm64`；Linux 必须覆盖 X11 与 Wayland。
+8. **首版正式发布必须 Native AOT**：所有目标 RID 均须 Self-Contained + Native AOT；平台权限不足或协议不允许自动注入时，必须保留复制到剪贴板并提示手动粘贴的降级路径。
+9. **流程必须用 Mermaid 表达**：禁止文字流程图与截图替代。
 
 ## 3. 文档地图
 
@@ -159,6 +161,7 @@ docs/<功能名称>/
 - C# 文件名与主要类型同名；测试文件名与类型同名加 `Tests` 后缀（`CommandMatcherTests.cs`）。
 - 线程与 Channel 约束、`IHostedService` 生命周期按 `02 §6` 执行；钩子回调内不得做耗时操作。
 - Native AOT 兼容要求按 `04 §4.4`：避免动态反射、动态代码生成与不受支持的序列化路径。
+- **System.Text.Json 防遗漏**：新增或修改 JSON 类型、集合根类型或多态运行时类型时，须在对应 `JsonSerializerContext` 用 `[JsonSerializable]` 显式登记所需类型；序列化和反序列化调用须传入源生成的 `JsonTypeInfo` 或上下文，不能仅传 `JsonSerializerOptions` 指望运行时反射。检查嵌套类型、`object`/多态实际类型和转换器，保留既定 JSON 格式；新增测试覆盖往返与相关运行时类型，并在正式 AOT 发布及运行验证中检查，禁止以压制 IL2026/IL3050 代替修复。
 
 ### 6.2 验证
 

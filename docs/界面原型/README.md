@@ -22,6 +22,15 @@
 - 四人格 PolishMode：Light / Deep / Mail / GenZ
 - 动效规范 A1–A14（CSS 动画模拟，仅示意，非 GIF）
 
+## 图标规范
+
+- 纯图标按钮（发送 / 整理 / 清空 / 浏览 / 导出 / 引导翻页 / 主题切换 / 托盘状态 / 导航项）一律用**描边图标**，不用 emoji、不用字符替代品（`⇅`、`⟳`、`✓`、`⚠`、`⊞` 一律禁止）。
+- 原型用 `<svg id="icoSprite">` 内的 `<symbol>` 定义图标，全部以 `<use href="#i-*">` 引用；图标统一 `viewBox="0 0 24 24"`、`stroke="currentColor"`、`stroke-width="1.75"`、圆角线帽。
+- 图标颜色一律继承 `currentColor`，不在 SVG 里写死颜色；深色主题下由 `body[data-theme="dark"]` 的变量自动跟随。
+- 图标化后仍必须保留 `title` + `aria-label`（悬停可见名称、读屏可读），危险操作（清空 / 退出）保留文字确认按钮。
+- 悬浮胶囊圆环内的状态图标随状态切换：`i-mic` 就绪 / `i-loader` 预热 / `i-mic-live` 说话 / `i-dots` 转写 / `i-alert` 降级。
+- **落地映射**：最终 Avalonia 实现改用 Arc 内置符号字体绘制，不引入 PNG 图标集；原型的内联 SVG 只作为形状与线宽参考。
+
 ## 注意
 
 - 原型是**视觉参考**，用于对齐配色、布局、圆角、阴影、动效方向；最终实现须用 Avalonia + Arc 原生绘制（禁 WebView2、禁 GIF）。

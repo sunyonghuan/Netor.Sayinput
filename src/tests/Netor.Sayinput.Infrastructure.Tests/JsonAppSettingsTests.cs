@@ -102,6 +102,54 @@ public sealed class JsonAppSettingsTests
     }
 
     [TestMethod]
+    public async Task ConfigSerialization_ShouldPreserveChineseAndNestedValues()
+    {
+        var settings = Create();
+        var next = settings.Current with
+        {
+            Autostart = true,
+            Paths = settings.Current.Paths with { RemindersFile = "提醒.json" },
+        };
+
+        await settings.SaveAsync(next, CancellationToken.None);
+
+        var json = File.ReadAllText(ConfigPath);
+        Assert.IsTrue(json.Contains("提醒.json", StringComparison.Ordinal), "中文路径不得转义");
+        Assert.IsTrue(json.Contains("\"paths\"", StringComparison.Ordinal), "嵌套属性应使用 camelCase");
+        var restored = settings.Reload();
+        Assert.IsTrue(restored.Autostart);
+        Assert.AreEqual("提醒.json", restored.Paths.RemindersFile);
+    }
+
+    [TestMethod]
+    public void Ctor_MissingKey_ShouldPreserveUnknownJsonWhenWritingDefaults()
+    {
+        File.WriteAllText(ConfigPath, "{\"schemaVersion\":2,\"unknown\":{\"label\":\"自定义\",\"items\":[1,true]}}");
+
+        _ = Create();
+
+        using var document = JsonDocument.Parse(File.ReadAllText(ConfigPath));
+        var unknown = document.RootElement.GetProperty("unknown");
+        Assert.AreEqual("自定义", unknown.GetProperty("label").GetString());
+        Assert.AreEqual(1, unknown.GetProperty("items")[0].GetInt32());
+        Assert.IsTrue(unknown.GetProperty("items")[1].GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task SaveAsync_ShouldPreserveUnknownJson()
+    {
+        File.WriteAllText(ConfigPath, "{\"schemaVersion\":2,\"unknown\":{\"label\":\"保留\"}}");
+        var settings = Create();
+
+        await settings.SaveAsync(settings.Current with { Autostart = true }, CancellationToken.None);
+
+        using var document = JsonDocument.Parse(File.ReadAllText(ConfigPath));
+        Assert.AreEqual("保留", document.RootElement.GetProperty("unknown").GetProperty("label").GetString());
+        Assert.IsTrue(document.RootElement.GetProperty("autostart").GetBoolean());
+    }
+
+
+    [TestMethod]
     public void Reload_ShouldRaiseChanged()
     {
         var settings = Create();

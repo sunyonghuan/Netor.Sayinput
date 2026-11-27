@@ -35,10 +35,33 @@ public sealed class JsonAppSettings : IAppSettings
 
     public event EventHandler<AppOptions>? Changed;
 
-    public Task SaveAsync(AppOptions options, CancellationToken ct)
+    public async Task SaveAsync(AppOptions options, CancellationToken ct)
     {
-        var json = JsonSerializer.Serialize(options, AppOptionsJson.Options);
-        return AtomicFileWriter.WriteAllTextAsync(_configPath, json, ct);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var serialized = JsonSerializer.SerializeToNode(options, AppOptionsJson.Context.AppOptions)!.AsObject();
+        var merged = serialized;
+        if (File.Exists(_configPath))
+        {
+            try
+            {
+                var existing = JsonNode.Parse(await File.ReadAllTextAsync(_configPath, ct))?.AsObject();
+                if (existing is not null)
+                {
+                    // 已知配置以 options 为准，未知字段从现有文件递归保留。
+                    merged = MergeDefaults(serialized, existing);
+                }
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogWarning(ex, "保存配置时无法解析现有 JSON，将覆盖为当前配置");
+            }
+        }
+
+        await AtomicFileWriter.WriteAllTextAsync(
+            _configPath,
+            merged.ToJsonString(AppOptionsJson.Options),
+            ct);
     }
 
     public AppOptions Reload()
@@ -114,7 +137,7 @@ public sealed class JsonAppSettings : IAppSettings
             WriteJson(merged);
         }
 
-        return JsonSerializer.Deserialize<AppOptions>(merged.ToJsonString(), AppOptionsJson.Options)
+        return JsonSerializer.Deserialize(merged.ToJsonString(), AppOptionsJson.Context.AppOptions)
             ?? new AppOptions();
     }
 
@@ -159,7 +182,7 @@ public sealed class JsonAppSettings : IAppSettings
 
     private void Write(AppOptions options)
     {
-        WriteJson(JsonSerializer.SerializeToNode(options, AppOptionsJson.Options)!.AsObject());
+        WriteJson(JsonSerializer.SerializeToNode(options, AppOptionsJson.Context.AppOptions)!.AsObject());
     }
 
     private void WriteJson(JsonObject json)
@@ -168,7 +191,7 @@ public sealed class JsonAppSettings : IAppSettings
     }
 
     private static JsonObject DefaultJson() =>
-        JsonSerializer.SerializeToNode(new AppOptions(), AppOptionsJson.Options)!.AsObject();
+        JsonSerializer.SerializeToNode(new AppOptions(), AppOptionsJson.Context.AppOptions)!.AsObject();
 
     private static int ReadVersion(JsonObject json)
     {
