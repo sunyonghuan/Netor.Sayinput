@@ -187,7 +187,7 @@ docs/<功能名称>/
 | 术语 | 含义 |
 | --- | --- |
 | PTT | Push To Talk，按住说话；按住组合键录音，松开整理回填 |
-| Voice Wake | 语音唤醒，说唤醒词（默认「小咪」）进入聆听态 |
+| Voice Wake | 语音唤醒，说唤醒词（默认「小月」）进入聆听态 |
 | VAD | Voice Activity Detection，用 Silero VAD v5 判断人声起止并切句 |
 | KWS | Keyword Spotting，sherpa-onnx 流式唤醒词模型 |
 | Segment | VAD 切出的一句话，转写的最小单位 |

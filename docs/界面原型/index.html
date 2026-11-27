@@ -750,8 +750,8 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
         <div class="form-card" data-pane="input">
           <div class="fc-title">语音唤醒（Voice Wake）</div>
           <div class="form-row">
-            <div class="fr-label">唤醒词<small>多词，默认「小咪」</small><span class="fr-key">wake.words</span></div>
-            <div class="taginput"><span class="tk">小咪 <span class="x" title="移除" aria-label="移除"><svg class="svg-ico" aria-hidden="true"><use href="#i-x"/></svg></span></span><span class="tag dim">+ 添加</span></div>
+            <div class="fr-label">唤醒词<small>多词，默认「小月」</small><span class="fr-key">wake.words</span></div>
+            <div class="taginput"><span class="tk">小月 <span class="x" title="移除" aria-label="移除"><svg class="svg-ico" aria-hidden="true"><use href="#i-x"/></svg></span></span><span class="tag dim">+ 添加</span></div>
           </div>
           <div class="form-row">
             <div class="fr-label">唤醒阈值<small>KWS 置信阈值 0.05–0.5</small><span class="fr-key">wake.threshold</span></div>
@@ -1055,7 +1055,7 @@ body[data-theme="dark"] .dialog .d-title{color:#e2e8f2}
         <div class="onboard" id="onboard">
           <div class="steps"><i class="done"></i><i class="done"></i><i></i></div>
           <div class="ob-title" id="obTitle">选择输入模式</div>
-          <div class="ob-desc" id="obDesc">按住说话（PTT）：按住热键说话，松开自动整理回填。语音唤醒：说唤醒词「小咪」进入聆听。</div>
+          <div class="ob-desc" id="obDesc">按住说话（PTT）：按住热键说话，松开自动整理回填。语音唤醒：说唤醒词「小月」进入聆听。</div>
           <div class="chipgroup" id="obBody">
             <span class="chip active">按住说话 PushToTalk</span>
             <span class="chip">语音唤醒 VoiceWake</span>
@@ -1310,7 +1310,7 @@ renderHistory(HIST);
 
 const OB = [
   {t:'授权麦克风', d:'Sayinput 需要访问麦克风采集语音。全程本地处理，音频不离开本机。', body:'mic', skip:false},
-  {t:'选择输入模式', d:'按住说话（PTT）：按住热键说话，松开自动整理回填。语音唤醒：说唤醒词「小咪」进入聆听。', body:'mode'},
+  {t:'选择输入模式', d:'按住说话（PTT）：按住热键说话，松开自动整理回填。语音唤醒：说唤醒词「小月」进入聆听。', body:'mode'},
   {t:'模型就绪', d:'正在本地加载 Qwen3-ASR 与整理模型，首次约需数秒至数十秒。加载完成即可开始说话。', body:'warm', skip:false}
 ];
 let obStep = 0;

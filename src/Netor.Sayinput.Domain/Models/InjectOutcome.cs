@@ -11,9 +11,10 @@ public enum InjectOutcome
 {
     Succeeded,
     CopiedForManualPaste,
+    DeliveryUnknown,
     TargetNotFound,
     TargetIsSelf,
     ClipboardFailed,
     SendInputFailed,
-    DeliveryUnknown,
+    CancelledBeforeDispatch,
 }

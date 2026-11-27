@@ -24,9 +24,7 @@
 
 构建（在 `src/` 执行）：`dotnet build Netor.Sayinput.slnx`；测试：`dotnet test Netor.Sayinput.slnx`。上述命令已在 T1.1 骨架落地时实测通过（0 警告 0 错误，3 个冒烟测试全绿）。
 
-前置环境：Windows 10 1809+ / Windows 11 x64，.NET 10 SDK（版本由仓库根 `global.json` 锁定）。
-
-前置环境：Windows 10 1809+ / Windows 11 x64，.NET 10 SDK。
+前置环境：.NET 10 SDK，版本由仓库根 `global.json` 锁定。构建与开发可在任一目标平台进行；发布目标为 Windows x64、macOS x64/Arm64、Linux x64/Arm64，须逐 RID 在对应原生平台验证（Native AOT 交叉编译不可替代原生验证）。
 
 ## 维护规则
 

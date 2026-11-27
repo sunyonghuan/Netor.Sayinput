@@ -28,7 +28,7 @@ public sealed class AppOptionsSerializationTests
         Assert.IsTrue(options.Ptt.KeepModel);
 
         Assert.IsNotNull(options.Wake);
-        CollectionAssert.AreEqual(new[] { "小咪" }, options.Wake.Words.ToArray());
+        CollectionAssert.AreEqual(new[] { "小月" }, options.Wake.Words.ToArray());
 
         Assert.IsNotNull(options.Asr);
         Assert.AreEqual(AsrEngineKind.InProcess, options.Asr.Engine);
@@ -96,7 +96,7 @@ public sealed class AppOptionsSerializationTests
           "ttsEnabled": true,
           "inputMode": "PushToTalk",
           "ptt": { "keys": ["left windows", "left alt"], "keepModel": true },
-          "wake": { "words": ["小咪"], "threshold": 0.12 },
+                "wake": { "words": ["小月"], "threshold": 0.12 },
           "audio": { "sampleRate": 16000, "vadThreshold": 0.25 },
           "asr": { "engine": "InProcess", "backend": "Auto", "gpuLayers": 99 },
           "polish": { "enabled": true, "mode": "Light" },
