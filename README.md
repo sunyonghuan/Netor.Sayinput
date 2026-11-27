@@ -38,7 +38,6 @@ Sayinput 是语音输入工具 Saymore 的 C# 原生重写版：输入法级桌�
 | `releases/` | 发布产物，可重建 | 整个目录忽略 |
 | `models/` | 模型资产（ASR GGUF、mmproj、整理 LoRA、VAD、KWS），约 1.6 GB | 整个目录忽略 |
 | `resources/` | 体积大、可重建的运行时素材 | 整个目录忽略 |
-| `.tfs/` | 本机 TFS 工作区配置与凭据 | 整个目录忽略 |
 | `.tmp/` | 日志、实验、测试输出等可清理产物 | 整个目录忽略 |
 | `.gitignore`、`.gitattributes` | Git 忽略与换行规则 | 跟踪 |
 
