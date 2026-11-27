@@ -51,4 +51,27 @@ public sealed class PipelineEventTests
         var snapshot = new AppStateSnapshot();
         Assert.AreSame(snapshot, new AppStartedEvent().Apply(snapshot));
     }
+
+    [TestMethod]
+    public void RuntimeCheckFailedEvent_MarksRuntimeMissing()
+    {
+        var missing = new MissingAsset("vad", "VAD", "缺少");
+        var updated = new RuntimeCheckFailedEvent([missing]).Apply(new AppStateSnapshot());
+
+        Assert.IsFalse(updated.Runtime.IsReady);
+        Assert.AreSame(missing, Assert.ContainsSingle(updated.Runtime.Missing));
+    }
+
+    [TestMethod]
+    public void RuntimeCheckPassedEvent_RestoresReadyRuntime()
+    {
+        var failed = new AppStateSnapshot
+        {
+            Runtime = new RuntimeReport(false, [new MissingAsset("vad", "VAD", "缺少")]),
+        };
+
+        var updated = new RuntimeCheckPassedEvent().Apply(failed);
+
+        Assert.AreSame(RuntimeReport.Ready, updated.Runtime);
+    }
 }
