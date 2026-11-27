@@ -4,7 +4,7 @@ namespace Netor.Sayinput.Domain.Models;
 public sealed record OutputOptions
 {
     public bool Paste { get; init; } = true;
-    public bool RestoreClipboard { get; init; } = true;
+    public bool RestoreClipboardAfterSuccessfulInjection { get; init; } = true;
     public bool AutoEnter { get; init; }
     public string TargetWindowTitle { get; init; } = "";
     public string TargetInputName { get; init; } = "";

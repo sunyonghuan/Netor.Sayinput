@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Netor.Sayinput.Application.Injection;
 using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Infrastructure.Composition;
 using Netor.Sayinput.Infrastructure.Logging;
@@ -39,6 +40,7 @@ public static class CompositionRoot
 
         // 基础设施已落地组件。
         services.AddSayinputInfrastructure(installDirectory, userDataDirectory);
+        services.AddSingleton<TextInjectionCoordinator>();
 
         return services.BuildServiceProvider(new ServiceProviderOptions
         {

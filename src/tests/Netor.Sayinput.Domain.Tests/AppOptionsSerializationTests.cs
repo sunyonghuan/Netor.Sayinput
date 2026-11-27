@@ -40,6 +40,7 @@ public sealed class AppOptionsSerializationTests
 
         Assert.IsNotNull(options.Ui);
         CollectionAssert.AreEqual(new[] { 34, 139, 34 }, options.Ui.PanelTextRgb.ToArray());
+        Assert.IsTrue(options.Output.RestoreClipboardAfterSuccessfulInjection);
     }
 
     [TestMethod]
@@ -99,8 +100,7 @@ public sealed class AppOptionsSerializationTests
           "audio": { "sampleRate": 16000, "vadThreshold": 0.25 },
           "asr": { "engine": "InProcess", "backend": "Auto", "gpuLayers": 99 },
           "polish": { "enabled": true, "mode": "Light" },
-          "output": { "paste": true, "restoreClipboard": true },
-          "speech": { "enabled": true, "backend": "Auto" },
+          "output": { "paste": true, "restoreClipboardAfterSuccessfulInjection": true },
           "hotwords": { "staticFile": "terms.txt", "screenEnabled": true },
           "commands": { "send": ["发送", "提交"], "quit": ["退出", "关闭程序"] },
           "reminder": { "idleSeconds": 60 },
@@ -128,6 +128,20 @@ public sealed class AppOptionsSerializationTests
         Assert.AreEqual(240, options.Ui.PanelMaxHeight);
         Assert.IsNotNull(options.Paths);
         Assert.AreEqual("logs", options.Paths.LogDir);
+        Assert.IsNotNull(options.Output);
+        Assert.IsTrue(options.Output.RestoreClipboardAfterSuccessfulInjection);
+    }
+
+    [TestMethod]
+    public void Deserialize_LegacyRestoreClipboardKey_ShouldNotEnableNewSetting()
+    {
+        var json = """{ "schemaVersion": 2, "output": { "restoreClipboard": true } }""";
+
+        var options = JsonSerializer.Deserialize(json, AppOptionsJsonContext.Default.AppOptions);
+
+        Assert.IsNotNull(options);
+        Assert.IsNotNull(options.Output);
+        Assert.IsFalse(options.Output.RestoreClipboardAfterSuccessfulInjection);
     }
 
     [TestMethod]

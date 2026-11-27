@@ -3,6 +3,8 @@ using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Infrastructure.Platform.Config;
 using Netor.Sayinput.Infrastructure.Platform.Shell;
+using Netor.Sayinput.Infrastructure.Platform.Clipboard;
+using Netor.Sayinput.Infrastructure.Platform.Injection;
 
 namespace Netor.Sayinput.Infrastructure.Composition;
 
@@ -42,6 +44,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton(sp => new CrashRecovery(
             Path.Combine(userDataDirectory, "logs")));
         services.AddSingleton<CrashHandler>();
+
+        services.AddSingleton<IClipboardService, WindowsClipboardService>();
+        services.AddSingleton<ITextInjector, WindowsTextInjector>();
 
         return services;
     }

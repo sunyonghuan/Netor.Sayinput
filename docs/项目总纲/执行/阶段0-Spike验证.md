@@ -27,8 +27,12 @@
 | T0.2 交叉平台运行环境 | 当前主机为 Windows，四个非 Windows RID 的 AOT publish 均因 `Cross-OS native compilation is not supported` 失败 | 对应系统或 CI 完成发布、启动验证并保存日志 |
 | T0.4 依赖包来源未定 | TKCode.Arc、音频和推理原生库的包源、版本、许可证与 RID 支持尚未确认 | 调研并锁定版本；新增依赖按仓库规范记录授权 |
 | Native AOT 兼容性 | 当前生产项目尚未接入 Avalonia/Arc、音频及推理依赖 | 最小宿主与正式依赖逐 RID 发布通过，禁止以 ReadyToRun 替代 |
-| T0.3 回填契约缺口 | `04 §1.4` 的结果类型未明确表示已复制但未注入；`03 §12` 焦点缺失未覆盖复制降级 | 架构师确认结果语义、失败与剪贴板恢复策略，并同步总纲契约和流程 |
-| T0.3 实测前提 | 当前源码未发现文本注入及剪贴板实现；macOS/Linux 桌面环境未提供 | 按已确认契约准备验证宿主和对应环境；权限验证需要可交互桌面 |
+| T0.3 平台回填实测前提 | 当前源码未发现文本注入及剪贴板实现；macOS/Linux 桌面环境未提供 | 按已同步契约实现并准备对应可交互环境；权限验证需要可交互桌面 |
+| T0.2 跨 OS RID runner | Windows 不支持原生编译 macOS/Linux AOT，仓库当前未发现 CI workflow 或可用目标系统 runner | 为 macOS 与 Linux x64/Arm64 配置对应原生 runner，在目标 OS 执行 restore/publish/产物检查/启动 smoke，保存日志；Linux 分别覆盖 X11 与 Wayland 会话验证 |
+
+## T0.3 回填契约决策
+
+已解除设计契约与配置命名阻塞：配置使用 `restoreClipboardAfterSuccessfulInjection`，旧键不兼容、不迁移；无焦点、权限拒绝或注入失败时应尝试复制，复制成功返回 `CopiedForManualPaste`、保留面板缓冲、提示手动粘贴，不自动回车、不登记已回填历史/热词或已发送音频；复制失败同样保留缓冲并明确提示。仅成功注入可按配置回车并执行成功后的登记。当前已落地 Domain 契约与回归测试，但尚无 Infrastructure 平台注入器、剪贴板适配或 Application 编排实现，尚无平台实测。完整定义见 `../策划/02-系统架构设计.md`、`03-工作流程设计.md` §12 与 `04-模块详细设计.md` §1.4/§2.4。
 
 ## 关联
 
