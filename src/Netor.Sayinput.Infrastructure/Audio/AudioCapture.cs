@@ -5,7 +5,7 @@ using Netor.Sayinput.Domain.Models;
 namespace Netor.Sayinput.Infrastructure.Audio;
 
 /// <summary>
-/// 采集编排：门控、预录、设备切换与有界入队。回调路径只做这些事（02 §6.1 T1、03 §8.1、§8.3）。
+/// 采集编排：回声门控、PTT 门控、预录、设备切换与有界入队。回调路径只做这些事（02 §6.1 T1、03 §8.1、§8.3、§13.2）。
 /// 不切句、不投递 PipelineEvent、不写日志。
 /// </summary>
 public sealed class AudioCapture : IAudioCapture
@@ -13,6 +13,7 @@ public sealed class AudioCapture : IAudioCapture
     private readonly IAudioSource _source;
     private readonly AudioBlockQueue _queue;
     private readonly IPrerollBuffer? _preroll;
+    private readonly IEchoGuard? _echo;
     private readonly object _gate = new();
     private string? _deviceId;
     private int _pttGate;
@@ -29,13 +30,15 @@ public sealed class AudioCapture : IAudioCapture
         IAudioSource source,
         AudioBlockQueue queue,
         string? deviceId = null,
-        IPrerollBuffer? preroll = null)
+        IPrerollBuffer? preroll = null,
+        IEchoGuard? echo = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(queue);
         _source = source;
         _queue = queue;
         _preroll = preroll;
+        _echo = echo;
         _deviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId;
     }
 
@@ -92,11 +95,14 @@ public sealed class AudioCapture : IAudioCapture
     }
 
     /// <summary>
-    /// 回调入口。门控和唤醒都关闭时只写入预录，不入队。
-    /// PTT 从关到开的第一块，先把预录前置入队，再入队当前块。
+    /// 回调入口。回声静音期直接丢弃，不写预录、不入队。
+    /// 门控和唤醒都关闭时只写入预录。PTT 从关到开的第一块，先前置预录，再入队当前块。
     /// </summary>
     internal bool Accept(AudioBlock block)
     {
+        if (_echo?.IsMutedAt(block.CapturedAt) == true)
+            return false;
+
         var ptt = Volatile.Read(ref _pttGate) != 0;
         var spotting = Volatile.Read(ref _keywordSpottingEnabled) != 0;
         if (!ptt && !spotting)
