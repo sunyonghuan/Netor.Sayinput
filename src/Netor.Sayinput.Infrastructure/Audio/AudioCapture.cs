@@ -5,17 +5,19 @@ using Netor.Sayinput.Domain.Models;
 namespace Netor.Sayinput.Infrastructure.Audio;
 
 /// <summary>
-/// 采集编排：门控、设备切换与有界入队。回调路径只做门控判断和 TryWrite（02 §6.1 T1、03 §8.1）。
+/// 采集编排：门控、预录、设备切换与有界入队。回调路径只做这些事（02 §6.1 T1、03 §8.1、§8.3）。
 /// 不切句、不投递 PipelineEvent、不写日志。
 /// </summary>
 public sealed class AudioCapture : IAudioCapture
 {
     private readonly IAudioSource _source;
     private readonly AudioBlockQueue _queue;
+    private readonly IPrerollBuffer? _preroll;
     private readonly object _gate = new();
     private string? _deviceId;
     private int _pttGate;
     private int _keywordSpottingEnabled;
+    private int _prependPending = 1;
     private int _disposed;
 
     public AudioCapture(IAudioSource source, AudioOptions? options = null)
@@ -23,12 +25,17 @@ public sealed class AudioCapture : IAudioCapture
     {
     }
 
-    public AudioCapture(IAudioSource source, AudioBlockQueue queue, string? deviceId = null)
+    public AudioCapture(
+        IAudioSource source,
+        AudioBlockQueue queue,
+        string? deviceId = null,
+        IPrerollBuffer? preroll = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(queue);
         _source = source;
         _queue = queue;
+        _preroll = preroll;
         _deviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId;
     }
 
@@ -37,7 +44,12 @@ public sealed class AudioCapture : IAudioCapture
     public bool PttGate
     {
         get => Volatile.Read(ref _pttGate) != 0;
-        set => Volatile.Write(ref _pttGate, value ? 1 : 0);
+        set
+        {
+            Volatile.Write(ref _pttGate, value ? 1 : 0);
+            if (!value)
+                Volatile.Write(ref _prependPending, 1);
+        }
     }
 
     public bool KeywordSpottingEnabled
@@ -79,11 +91,25 @@ public sealed class AudioCapture : IAudioCapture
             await StartAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>回调入口。门控关闭时不入队；返回值只表示是否接受，不表示是否丢旧块。</summary>
+    /// <summary>
+    /// 回调入口。门控和唤醒都关闭时只写入预录，不入队。
+    /// PTT 从关到开的第一块，先把预录前置入队，再入队当前块。
+    /// </summary>
     internal bool Accept(AudioBlock block)
     {
-        if (Volatile.Read(ref _pttGate) == 0 && Volatile.Read(ref _keywordSpottingEnabled) == 0)
+        var ptt = Volatile.Read(ref _pttGate) != 0;
+        var spotting = Volatile.Read(ref _keywordSpottingEnabled) != 0;
+        if (!ptt && !spotting)
+        {
+            WritePreroll(block);
             return false;
+        }
+
+        if (ptt && _preroll is not null && Interlocked.Exchange(ref _prependPending, 0) == 1)
+            EnqueuePreroll(block);
+
+        if (!ptt)
+            _preroll?.Clear();
 
         _queue.TryWrite(block);
         return true;
@@ -95,6 +121,28 @@ public sealed class AudioCapture : IAudioCapture
             return;
 
         await _source.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private void WritePreroll(AudioBlock block)
+    {
+        if (_preroll is null || block.Samples.IsEmpty)
+            return;
+
+        _preroll.Write(block.Samples.Span);
+    }
+
+    private void EnqueuePreroll(AudioBlock block)
+    {
+        var snapshot = _preroll!.Snapshot();
+        _preroll.Clear();
+        if (snapshot.IsEmpty)
+            return;
+
+        var capturedAt = block.CapturedAt;
+        if (block.SampleRate > 0)
+            capturedAt -= TimeSpan.FromSeconds(snapshot.Length / (double)block.SampleRate);
+
+        _queue.TryWrite(new AudioBlock(snapshot, block.SampleRate, capturedAt));
     }
 
     private string? CurrentDeviceId()
