@@ -91,8 +91,8 @@ public sealed class DesktopSession : IDisposable
 
     private async Task ConfirmQuitAsync()
     {
-        var dialog = new ConfirmWindow("退出后会停止听写。确认退出？");
-        var owner = _main ?? _overlay;
+        var dialog = new ConfirmWindow("\u9000\u51fa\u540e\u4f1a\u505c\u6b62\u542c\u5199\u3002\u786e\u8ba4\u9000\u51fa\uff1f");
+        Window? owner = _main ?? (Window?)_overlay;
         if (owner is null)
         {
             RequestQuit();

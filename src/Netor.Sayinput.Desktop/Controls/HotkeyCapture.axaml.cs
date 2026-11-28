@@ -13,6 +13,12 @@ public partial class HotkeyCapture : UserControl
     public static readonly StyledProperty<string?> KeysTextProperty =
         AvaloniaProperty.Register<HotkeyCapture, string?>(nameof(KeysText), "left windows + left alt");
 
+    public string? KeysText
+    {
+        get => GetValue(KeysTextProperty);
+        set => SetValue(KeysTextProperty, value);
+    }
+
     public HotkeyCapture()
     {
         InitializeComponent();
@@ -69,7 +75,7 @@ public partial class HotkeyCapture : UserControl
         RefreshLabel();
     }
 
-    private void RefreshLabel() => Label.Text = string.IsNullOrWhiteSpace(KeysText) ? "点击后按下热键" : KeysText;
+    private void RefreshLabel() => Label.Text = string.IsNullOrWhiteSpace(KeysText) ? "\u70b9\u51fb\u540e\u6309\u4e0b\u70ed\u952e" : KeysText;
 
     private static string? Map(Key key) => key switch
     {
