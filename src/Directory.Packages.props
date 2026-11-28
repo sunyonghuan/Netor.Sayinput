@@ -1,0 +1,37 @@
+<Project>
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
+    <PackageVersion Include="MSTest" Version="4.2.3" />
+    <PackageVersion Include="org.k2fsa.sherpa.onnx" Version="1.13.8" />
+    <PackageVersion Include="LLamaSharp" Version="0.30.0" />
+    <PackageVersion Include="LLamaSharp.Backend.Cpu" Version="0.30.0" />
+    <PackageVersion Include="LLamaSharp.Backend.Vulkan" Version="0.30.0" />
+    <PackageVersion Include="LLamaSharp.Backend.Cuda12" Version="0.30.0" />
+    <!-- 05 §9.1：Avalonia 锁定 12.1.6。Arc 1.3.1 要求 12.2，因此钉 1.3.0。 -->
+    <PackageVersion Include="Avalonia" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.FreeDesktop" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.FreeDesktop.AtSpi" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.HarfBuzz" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.Native" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.Remote.Protocol" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.Skia" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.Win32" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.X11" Version="12.1.6" />
+    <PackageVersion Include="Avalonia.BuildServices" Version="11.3.2" />
+    <PackageVersion Include="Avalonia.Angle.Windows.Natives" Version="2.1.27548.20260419" />
+    <PackageVersion Include="TKCode.Arc" Version="1.3.0" />
+    <PackageVersion Include="TKCode.Arc.Core" Version="1.3.0" />
+    <PackageVersion Include="TKCode.Arc.Foundation" Version="1.3.0" />
+  </ItemGroup>
+
+</Project>
