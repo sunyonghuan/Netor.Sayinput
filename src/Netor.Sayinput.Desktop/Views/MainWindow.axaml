@@ -128,7 +128,7 @@
           <arc:Combobox ItemsSource="{Binding Settings.AsrBackends}" SelectedItem="{Binding Settings.Draft.AsrBackend, Mode=TwoWay}" AutomationProperties.Name="计算后端" />
           <TextBlock Text="识别引擎" />
           <arc:Combobox ItemsSource="{Binding Settings.AsrEngines}" SelectedItem="{Binding Settings.Draft.AsrEngine, Mode=TwoWay}" AutomationProperties.Name="识别引擎" />
-          <TextBlock Text="自启开关会写入配置。真正的系统自启项还没接。" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Settings.AutostartMessage}" TextWrapping="Wrap" IsVisible="{Binding Settings.HasAutostartMessage}" />
         </StackPanel>
       </TabItem>
       <TabItem Header="运行环境">

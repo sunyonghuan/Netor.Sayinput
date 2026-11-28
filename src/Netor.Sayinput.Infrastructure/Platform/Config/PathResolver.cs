@@ -2,7 +2,8 @@ namespace Netor.Sayinput.Infrastructure.Platform.Config;
 
 /// <summary>
 /// 路径解析（07 §3.2）：相对路径按基准目录展开，支持环境变量与绝对路径。
-/// 安装目录基准用于模型、提示词、术语表；用户数据基准用于 reminders/history/audio/logs。
+/// 安装目录基准用于模型与提示词。用户数据基准用于 reminders、history、audio、logs。
+/// 术语表的相对路径由热词加载器选择基准。
 /// </summary>
 public sealed class PathResolver
 {

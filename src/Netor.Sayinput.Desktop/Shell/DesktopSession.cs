@@ -55,6 +55,7 @@ public sealed class DesktopSession : IDisposable
         }
 
         _services.GetRequiredService<DirectoryInitializer>().EnsureInitialized();
+        AlignAutostart();
         _overlay = new OverlayWindow { DataContext = Shell };
         _panel = new PanelWindow { DataContext = Shell };
         PlaceOverlay();
@@ -76,6 +77,32 @@ public sealed class DesktopSession : IDisposable
         _ = RunSessionAsync();
         return true;
     }
+    private void AlignAutostart()
+    {
+        if (!Settings.Current.Autostart)
+        {
+            return;
+        }
+
+        var autostart = _services.GetRequiredService<IAutostart>();
+        var viewModel = _services.GetRequiredService<SettingsViewModel>();
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var result = autostart.Apply(true);
+                if (!result.Succeeded)
+                {
+                    Dispatcher.UIThread.Post(() => viewModel.ShowAutostartFailure(result.FailureReason));
+                }
+            }
+            catch (Exception)
+            {
+                // 启动对齐失败不阻止会话。设置页保存时会再提示。
+            }
+        });
+    }
+
 
     public void ShowMain()
     {

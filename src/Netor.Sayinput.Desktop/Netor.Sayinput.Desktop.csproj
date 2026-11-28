@@ -26,4 +26,8 @@
     <PackageReference Include="TKCode.Arc" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="terms.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

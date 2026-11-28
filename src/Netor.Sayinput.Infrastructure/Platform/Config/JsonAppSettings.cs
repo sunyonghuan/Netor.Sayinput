@@ -62,6 +62,8 @@ public sealed class JsonAppSettings : IAppSettings
             _configPath,
             merged.ToJsonString(AppOptionsJson.Options),
             ct);
+        _current = options;
+        Changed?.Invoke(this, options);
     }
 
     public AppOptions Reload()

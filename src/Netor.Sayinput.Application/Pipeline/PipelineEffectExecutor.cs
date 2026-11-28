@@ -1,4 +1,5 @@
 using Netor.Sayinput.Application.Injection;
+using Netor.Sayinput.Application.Reminders;
 using Netor.Sayinput.Application.Services;
 using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Domain.Abstractions;
@@ -10,9 +11,9 @@ namespace Netor.Sayinput.Application.Pipeline;
 
 /// <summary>
 /// 把转移效果落到采集、转写、整理和注入。事件只用 TryWrite，避免堵住唯一的读取循环。
-/// 语音播报留给后续 TTS，这里不阻塞。
+/// 播报进队列后立刻返回，不在这里等待出声。
 /// </summary>
-public sealed class PipelineEffectExecutor : IPipelineEffectExecutor
+public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
 {
     private readonly AppOptions _options;
     private readonly AppStateMachine _machine;
@@ -29,6 +30,8 @@ public sealed class PipelineEffectExecutor : IPipelineEffectExecutor
     private readonly IPttSessionOrchestrator _ptt;
     private readonly IWakeActivator _wake;
     private readonly ICrashDumpSink _dump;
+    private readonly NagCoordinator _nag;
+    private readonly ISpeechService _speech;
 
     public PipelineEffectExecutor(
         AppOptions options,
@@ -45,7 +48,9 @@ public sealed class PipelineEffectExecutor : IPipelineEffectExecutor
         DeferredSegmentQueue deferred,
         IPttSessionOrchestrator ptt,
         IWakeActivator wake,
-        ICrashDumpSink dump)
+        ICrashDumpSink dump,
+        NagCoordinator nag,
+        ISpeechService speech)
     {
         _options = options;
         _machine = machine;
@@ -62,14 +67,30 @@ public sealed class PipelineEffectExecutor : IPipelineEffectExecutor
         _ptt = ptt;
         _wake = wake;
         _dump = dump;
+        ArgumentNullException.ThrowIfNull(nag);
+        ArgumentNullException.ThrowIfNull(speech);
+        _nag = nag;
+        _speech = speech;
     }
 
     public async Task ExecuteAsync(PipelineEvent source, TransitionResult result, CancellationToken ct)
     {
+        if (source is PttPressedEvent)
+            _speech.CancelAll();
+
+        if (source is NagStartedEvent && result.Next == AppState.NagListening)
+        {
+            await EnsureNagCaptureAsync(ct).ConfigureAwait(false);
+        }
         foreach (var effect in result.Effects)
         {
             ct.ThrowIfCancellationRequested();
             await ExecuteOneAsync(source, result, effect, ct).ConfigureAwait(false);
+        }
+
+        if (source is NagAcknowledgedEvent or NagFinishedEvent && result.Next == AppState.Sleeping)
+        {
+            ReleaseNagCapture(result);
         }
 
         if (result.Previous == AppState.Transcribing
@@ -123,6 +144,9 @@ public sealed class PipelineEffectExecutor : IPipelineEffectExecutor
                 break;
             case WriteDumpEffect dump:
                 _dump.Write(dump.Error);
+                break;
+            case SpeakEffect speak:
+                _speech.Enqueue(speak.Text, speak.Priority);
                 break;
             case SaveAudioEffect:
                 _hotwords.RecordSent(_buffer.GetFinalText());
@@ -183,6 +207,12 @@ public sealed class PipelineEffectExecutor : IPipelineEffectExecutor
     private async Task TranscribeAsync(AudioSegment segment, AppState from, CancellationToken ct)
     {
         var outcome = await _transcription.RunAsync(segment, from, ct).ConfigureAwait(false);
+        if (from == AppState.NagListening)
+        {
+            await HandleNagTranscriptAsync(outcome, ct).ConfigureAwait(false);
+            return;
+        }
+
         if (outcome is TranscriptionOutcome.Dropped dropped)
         {
             Post(new TranscriptionFailedEvent(dropped.Reason.ToString()));
@@ -305,14 +335,15 @@ public sealed class PipelineEffectExecutor : IPipelineEffectExecutor
 
     private async Task SleepAudioAsync(CancellationToken ct)
     {
-        _ = ct;
         _capture.PttGate = false;
         _capture.KeywordSpottingEnabled = _options.InputMode == InputMode.VoiceWake;
         await _asr.UnloadAsync(CancellationToken.None).ConfigureAwait(false);
+        await _hotwords.DistillAsync(() => !ct.IsCancellationRequested, ct).ConfigureAwait(false);
     }
 
     private async Task ShutdownAsync(CancellationToken ct)
     {
+        _speech.CancelAll();
         _capture.PttGate = false;
         _capture.KeywordSpottingEnabled = false;
         if (_capture.IsRunning)

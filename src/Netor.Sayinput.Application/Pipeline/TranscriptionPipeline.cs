@@ -39,9 +39,12 @@ public sealed class TranscriptionPipeline
         }
 
         var samples = PadIfShort(segment);
-        var bias = segment.DurationSeconds >= _options.Hotwords.CommandBiasMaxSeconds
-            ? BuildBias()
-            : string.Empty;
+        var bias = string.Empty;
+        if (segment.DurationSeconds >= _options.Hotwords.CommandBiasMaxSeconds)
+        {
+            await _hotwords.RefreshScreenAsync(ct).ConfigureAwait(false);
+            bias = BuildBias();
+        }
 
         TranscriptionResult result;
         try

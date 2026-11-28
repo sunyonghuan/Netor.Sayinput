@@ -6,9 +6,12 @@ using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Infrastructure.Audio;
 using Netor.Sayinput.Infrastructure.Hotwords;
 using Netor.Sayinput.Infrastructure.Inference;
+using Netor.Sayinput.Infrastructure.Platform.Automation;
 using Netor.Sayinput.Infrastructure.Platform.Config;
 using Netor.Sayinput.Infrastructure.Platform.Injection;
 using Netor.Sayinput.Infrastructure.Platform.Shell;
+using Netor.Sayinput.Infrastructure.Reminders;
+using Netor.Sayinput.Infrastructure.Speech;
 using Netor.Sayinput.Infrastructure.Wake;
 
 namespace Netor.Sayinput.Infrastructure.Composition;
@@ -39,6 +42,7 @@ public static class InfrastructureServiceCollectionExtensions
             userDataDirectory,
             sp.GetRequiredService<ILogger<DirectoryInitializer>>()));
         services.AddSingleton(sp => new SingleInstanceLock(installDirectory));
+        services.AddSingleton<IAutostart>(_ => PlatformAutostart.Create());
         services.AddSingleton(sp => new CrashRecovery(Path.Combine(userDataDirectory, "logs")));
         services.AddSingleton<CrashHandler>();
         services.AddSingleton<ICrashDumpSink>(_ => new CrashDumpSink(Path.Combine(userDataDirectory, "logs")));
@@ -76,6 +80,27 @@ public static class InfrastructureServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>注册提醒存储。调用时不加载模型，也不启动到点检查。</summary>
+    public static IServiceCollection AddSayinputReminders(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<IReminderService, ReminderService>();
+        return services;
+    }
+
+    /// <summary>注册合成与播放。调用时不发声，也不打开输出设备。</summary>
+    public static IServiceCollection AddSayinputSpeech(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<ISpeechBackendFactory>(sp => new SpeechBackendFactory(sp.GetRequiredService<IAppSettings>()));
+        services.AddSingleton<ISpeechSynthesizer>(sp => new CompositeSpeechSynthesizer(
+            sp.GetRequiredService<IAppSettings>(),
+            sp.GetRequiredService<ISpeechBackendFactory>(),
+            sp.GetRequiredService<ILogger<CompositeSpeechSynthesizer>>()));
+        services.AddSingleton<IAudioPlayer, PlatformAudioPlayer>();
+        return services;
+    }
+
     /// <summary>注册采集、切句和唤醒。调用时不打开麦克风，也不加载 KWS。</summary>
     public static IServiceCollection AddSayinputAudio(this IServiceCollection services, AppOptions options)
     {
@@ -104,8 +129,14 @@ public static class InfrastructureServiceCollectionExtensions
             options.Ptt,
             sp.GetRequiredService<PathResolver>().ResolveInstall(Path.Combine("models", "silero_vad.onnx")),
             sp.GetRequiredService<ILoggerFactory>().CreateLogger("Silero")));
-        services.AddSingleton<AudioPump>();
-        services.AddSingleton<IHotwordProvider, FileHotwordProvider>();
+        services.AddSingleton<IScreenTextSource>(_ => PlatformScreenTextSource.Create());
+        services.AddSingleton<IHotwordProvider>(sp => new FileHotwordProvider(
+            sp.GetRequiredService<IAppSettings>(),
+            sp.GetRequiredService<PathResolver>(),
+            sp.GetRequiredService<IBiasComposer>(),
+            sp.GetRequiredService<IScreenTextSource>(),
+            sp.GetService<IPolishEngine>(),
+            logger: sp.GetService<ILogger<FileHotwordProvider>>()));
         services.AddSingleton<IBiasComposer, BiasComposer>();
         return services;
     }

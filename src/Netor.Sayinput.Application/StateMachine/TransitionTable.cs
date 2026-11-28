@@ -191,6 +191,9 @@ internal static class TransitionTable
             AppState.Stopping,
             static (_, _, _) => [new BeginShutdownEffect()]));
         Add(AppState.Transcribing, typeof(WarningRaisedEvent), TransitionRule.To(AppState.Transcribing));
+        Add(AppState.Transcribing, typeof(NagUtteranceEvent), TransitionRule.To(
+            AppState.NagListening,
+            static (_, _, snapshot) => [new BroadcastSnapshotEffect(snapshot)]));
 
         Add(AppState.Polishing, typeof(PolishCompletedEvent), TransitionRule.To(
             AppState.Injecting,

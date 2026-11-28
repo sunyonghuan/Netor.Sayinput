@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Netor.Sayinput.Application.Injection;
 using Netor.Sayinput.Application.Pipeline;
+using Netor.Sayinput.Application.Reminders;
 using Netor.Sayinput.Application.Services;
+using Netor.Sayinput.Application.Speech;
 using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Models;
@@ -36,7 +38,9 @@ public static class CompositionRoot
         services.AddSingleton<PipelineChannel>();
         services.AddSingleton<IPipelineEventIngress, PipelineEventIngress>();
         services.AddSayinputInference(options);
+        services.AddSayinputReminders();
         services.AddSayinputAudio(options);
+        services.AddSayinputSpeech();
         services.AddSingleton<TextInjectionPipeline>();
         services.AddSingleton<InjectionEventPublisher>();
         services.AddSingleton<AppStateMachine>();
@@ -49,11 +53,16 @@ public static class CompositionRoot
         services.AddSingleton<IPipelineEffectExecutor, PipelineEffectExecutor>();
         services.AddSingleton<PipelineHostedService>();
         services.AddSingleton<IGlobalHotkey, GlobalHotkeyPump>();
+        services.AddSingleton<ISpeechService, SpeechService>();
+        services.AddSingleton<INagAnnouncer, SpeechNagAnnouncer>();
+        services.AddSingleton<NagCoordinator>();
+        services.AddSingleton<ReminderScheduler>();
         services.AddSingleton<SessionRuntime>();
         services.AddSingleton(sp => new SettingsViewModel(
             sp.GetRequiredService<IAppSettings>(),
             sp.GetRequiredService<IAudioSource>(),
-            sp.GetRequiredService<IGlobalHotkey>()));
+            sp.GetRequiredService<IGlobalHotkey>(),
+            sp.GetRequiredService<IAutostart>()));
         services.AddSingleton(sp => new ShellViewModel(
             sp.GetRequiredService<AppStateMachine>(),
             sp.GetRequiredService<ITextBufferService>(),

@@ -46,6 +46,9 @@ public sealed record AppOptions
     // 路径
     public PathOptions Paths { get; init; } = new();
 
+    // 程序更新。默认关闭，不下载模型。
+    public UpdateOptions Update { get; init; } = new();
+
     // 提醒
     public ReminderOptions Reminder { get; init; } = new();
 }

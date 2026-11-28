@@ -11,15 +11,18 @@ public sealed class SettingsViewModel : Bindable
     private readonly IAppSettings _settings;
     private readonly IAudioSource _audio;
     private readonly IGlobalHotkey _hotkey;
+    private readonly IAutostart _autostart;
     private bool _saved;
     private bool _saveFailed;
     private bool _devicesFailed;
+    private string _autostartMessage = "";
 
-    public SettingsViewModel(IAppSettings settings, IAudioSource audio, IGlobalHotkey hotkey)
+    public SettingsViewModel(IAppSettings settings, IAudioSource audio, IGlobalHotkey hotkey, IAutostart autostart)
     {
         _settings = settings;
         _audio = audio;
         _hotkey = hotkey;
+        _autostart = autostart;
         Draft = SettingsDraft.From(settings.Current);
         Devices = LoadDevices();
         PolishModes = ["Light", "Deep", "Mail", "GenZ"];
@@ -49,6 +52,28 @@ public sealed class SettingsViewModel : Bindable
     public string HotkeyStatus => _hotkey.StatusText;
 
     public bool CanOpenPermissionSettings => _hotkey.CanOpenPermissionSettings;
+    public string AutostartMessage
+    {
+        get => _autostartMessage;
+        private set
+        {
+            if (_autostartMessage == value)
+            {
+                return;
+            }
+
+            SetField(ref _autostartMessage, value);
+            OnPropertyChanged(nameof(HasAutostartMessage));
+        }
+    }
+
+    public bool HasAutostartMessage => _autostartMessage.Length > 0;
+
+    public void ShowAutostartFailure(string? reason)
+    {
+        AutostartMessage = string.IsNullOrWhiteSpace(reason) ? "开机自启未能写入系统。" : reason;
+    }
+
 
     public bool Saved
     {
@@ -94,8 +119,22 @@ public sealed class SettingsViewModel : Bindable
         SaveFailed = false;
         try
         {
+            var previous = _settings.Current.Autostart;
             var next = Draft.ToOptions(_settings.Current);
             await _settings.SaveAsync(next, CancellationToken.None).ConfigureAwait(true);
+            var applied = _autostart.Apply(next.Autostart);
+            if (!applied.Succeeded)
+            {
+                Draft.Autostart = previous;
+                await _settings.SaveAsync(next with { Autostart = previous }, CancellationToken.None).ConfigureAwait(true);
+                ShowAutostartFailure(applied.FailureReason);
+                SaveFailed = true;
+                return;
+            }
+
+            AutostartMessage = next.Autostart == previous
+                ? ""
+                : next.Autostart ? "已写入系统开机自启。" : "已取消系统开机自启。";
             Saved = true;
         }
         catch (Exception)

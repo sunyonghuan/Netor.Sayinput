@@ -62,6 +62,7 @@ public sealed class AppStateMachineTests
         yield return ("TC-SM-24", AppState.Reminding, new ExitToDictationEvent(), AppState.Listening, "BroadcastSnapshot", false);
         yield return ("TC-SM-25", AppState.Reminding, new IdleTimeoutEvent("idle"), AppState.Sleeping, "UnloadModel", false);
         yield return ("TC-SM-26", AppState.NagListening, segment, AppState.Transcribing, "SubmitTranscription", false);
+        yield return ("TC-SM-55", AppState.Transcribing, new NagUtteranceEvent(), AppState.NagListening, "BroadcastSnapshot", false);
         yield return ("TC-SM-27", AppState.NagListening, new NagAcknowledgedEvent(), AppState.Sleeping, "UnloadModel", false);
         yield return ("TC-SM-28", AppState.NagListening, new NagFinishedEvent(false), AppState.Sleeping, "UnloadModel", false);
         yield return ("TC-SM-29", AppState.Sleeping, quit, AppState.Stopping, "BeginShutdown", false);

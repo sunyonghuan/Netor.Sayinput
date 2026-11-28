@@ -8,7 +8,7 @@ namespace Netor.Sayinput.Infrastructure.Platform.Config;
 /// </summary>
 public sealed class DirectoryInitializer
 {
-    private static readonly string[] UserDataSubDirectories = ["logs", "history", "audio", "tts-cache"];
+    private static readonly string[] UserDataSubDirectories = ["logs", "history", "audio", "tts-cache", "updates"];
 
     private readonly string _installDirectory;
     private readonly string _userDataDirectory;
