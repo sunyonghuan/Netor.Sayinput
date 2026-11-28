@@ -23,11 +23,11 @@
 
 ## 当前状态
 
-**HTTP 降级代码已落地，进程内宿主未接入，验证未执行。**
+**解决方案已编译通过。模型加载、测试和 Native AOT 未执行。**
 
-- 已有结论：06 全文、04 §2.1、04 §4.2、04 §5.1。
-- 源码在 `src/Netor.Sayinput.Infrastructure/Inference` 与 Domain 抽象。组合根未注册。
-- 本轮没有编译、没有启动 llama-server。LLamaSharp 仍未授权。
+- 已有结论：06 全文、04 §2.1、04 §4.1、04 §4.2。
+- 源码在 `src/Netor.Sayinput.Infrastructure/Inference`。组合根按 `asr.engine` 注册，注册时不加载模型。
+- 2026-11-28 在仓库根执行 `dotnet build src/Netor.Sayinput.slnx --no-restore --disable-build-servers --nologo -v q -m:1`，退出码 0，0 警告，0 错误。首次编译曾因 `LlamaInProcessHost` 的 CS0136 失败，已改名后通过。没有加载 GGUF。
 
 ## 维护规则
 

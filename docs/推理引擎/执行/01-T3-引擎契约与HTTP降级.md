@@ -19,9 +19,9 @@
 | 2 HTTP 引擎 | 开发 | 步骤 1；不新增包 | 实现 WAV、chat JSON、探活、子进程、转写与整理 | Infrastructure/Inference | 单飞；转写 scale 全 0；短输入与长度守卫在引擎内 | 完成 |
 | 3 进程内外壳 | 开发 | 步骤 1 | 外壳委托宿主；不提供宿主实现 | `InProcessAsrEngine`、`InProcessPolishEngine` | 明确未接入 LLamaSharp | 完成 |
 | 4 后端探测 | 开发 | 06 §5.2 | 只判断动态库能否加载 | `ComputeBackendProbe` | 不校验驱动版本，不改 HTTP 标签 | 完成 |
-| 5 编译与联调 | 开发 | 用户要求编译，且 llama-server 与模型可用 | restore / build，再对固定样本打 HTTP | 记录中的命令与结果 | 未跑的不写成通过 | 未开始 |
+| 5 编译与联调 | 开发 | 用户要求编译，且 llama-server 与模型可用 | restore / build，再对固定样本打 HTTP | 记录中的命令与结果 | 未跑的不写成通过 | 进行中 |
 
-步骤 5 的解除条件：用户明确要求编译或联调。当前按「AOT 验证和真实测试放最后」不做。
+步骤 5：解决方案编译已通过。llama-server 联调未开始。
 
 ## 已落地行为
 
