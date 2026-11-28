@@ -23,14 +23,15 @@
 
 ## 当前状态
 
-**读音表已落地，KWS 接入未开始。**
+**读音表与关键词文件生成代码已落地；KWS 检测代码已落地，未编译、未验证。**
 
 - 已有结论：01 §1.3（FR-WAKE-01/07）、04 §2.2.1（WAKE-C1~C7）、06 §7.1（模型资产清单）、07 §4.6（关键词缓存文件）
 - 本功能策划：[01-唤醒词关键词生成规范](./策划/01-唤醒词关键词生成规范.md)，已完成音素转换、文件格式与读音表端到端实测
-- **已实现**：`Domain.Logic.PinyinTable` + 嵌入资源 `res/kws/pinyin-table.bin`（方案 B），Domain 测试 10 条通过
-- **未实现**：`IWakeKeywordFileProvider`、`IWakeWordSpotter` 及其实现与降级逻辑；C# 端 `KeywordSpotter` 绑定未验证
-- 待验证：真实麦克风录音、环境噪声、macOS/Linux
-- 本功能下一份应产出的文档：`执行/` 下的有序步骤（读音表部分已可标完成），含前置条件与验收方式
+- **已实现**：`Domain.Logic.PinyinTable` + 嵌入资源 `res/kws/pinyin-table.bin`；`IWakeKeywordFileProvider` 及编排、缓存键、原子写
+- **未验证**：关键词文件生成未编译、未跑单元测试
+- **已落地、未验证**：`org.k2fsa.sherpa.onnx` 1.13.8 已写入 Infrastructure csproj。`SherpaWakeWordSpotter` 实现 `IWakeWordSpotter`；采集在旁路打开时调用 `Accept`，命中经 `IPipelineEventIngress` 非阻塞投递。见 [记录/2026-11-28-KWS接入](./记录/2026-11-28-KWS接入.md)
+- 待验证：编译、Native AOT、真实麦克风录音、环境噪声、macOS/Linux
+- 下一步：补编译与 AOT 验证；关键词文件与命中测试仍后置
 
 ## 维护规则
 

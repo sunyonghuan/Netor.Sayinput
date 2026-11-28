@@ -16,8 +16,8 @@ sherpa-onnx 流式 KWS 接入 → 阈值标定 → 与状态机休眠态联动�
 |---|---|---|---|
 | WAKE-01 | 音素规则与文件格式实测 | — | **完成** |
 | WAKE-02 | 内置读音表落地（方案 B） | T2.10 前半 | **完成** |
-| WAKE-03 | `IWakeKeywordFileProvider` 实现 | T2.10 后半 | 未开始 |
-| WAKE-04 | `IWakeWordSpotter` 与 C# 端 KWS 接入 | T2.11 | 未开始 |
+| WAKE-03 | `IWakeKeywordFileProvider` 实现 | T2.10 后半 | 代码已落地，测试未开始 |
+| WAKE-04 | `IWakeWordSpotter` 与 C# 端 KWS 接入 | T2.11 | 代码已落地，未编译、未测 |
 | WAKE-05 | 阈值标定与休眠态联动 | T2.11 | 未开始 |
 | WAKE-06 | 真实设备验证 | T7.2 | 未开始 |
 
@@ -42,30 +42,33 @@ sherpa-onnx 流式 KWS 接入 → 阈值标定 → 与状态机休眠态联动�
 | 操作 | ① 写 `scripts/new-pinyin-table.py` 从 pypinyin 导出 URO 基本区读音；② 生成 `res/kws/pinyin-table.bin`；③ 实现 `Domain.Logic.PinyinTable`；④ csproj 配置嵌入资源；⑤ 补 `PinyinTableTests`；⑥ 端到端回归 |
 | 产出 | `res/kws/pinyin-table.bin`（45457 B）、`scripts/new-pinyin-table.py`、`src/Netor.Sayinput.Domain/Logic/PinyinTable.cs`、`PinyinTableTests.cs`；文档见策划 §10、[记录/2026-11-27-读音表方案B落地](../记录/2026-11-27-读音表方案B落地.md) |
 | 实际结果 | 脚本退出码 0；Domain 测试 35 个通过（新增 10 个方法 / 20 个用例）；解决方案 118 个测试全通过；0 警告 0 错误 |
-| 实际结果 | 脚本退出码 0；Domain 测试 35 个通过（新增 10 个）；解决方案 118 个测试全通过；0 警告 0 错误 |
 | 状态 | **完成**（2026-11-27） |
 
 ## WAKE-03 `IWakeKeywordFileProvider` 实现
+
+详见 [03-关键词文件生成](./03-关键词文件生成.md)。
 
 | 项 | 内容 |
 |---|---|
 | 负责人 | — |
 | 前置条件 | WAKE-02 完成 |
-| 操作 | ① 按 [04 §2.2.1](../../项目总纲/策划/04-模块详细设计.md) 定义 `IWakeKeywordFileProvider` 及配套类型；② 实现：清洗 → `PinyinTable` 查表 → `tokens.txt` 校验 → 拼行 → 原子写；③ 缓存键 `SHA256(wake.words + tokens.txt 哈希)` 与 `kws-keywords.key`；④ 上限截断与跳过原因上报；⑤ 失败降级为仅 PTT |
-| 产出 | Application 层实现 + `IWakeKeywordFileProvider` 单元测试 |
-| 完成条件 | 01 §7 中 KW-AC-1、2、4、5、6 全部通过；`wake.words` 为空时不启动 KWS 且不抛异常 |
-| 状态 | 未开始 |
+| 操作 | 契约、纯规则与文件生成已落地。文件读写在 Infrastructure，不在 Application |
+| 产出 | 源码见上述文件；单元测试未写 |
+| 完成条件 | KW-AC-1、2、4、5、6 通过后才算完成 |
+| 状态 | 代码已落地；测试按要求后置，未开始 |
 
 ## WAKE-04 `IWakeWordSpotter` 与 C# 端 KWS 接入
+
+详见 [04-KWS接入](./04-KWS接入.md)。
 
 | 项 | 内容 |
 |---|---|
 | 负责人 | — |
-| 前置条件 | WAKE-03 完成；**引入 sherpa-onnx NuGet 前需取得新增依赖授权** |
-| 操作 | ① 引入 sherpa-onnx .NET 绑定并验证 Native AOT 兼容性；② 实现 `IWakeWordSpotter.Accept/Reset`（音频回调线程，无 I/O、无 await）；③ 与 `IAudioCapture.KeywordSpottingEnabled` 旁路联动，命中投递 `WakeWordDetectedEvent` |
-| 产出 | Infrastructure 实现 + 集成测试 |
+| 前置条件 | WAKE-03 代码已落地（测试仍后置）；sherpa-onnx 依赖已授权，见 [记录/2026-11-28-sherpa-onnx依赖授权](../记录/2026-11-28-sherpa-onnx依赖授权.md) |
+| 操作 | ① 引入 `org.k2fsa.sherpa.onnx` 1.13.8 并验证 Native AOT 兼容性；② 实现 `IWakeWordSpotter.Accept/Reset`（音频回调线程，无 I/O、无 await）；③ 与 `IAudioCapture.KeywordSpottingEnabled` 旁路联动，命中投递 `WakeWordDetectedEvent` |
+| 产出 | `SherpaWakeWordSpotter`、采集旁路调用、`IPipelineEventIngress`；集成测试未写 |
 | 完成条件 | KW-AC-3、7 通过；C# 端实测命中返回原文（非音素串）；加载失败降级不阻塞启动 |
-| 状态 | 未开始（引入依赖需授权） |
+| 状态 | 代码已落地（2026-11-28）。未 restore、未编译、AOT 未验证、组合根未注册检测器。采集入队行为未改 |
 
 ## WAKE-05 阈值标定与休眠态联动
 

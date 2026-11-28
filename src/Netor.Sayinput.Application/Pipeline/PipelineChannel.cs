@@ -18,6 +18,13 @@ public sealed class PipelineChannel
 
     public bool TryComplete(Exception? error = null) => _channel.Writer.TryComplete(error);
 
+    /// <summary>非阻塞写入。通道满或已关闭时返回 false，供采集回调使用。</summary>
+    public bool TryWrite(PipelineEvent pipelineEvent)
+    {
+        ArgumentNullException.ThrowIfNull(pipelineEvent);
+        return _channel.Writer.TryWrite(pipelineEvent);
+    }
+
     public ValueTask WriteAsync(PipelineEvent pipelineEvent, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(pipelineEvent);

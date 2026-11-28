@@ -1,4 +1,5 @@
 using Netor.Sayinput.Domain.Abstractions;
+using Netor.Sayinput.Domain.Events;
 using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
 
@@ -6,7 +7,7 @@ namespace Netor.Sayinput.Infrastructure.Audio;
 
 /// <summary>
 /// 采集编排：回声门控、PTT 门控、预录、设备切换与有界入队。回调路径只做这些事（02 §6.1 T1、03 §8.1、§8.3、§13.2）。
-/// 不切句、不投递 PipelineEvent、不写日志。
+/// 不切句、不写日志。唤醒旁路打开且注入了检测器时，额外调用 Accept，命中后非阻塞投递事件。
 /// </summary>
 public sealed class AudioCapture : IAudioCapture
 {
@@ -14,6 +15,9 @@ public sealed class AudioCapture : IAudioCapture
     private readonly AudioBlockQueue _queue;
     private readonly IPrerollBuffer? _preroll;
     private readonly IEchoGuard? _echo;
+    private readonly IWakeWordSpotter? _wake;
+    private readonly IPipelineEventIngress? _events;
+    private readonly Func<bool>? _modelLoaded;
     private readonly object _gate = new();
     private string? _deviceId;
     private int _pttGate;
@@ -31,7 +35,10 @@ public sealed class AudioCapture : IAudioCapture
         AudioBlockQueue queue,
         string? deviceId = null,
         IPrerollBuffer? preroll = null,
-        IEchoGuard? echo = null)
+        IEchoGuard? echo = null,
+        IWakeWordSpotter? wake = null,
+        IPipelineEventIngress? events = null,
+        Func<bool>? modelLoaded = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(queue);
@@ -39,6 +46,9 @@ public sealed class AudioCapture : IAudioCapture
         _queue = queue;
         _preroll = preroll;
         _echo = echo;
+        _wake = wake;
+        _events = events;
+        _modelLoaded = modelLoaded;
         _deviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId;
     }
 
@@ -118,7 +128,48 @@ public sealed class AudioCapture : IAudioCapture
             _preroll?.Clear();
 
         _queue.TryWrite(block);
+        if (spotting)
+            ReportWake(block);
+
         return true;
+    }
+
+    private void ReportWake(AudioBlock block)
+    {
+        if (_wake is null || block.Samples.IsEmpty)
+            return;
+
+        string? word;
+        try
+        {
+            word = _wake.Accept(block.Samples.Span, block.SampleRate);
+        }
+        catch
+        {
+            return;
+        }
+
+        if (word is null)
+            return;
+
+        var loaded = false;
+        try
+        {
+            loaded = _modelLoaded?.Invoke() == true;
+        }
+        catch
+        {
+            loaded = false;
+        }
+
+        try
+        {
+            _events?.TryPost(new WakeWordDetectedEvent(word, loaded));
+        }
+        catch
+        {
+            // 投递失败不中断采集。
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -127,6 +178,10 @@ public sealed class AudioCapture : IAudioCapture
             return;
 
         await _source.DisposeAsync().ConfigureAwait(false);
+
+        // 先停采集再释放检测器，避免 Accept 与 Dispose 并发。
+        // 检测器由本类独占持有，Dispose 幂等，容器另行释放也不会出错。
+        _wake?.Dispose();
     }
 
     private void WritePreroll(AudioBlock block)

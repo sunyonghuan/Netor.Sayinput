@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Netor.Sayinput.Application.Injection;
 using Netor.Sayinput.Application.Pipeline;
+using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Infrastructure.Composition;
@@ -12,7 +13,7 @@ namespace Netor.Sayinput.Desktop.Composition;
 /// <summary>
 /// 唯一的依赖注入组合根（02 §5.2）。把 Domain 接口绑定到 Infrastructure 实现，
 /// 装配日志与配置，并以 ValidateOnBuild / ValidateScopes 校验注册完整性。
-/// 尚未实现的引擎 / 音频 / 回填等组件留待对应阶段补充注册。
+/// 音频、进程内推理宿主与 HTTP 引擎留待对应阶段注册。HTTP 代码已在，但默认引擎是进程内，启动时不拉起 llama-server。
 /// </summary>
 public static class CompositionRoot
 {
@@ -44,6 +45,9 @@ public static class CompositionRoot
         services.AddSayinputInfrastructure(installDirectory, userDataDirectory);
         services.AddSingleton<TextInjectionCoordinator>();
         services.AddSingleton<PipelineChannel>();
+        services.AddSingleton<IPipelineEventIngress, PipelineEventIngress>();
+        // IWakeWordSpotter 不在此注册：采集尚未进 DI，且 Native AOT 未验证。加载失败必须降级，不能在启动时拉起本机库。
+        // IAsrEngine / IPolishEngine 不在此注册：进程内宿主尚未接入，HTTP 降级不能抢在默认引擎之前启动。
         services.AddSingleton<TextInjectionPipeline>();
         services.AddSingleton<InjectionEventPublisher>();
         services.AddSingleton<AppStateMachine>();
