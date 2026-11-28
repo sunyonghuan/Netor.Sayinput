@@ -8,7 +8,7 @@
         Width="520"
         SizeToContent="Height"
         MaxHeight="{Binding Settings.Draft.PanelMaxHeight}"
-        SystemDecorations="None"
+        WindowDecorations="None"
         Background="Transparent"
         TransparencyLevelHint="Transparent"
         ShowActivated="False"

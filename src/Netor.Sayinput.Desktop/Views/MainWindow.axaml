@@ -20,9 +20,9 @@
         <ScrollViewer>
           <StackPanel Margin="12" Spacing="8">
             <TextBlock Text="输入模式" />
-            <arc:RadioGroup SelectedIndex="{Binding Settings.Draft.InputModeIndex, Mode=TwoWay}" AutomationProperties.Name="输入模式">
-              <arc:RadioOption Content="按住说话" />
-              <arc:RadioOption Content="语音唤醒" />
+            <arc:RadioGroup SelectedIndex="{Binding Settings.Draft.InputModeIndex, Mode=TwoWay}" AutomationProperties.Name="\u8f93\u5165\u6a21\u5f0f">
+              <arc:RadioOption Label="\u6309\u4f4f\u8bf4\u8bdd" />
+              <arc:RadioOption Label="\u8bed\u97f3\u5524\u9192" />
             </arc:RadioGroup>
             <TextBlock Text="按住说话热键" />
             <controls:HotkeyCapture KeysText="{Binding Settings.Draft.PttKeysText, Mode=TwoWay}" />
@@ -43,7 +43,7 @@
             <TextBlock Text="无语音后休眠秒数" />
             <arc:Slider Minimum="30" Maximum="3600" SmallChange="1" Value="{Binding Settings.Draft.SleepAfterSeconds, Mode=TwoWay}" AutomationProperties.Name="休眠秒数" />
             <TextBlock Text="输入设备" />
-            <arc:Combobox ItemsSource="{Binding Settings.Devices}" SelectedValue="{Binding Settings.Draft.InputDevice, Mode=TwoWay}" SelectedValueBinding="{Binding Id}" TextSelector="{Binding Name}" AutomationProperties.Name="输入设备" />
+            <arc:Combobox ItemsSource="{Binding Settings.Devices}" SelectedValue="{Binding Settings.Draft.InputDevice, Mode=TwoWay}" SelectedValueBinding="{Binding Id}" AutomationProperties.Name="\u8f93\u5165\u8bbe\u5907" />
             <TextBlock Text="设备枚举失败，当前使用默认设备。" IsVisible="{Binding Settings.DevicesFailed}" />
           </StackPanel>
         </ScrollViewer>
