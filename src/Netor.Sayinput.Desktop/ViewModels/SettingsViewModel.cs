@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Netor.Sayinput.Desktop.Mvvm;
 using Netor.Sayinput.Desktop.Settings;
 using Netor.Sayinput.Domain.Abstractions;
@@ -9,14 +10,16 @@ public sealed class SettingsViewModel : Bindable
 {
     private readonly IAppSettings _settings;
     private readonly IAudioSource _audio;
+    private readonly IGlobalHotkey _hotkey;
     private bool _saved;
     private bool _saveFailed;
     private bool _devicesFailed;
 
-    public SettingsViewModel(IAppSettings settings, IAudioSource audio)
+    public SettingsViewModel(IAppSettings settings, IAudioSource audio, IGlobalHotkey hotkey)
     {
         _settings = settings;
         _audio = audio;
+        _hotkey = hotkey;
         Draft = SettingsDraft.From(settings.Current);
         Devices = LoadDevices();
         PolishModes = ["Light", "Deep", "Mail", "GenZ"];
@@ -24,6 +27,8 @@ public sealed class SettingsViewModel : Bindable
         AsrBackends = Enum.GetValues<ComputeBackend>();
         AsrEngines = Enum.GetValues<AsrEngineKind>();
         SaveCommand = new AsyncRelayCommand(SaveAsync);
+        OpenPermissionCommand = new RelayCommand(hotkey.OpenPermissionSettings);
+        hotkey.AvailabilityChanged += (_, _) => Dispatcher.UIThread.Post(NotifyHotkey);
     }
 
     public SettingsDraft Draft { get; }
@@ -39,6 +44,11 @@ public sealed class SettingsViewModel : Bindable
     public IReadOnlyList<AsrEngineKind> AsrEngines { get; }
 
     public AsyncRelayCommand SaveCommand { get; }
+    public RelayCommand OpenPermissionCommand { get; }
+
+    public string HotkeyStatus => _hotkey.StatusText;
+
+    public bool CanOpenPermissionSettings => _hotkey.CanOpenPermissionSettings;
 
     public bool Saved
     {
@@ -71,6 +81,12 @@ public sealed class SettingsViewModel : Bindable
             return [new AudioDevice("", "default", true)];
         }
     }
+    private void NotifyHotkey()
+    {
+        OnPropertyChanged(nameof(HotkeyStatus));
+        OnPropertyChanged(nameof(CanOpenPermissionSettings));
+    }
+
 
     private async Task SaveAsync()
     {

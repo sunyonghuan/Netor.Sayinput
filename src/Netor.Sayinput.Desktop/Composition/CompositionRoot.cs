@@ -8,6 +8,7 @@ using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Infrastructure.Composition;
 using Netor.Sayinput.Infrastructure.Logging;
 using Netor.Sayinput.Infrastructure.Platform.Config;
+using Netor.Sayinput.Infrastructure.Platform.Input;
 using Netor.Sayinput.Desktop.ViewModels;
 
 namespace Netor.Sayinput.Desktop.Composition;
@@ -47,10 +48,12 @@ public static class CompositionRoot
         services.AddSingleton<IPttSessionOrchestrator, PttSessionOrchestrator>();
         services.AddSingleton<IPipelineEffectExecutor, PipelineEffectExecutor>();
         services.AddSingleton<PipelineHostedService>();
+        services.AddSingleton<IGlobalHotkey, GlobalHotkeyPump>();
         services.AddSingleton<SessionRuntime>();
         services.AddSingleton(sp => new SettingsViewModel(
             sp.GetRequiredService<IAppSettings>(),
-            sp.GetRequiredService<IAudioSource>()));
+            sp.GetRequiredService<IAudioSource>(),
+            sp.GetRequiredService<IGlobalHotkey>()));
         services.AddSingleton(sp => new ShellViewModel(
             sp.GetRequiredService<AppStateMachine>(),
             sp.GetRequiredService<ITextBufferService>(),

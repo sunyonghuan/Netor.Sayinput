@@ -13,8 +13,11 @@ public interface IPttSessionOrchestrator
     /// <summary>开始一次会话。重复调用返回 false，且不重置计时。</summary>
     bool TryStart();
 
-    /// <summary>关闸、等待尾音、冲掉残余段，再投递松开事件。</summary>
+    /// <summary>结束会话：关闸、冲残余、再投递松开。</summary>
     Task StopAsync(CancellationToken ct);
+
+    /// <summary>热键已经投递松开时收尾音，不再投递第二次。</summary>
+    Task OnExternalReleaseAsync(CancellationToken ct);
 }
 
 public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
@@ -61,7 +64,11 @@ public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
         }
     }
 
-    public async Task StopAsync(CancellationToken ct)
+    public Task StopAsync(CancellationToken ct) => FinishAsync(ct, postRelease: true, stuck: false);
+
+    public Task OnExternalReleaseAsync(CancellationToken ct) => FinishAsync(ct, postRelease: false, stuck: false);
+
+    private async Task FinishAsync(CancellationToken ct, bool postRelease, bool stuck)
     {
         if (Interlocked.Exchange(ref _active, 0) == 0)
         {
@@ -71,6 +78,11 @@ public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
         lock (_gate)
         {
             _watch?.Cancel();
+        }
+
+        if (stuck)
+        {
+            _channel.TryWrite(new WarningRaisedEvent("按键可能卡死，已结束本次录音", TimeSpan.FromSeconds(8)));
         }
 
         _capture.PttGate = false;
@@ -86,6 +98,11 @@ public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
             _channel.TryWrite(new SegmentReadyEvent(tail));
         }
 
+        if (!postRelease)
+        {
+            return;
+        }
+
         var held = Math.Max(0, (DateTimeOffset.UtcNow - _startedAt).TotalSeconds);
         _channel.TryWrite(new PttReleasedEvent(held));
     }
@@ -98,12 +115,12 @@ public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
             while (!ct.IsCancellationRequested && IsActive)
             {
                 await Task.Delay(500, ct).ConfigureAwait(false);
-                if (DateTimeOffset.UtcNow - _startedAt < limit)
+                if (!IsActive || DateTimeOffset.UtcNow - _startedAt < limit)
                 {
                     continue;
                 }
 
-                await StopAsync(CancellationToken.None).ConfigureAwait(false);
+                await FinishAsync(CancellationToken.None, postRelease: true, stuck: true).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)

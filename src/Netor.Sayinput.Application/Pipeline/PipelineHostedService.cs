@@ -17,6 +17,7 @@ public sealed class PipelineHostedService
     private readonly IPipelineEffectExecutor? _executor;
     private readonly DeferredSegmentQueue? _deferred;
     private readonly InputMode _inputMode;
+    private readonly IPttSessionOrchestrator? _sessions;
 
     public PipelineHostedService(
         PipelineChannel channel,
@@ -24,7 +25,8 @@ public sealed class PipelineHostedService
         IPipelineEffectSink? sink = null,
         IPipelineEffectExecutor? executor = null,
         DeferredSegmentQueue? deferred = null,
-        AppOptions? options = null)
+        AppOptions? options = null,
+        IPttSessionOrchestrator? sessions = null)
     {
         ArgumentNullException.ThrowIfNull(channel);
         ArgumentNullException.ThrowIfNull(machine);
@@ -34,6 +36,7 @@ public sealed class PipelineHostedService
         _executor = executor;
         _deferred = deferred;
         _inputMode = options?.InputMode ?? InputMode.PushToTalk;
+        _sessions = sessions;
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -55,6 +58,11 @@ public sealed class PipelineHostedService
 
     private async Task<bool> HandleAsync(PipelineEvent pipelineEvent, CancellationToken cancellationToken)
     {
+        if (pipelineEvent is PttReleasedEvent && _sessions is not null)
+        {
+            await _sessions.OnExternalReleaseAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         TransitionResult result;
         try
         {
@@ -71,6 +79,11 @@ public sealed class PipelineHostedService
             _sink.RecordIgnored(pipelineEvent);
             return true;
         }
+        if (pipelineEvent is PttPressedEvent)
+        {
+            _sessions?.TryStart();
+        }
+
 
         try
         {

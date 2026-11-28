@@ -26,6 +26,8 @@
             </arc:RadioGroup>
             <TextBlock Text="按住说话热键" />
             <controls:HotkeyCapture KeysText="{Binding Settings.Draft.PttKeysText, Mode=TwoWay}" />
+            <TextBlock Text="{Binding Settings.HotkeyStatus}" TextWrapping="Wrap" />
+            <arc:Button Content="打开系统权限设置" Command="{Binding Settings.OpenPermissionCommand}" IsVisible="{Binding Settings.CanOpenPermissionSettings}" AutomationProperties.Name="打开系统权限设置" />
             <TextBlock Text="预录毫秒" />
             <arc:Slider Minimum="0" Maximum="800" SmallChange="1" Value="{Binding Settings.Draft.PrerollMs, Mode=TwoWay}" AutomationProperties.Name="预录毫秒" />
             <TextBlock Text="松开宽限毫秒" />
