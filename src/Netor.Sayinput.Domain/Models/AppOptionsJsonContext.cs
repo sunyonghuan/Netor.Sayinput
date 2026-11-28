@@ -11,6 +11,7 @@ namespace Netor.Sayinput.Domain.Models;
     WriteIndented = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(AppOptions))]
+[JsonSerializable(typeof(UpdateOptions))]
 public partial class AppOptionsJsonContext : JsonSerializerContext
 {
 }

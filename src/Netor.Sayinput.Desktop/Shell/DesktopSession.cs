@@ -10,6 +10,7 @@ using Netor.Sayinput.Domain.Events;
 using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Infrastructure.Platform.Config;
 using Netor.Sayinput.Infrastructure.Platform.Shell;
+using Netor.Sayinput.Infrastructure.Platform.Update;
 
 namespace Netor.Sayinput.Desktop.Shell;
 
@@ -73,8 +74,17 @@ public sealed class DesktopSession : IDisposable
         }
 
         Ingress.TryPost(new AppStartedEvent());
-        Ingress.TryPost(RuntimeProbe.Check(Settings.Current, AppContext.BaseDirectory));
+        var probe = _services.GetRequiredService<ModelIntegrityProbe>();
+        var check = RuntimeProbe.Check(probe, Settings.Current);
+        Ingress.TryPost(check);
+        _services.GetRequiredService<IAppUpdater>().MarkHealthy();
         _ = RunSessionAsync();
+        if (check is RuntimeCheckFailedEvent failed)
+        {
+            _ = ShowNoticeAsync(IntegrityText(failed));
+        }
+
+        _ = OfferUpdateAsync();
         return true;
     }
     private void AlignAutostart()
@@ -211,13 +221,17 @@ public sealed class DesktopSession : IDisposable
         menu.Add(Item("退出", () => Shell.QuitCommand.Execute(null)));
         var icon = new TrayIcon
         {
-            Icon = TrayGlyph.Create(AppState.Sleeping),
-            ToolTipText = "Sayinput",
+            Icon = TrayGlyph.Create(AppState.Sleeping, false),
+            ToolTipText = Shell.StatusTip,
             Menu = menu,
             Command = Shell.OpenMainCommand,
         };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-        timer.Tick += (_, _) => icon.Icon = TrayGlyph.Create(Shell.Status);
+        timer.Tick += (_, _) =>
+        {
+            icon.Icon = TrayGlyph.Create(Shell.Status, Shell.IsSpeaking);
+            icon.ToolTipText = Shell.StatusTip;
+        };
         timer.Start();
         return icon;
     }
@@ -235,6 +249,96 @@ public sealed class DesktopSession : IDisposable
         item.Click += (_, _) => action();
         return item;
     }
+
+    private async Task OfferUpdateAsync()
+    {
+        var updater = _services.GetRequiredService<IAppUpdater>();
+        try
+        {
+            if (!updater.HasPending)
+            {
+                var check = await updater.CheckAsync(_lifetime.Token).ConfigureAwait(true);
+                if (check.Status != UpdateCheckStatus.Available || check.Offer is null)
+                {
+                    return;
+                }
+
+                var downloaded = await updater.DownloadAsync(check.Offer, _lifetime.Token).ConfigureAwait(true);
+                if (!downloaded.Succeeded)
+                {
+                    await ShowNoticeAsync("更新没有下载成功：" + downloaded.Detail).ConfigureAwait(true);
+                    return;
+                }
+            }
+
+            if (await ConfirmAsync("新版本已下载。现在重启并安装？").ConfigureAwait(true))
+            {
+                RestartForUpdate();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception)
+        {
+            // 更新失败不阻止本次使用。
+        }
+    }
+
+    private void RestartForUpdate()
+    {
+        if (!UpdateProcess.TryStart(Environment.ProcessPath, "--apply-update " + Environment.ProcessId, out _))
+        {
+            _ = ShowNoticeAsync("无法启动安装进程。可以稍后再次打开程序。");
+            return;
+        }
+
+        RequestQuit();
+    }
+
+    private Task ShowNoticeAsync(string message) => ConfirmAsync(message);
+
+    private Task<bool> ConfirmAsync(string message)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            return ConfirmCoreAsync(message);
+        }
+
+        var source = new TaskCompletionSource<bool>();
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                source.TrySetResult(await ConfirmCoreAsync(message).ConfigureAwait(true));
+            }
+            catch (Exception ex)
+            {
+                source.TrySetException(ex);
+            }
+        });
+        return source.Task;
+    }
+
+    private async Task<bool> ConfirmCoreAsync(string message)
+    {
+        var owner = _main ?? (Window?)_overlay;
+        if (owner is null)
+        {
+            return false;
+        }
+
+        var dialog = new ConfirmWindow(message);
+        return await dialog.ShowDialog<bool?>(owner).ConfigureAwait(true) == true;
+    }
+
+    private static string IntegrityText(RuntimeCheckFailedEvent failed)
+    {
+        var lines = failed.Missing.Take(6).Select(item => item.Label + "：" + item.Hint);
+        var text = "模型不完整，相关功能会降级。\n" + string.Join('\n', lines);
+        return failed.Missing.Count > 6 ? text + "\n…" : text;
+    }
+
 
     public void Dispose()
     {

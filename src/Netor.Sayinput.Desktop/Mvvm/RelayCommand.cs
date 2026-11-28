@@ -23,6 +23,7 @@ public sealed class RelayCommand : ICommand
     public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
 }
 
+
 /// <summary>异步命令。Execute 返回后不阻塞调用方。</summary>
 public sealed class AsyncRelayCommand : ICommand
 {

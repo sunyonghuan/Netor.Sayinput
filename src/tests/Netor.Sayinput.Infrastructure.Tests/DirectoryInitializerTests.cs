@@ -35,7 +35,7 @@ public sealed class DirectoryInitializerTests
 
         initializer.EnsureInitialized();
 
-        foreach (var sub in new[] { "logs", "history", "audio", "tts-cache" })
+        foreach (var sub in new[] { "logs", "history", "audio", "tts-cache", "updates" })
         {
             Assert.IsTrue(Directory.Exists(Path.Combine(_userData, sub)), $"{sub} 目录应被创建");
         }

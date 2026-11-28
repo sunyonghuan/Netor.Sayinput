@@ -41,6 +41,8 @@ public sealed class FileAppUpdater : IAppUpdater
 
     public bool HasPending => File.Exists(_applier.PendingPath);
 
+    public string HealthPath => _applier.HealthPath;
+
     public async Task<UpdateCheckResult> CheckAsync(CancellationToken ct)
     {
         var update = _settings.Current.Update ?? new UpdateOptions();

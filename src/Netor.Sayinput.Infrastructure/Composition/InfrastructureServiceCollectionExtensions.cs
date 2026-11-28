@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Domain.Abstractions;
@@ -10,6 +11,7 @@ using Netor.Sayinput.Infrastructure.Platform.Automation;
 using Netor.Sayinput.Infrastructure.Platform.Config;
 using Netor.Sayinput.Infrastructure.Platform.Injection;
 using Netor.Sayinput.Infrastructure.Platform.Shell;
+using Netor.Sayinput.Infrastructure.Platform.Update;
 using Netor.Sayinput.Infrastructure.Reminders;
 using Netor.Sayinput.Infrastructure.Speech;
 using Netor.Sayinput.Infrastructure.Wake;
@@ -41,6 +43,17 @@ public static class InfrastructureServiceCollectionExtensions
             installDirectory,
             userDataDirectory,
             sp.GetRequiredService<ILogger<DirectoryInitializer>>()));
+        services.AddSingleton(sp => new ModelIntegrityProbe(
+            installDirectory,
+            userDataDirectory,
+            sp.GetRequiredService<ILogger<ModelIntegrityProbe>>()));
+        services.AddSingleton<IAppUpdater>(sp => new FileAppUpdater(
+            installDirectory,
+            userDataDirectory,
+            sp.GetRequiredService<IAppSettings>(),
+            sp.GetRequiredService<ILogger<FileAppUpdater>>(),
+            new HttpUpdateTransport(),
+            UpdateVersion.FromAssembly(Assembly.GetEntryAssembly() ?? typeof(FileAppUpdater).Assembly)));
         services.AddSingleton(sp => new SingleInstanceLock(installDirectory));
         services.AddSingleton<IAutostart>(_ => PlatformAutostart.Create());
         services.AddSingleton(sp => new CrashRecovery(Path.Combine(userDataDirectory, "logs")));

@@ -2,15 +2,29 @@
                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
                x:Class="Netor.Sayinput.Desktop.Dialogs.FirstRunWindow"
-               Title="开始使用"
-               Width="480"
+               x:DataType="guide:FirstRunGuide"
+               xmlns:guide="using:Netor.Sayinput.Desktop.Dialogs"
+               Width="520"
                SizeToContent="Height"
                WindowStartupLocation="CenterScreen"
                CanResize="False">
-  <StackPanel Margin="20" Spacing="12">
-    <TextBlock Text="Sayinput 会在后台听你说话，并把整理后的文字放进当前输入框。" TextWrapping="Wrap" />
-    <TextBlock Text="默认按住左 Windows 和左 Alt 说话。松开后开始转写。" TextWrapping="Wrap" />
-    <TextBlock Text="如果系统不允许自动粘贴，面板上的复制按钮会把文字放进剪贴板，需要你自己粘贴。" TextWrapping="Wrap" />
-    <arc:Button Content="知道了" HorizontalAlignment="Right" Click="Close_Click" AutomationProperties.Name="关闭引导" />
-  </StackPanel>
+  <DockPanel Margin="24">
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,16">
+      <Border Width="72" Height="4" CornerRadius="2" Background="#1F6B4A" />
+      <Border Width="72" Height="4" CornerRadius="2" Background="#1F6B4A" IsVisible="{Binding ShowStep2}" />
+      <Border Width="72" Height="4" CornerRadius="2" Background="#D7DDE3" IsVisible="{Binding !ShowStep2}" />
+      <Border Width="72" Height="4" CornerRadius="2" Background="#1F6B4A" IsVisible="{Binding ShowStep3}" />
+      <Border Width="72" Height="4" CornerRadius="2" Background="#D7DDE3" IsVisible="{Binding !ShowStep3}" />
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,20,0,0">
+      <arc:Button Content="上一步" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}" AutomationProperties.Name="上一步" />
+      <arc:Button Content="跳过" Command="{Binding SkipCommand}" AutomationProperties.Name="跳过引导" />
+      <arc:Button Content="{Binding NextLabel}" Command="{Binding NextCommand}" AutomationProperties.Name="下一步" />
+    </StackPanel>
+    <StackPanel Spacing="8">
+      <TextBlock Text="{Binding Title}" FontSize="20" />
+      <TextBlock Text="{Binding Body}" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Opacity="0.7" />
+    </StackPanel>
+  </DockPanel>
 </arc:ArcWindow>

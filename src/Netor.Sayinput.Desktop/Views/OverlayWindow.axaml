@@ -1,6 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
         xmlns:controls="using:Netor.Sayinput.Desktop.Controls"
         xmlns:vm="using:Netor.Sayinput.Desktop.ViewModels"
         x:Class="Netor.Sayinput.Desktop.Views.OverlayWindow"
@@ -16,11 +15,5 @@
         ShowInTaskbar="False"
         CanResize="False"
         AutomationProperties.Name="悬浮胶囊">
-  <Grid ColumnDefinitions="Auto,*">
-    <controls:CapsuleControl x:Name="Capsule" Width="64" Height="64" />
-    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0" IsVisible="{Binding IsSpeaking}">
-      <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Activity}" Size="18" StrokeThickness="1.75" />
-      <TextBlock Text="{Binding Level}" FontSize="12" Opacity="0.7" />
-    </StackPanel>
-  </Grid>
+  <controls:CapsuleControl x:Name="Capsule" />
 </Window>

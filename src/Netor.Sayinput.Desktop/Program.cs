@@ -1,14 +1,21 @@
+using System.Diagnostics;
 using Avalonia;
 using Microsoft.Extensions.Logging.Abstractions;
 using Netor.Sayinput.Desktop.Composition;
+using Netor.Sayinput.Domain.Abstractions;
+using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Infrastructure.Platform.Config;
+using Netor.Sayinput.Infrastructure.Platform.Update;
 using TKCode.Arc;
 
 namespace Netor.Sayinput.Desktop;
 
 public static class Program
 {
+    private static readonly TimeSpan ParentExitTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(45);
+
     public static IServiceProvider Services { get; private set; } = null!;
 
     public static string UserDataDirectory { get; private set; } = "";
@@ -21,7 +28,13 @@ public static class Program
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Sayinput");
         Directory.CreateDirectory(UserDataDirectory);
-        var options = LoadOptions(install, UserDataDirectory);
+        if (IsApplyUpdate(args, out var parentPid))
+        {
+            ApplyAndRelaunch(install, UserDataDirectory, parentPid);
+            return;
+        }
+
+        var options = LoadSettings(install, UserDataDirectory);
         Services = CompositionRoot.Build(options, install, UserDataDirectory);
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
@@ -33,7 +46,61 @@ public static class Program
             .WithInterFont()
             .LogToTrace();
 
-    private static AppOptions LoadOptions(string install, string userData)
+    private static void ApplyAndRelaunch(string install, string userData, int parentPid)
+    {
+        var updater = CreateUpdater(install, userData);
+        var executable = Environment.ProcessPath;
+        var applied = updater.ApplyPending(() => UpdateProcess.WaitForExit(parentPid, ParentExitTimeout));
+        if (UpdateHandoff.Decide(applied.Succeeded, healthy: false, exitedEarly: false) == UpdateHandoffAction.RelaunchPrevious)
+        {
+            UpdateProcess.TryStart(executable, string.Empty, out _);
+            return;
+        }
+
+        if (!UpdateProcess.TryStart(executable, string.Empty, out var child) || child is null)
+        {
+            updater.RollbackLast();
+            UpdateProcess.TryStart(executable, string.Empty, out _);
+            return;
+        }
+
+        var deadline = DateTime.UtcNow + HealthTimeout;
+        while (true)
+        {
+            var healthy = File.Exists(updater.HealthPath);
+            var timedOut = DateTime.UtcNow >= deadline;
+            var action = UpdateHandoff.Decide(true, healthy, child.HasExited || (timedOut && !healthy));
+            if (action == UpdateHandoffAction.Done)
+            {
+                return;
+            }
+
+            if (action == UpdateHandoffAction.Wait)
+            {
+                Thread.Sleep(200);
+                continue;
+            }
+
+            TryKill(child);
+            updater.RollbackLast();
+            UpdateProcess.TryStart(executable, string.Empty, out _);
+            return;
+        }
+    }
+
+    private static FileAppUpdater CreateUpdater(string install, string userData)
+    {
+        var settings = new FrozenSettings(LoadSettings(install, userData));
+        return new FileAppUpdater(
+            install,
+            userData,
+            settings,
+            NullLogger<FileAppUpdater>.Instance,
+            new HttpUpdateTransport(),
+            UpdateVersion.FromAssembly(typeof(Program).Assembly));
+    }
+
+    private static AppOptions LoadSettings(string install, string userData)
     {
         try
         {
@@ -48,5 +115,57 @@ public static class Program
         {
             return new AppOptions();
         }
+    }
+
+    private static bool IsApplyUpdate(string[] args, out int parentPid)
+    {
+        parentPid = 0;
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (!string.Equals(args[i], "--apply-update", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (i + 1 < args.Length)
+            {
+                int.TryParse(args[i + 1], out parentPid);
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void TryKill(Process child)
+    {
+        try
+        {
+            if (!child.HasExited)
+            {
+                child.Kill(entireProcessTree: true);
+            }
+        }
+        catch (Exception)
+        {
+            // 进程已经退出，或当前平台拒绝结束进程。回滚仍继续。
+        }
+    }
+
+    /// <summary>安装进程只读启动时的配置快照，不保存、不重载。</summary>
+    private sealed class FrozenSettings(AppOptions current) : IAppSettings
+    {
+        public AppOptions Current { get; } = current;
+
+        public event EventHandler<AppOptions>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public AppOptions Reload() => Current;
+
+        public Task SaveAsync(AppOptions options, CancellationToken ct) => Task.CompletedTask;
     }
 }
