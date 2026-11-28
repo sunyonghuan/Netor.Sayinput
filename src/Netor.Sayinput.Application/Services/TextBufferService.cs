@@ -1,0 +1,265 @@
+using Netor.Sayinput.Domain.Abstractions;
+using Netor.Sayinput.Domain.Models;
+
+namespace Netor.Sayinput.Application.Services;
+
+/// <summary>
+/// 定稿、手改、未整理三段缓冲。整理期间允许尾部追加；头部或定稿变化则本轮作废（03 §10）。
+/// </summary>
+public sealed class TextBufferService : ITextBufferService
+{
+    private readonly IPolishEngine _polish;
+    private readonly PolishOptions _options;
+    private readonly object _gate = new();
+    private readonly List<string> _raw = [];
+    private string _frozen = string.Empty;
+    private string _clean = string.Empty;
+    private double? _confidence;
+    private bool _lowConfidence;
+    private bool _editing;
+    private int _editDepth;
+
+    public TextBufferService(IPolishEngine polish, AppOptions options)
+    {
+        _polish = polish;
+        _options = options.Polish;
+    }
+
+    public void Add(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            _raw.Add(text);
+        }
+    }
+
+    public async Task<PolishAttempt> PolishAsync(PolishMode mode, CancellationToken ct)
+    {
+        string frozen;
+        string clean;
+        string[] raw;
+        string original;
+        lock (_gate)
+        {
+            if (_editing)
+            {
+                return new PolishAttempt(false, FinalUnlocked(), null, true);
+            }
+
+            frozen = _frozen;
+            clean = _clean;
+            raw = _raw.ToArray();
+            original = frozen + clean + string.Concat(raw);
+            if (original.Length == 0)
+            {
+                return new PolishAttempt(true, string.Empty, null, false);
+            }
+
+            // 用户已经确认过、且没有新句子时，不再把手改内容送进模型。
+            if (raw.Length == 0 && clean.Length > 0 && frozen.Length == 0)
+            {
+                return new PolishAttempt(true, clean, _confidence, false);
+            }
+        }
+
+        PolishResult result;
+        if (!_options.Enabled)
+        {
+            result = new PolishResult
+            {
+                Text = original,
+                Mode = mode,
+                Confidence = null,
+                FellBackToOriginal = true,
+            };
+        }
+        else
+        {
+            result = await _polish.PolishAsync(original, mode, ct).ConfigureAwait(false);
+        }
+
+        lock (_gate)
+        {
+            if (_editing || _frozen != frozen || _clean != clean || !HasPrefix(_raw, raw))
+            {
+                return new PolishAttempt(false, FinalUnlocked(), result.Confidence, true);
+            }
+
+            _frozen = result.Text;
+            _clean = string.Empty;
+            _confidence = result.Confidence;
+            _lowConfidence = IsLow(result.Confidence);
+            _raw.RemoveRange(0, raw.Length);
+            return new PolishAttempt(true, FinalUnlocked(), result.Confidence, false);
+        }
+    }
+
+    public string GetFinalText()
+    {
+        lock (_gate)
+        {
+            return FinalUnlocked();
+        }
+    }
+
+    public async Task<FlushResult> FlushAsync(bool enterAfterwards, CancellationToken ct)
+    {
+        _ = enterAfterwards;
+        var mode = ParseMode(_options.Mode);
+        var attempt = await PolishAsync(mode, ct).ConfigureAwait(false);
+        var text = attempt.Stale ? GetFinalText() : attempt.Text;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return new FlushResult(false, false, string.Empty, attempt.Confidence, false);
+        }
+
+        return new FlushResult(true, false, text, attempt.Confidence, IsLow(attempt.Confidence));
+    }
+
+    public UndoResult? Undo()
+    {
+        lock (_gate)
+        {
+            if (_raw.Count > 0)
+            {
+                var last = _raw[^1];
+                _raw.RemoveAt(_raw.Count - 1);
+                return new UndoResult(last, last.Length);
+            }
+
+            if (_frozen.Length > 0)
+            {
+                var removed = _frozen;
+                _frozen = string.Empty;
+                _confidence = null;
+                _lowConfidence = false;
+                return new UndoResult(removed, removed.Length);
+            }
+
+            if (_clean.Length == 0)
+            {
+                return null;
+            }
+
+            var clean = _clean;
+            _clean = string.Empty;
+            return new UndoResult(clean, clean.Length);
+        }
+    }
+
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _raw.Clear();
+            _frozen = string.Empty;
+            _clean = string.Empty;
+            _confidence = null;
+            _lowConfidence = false;
+        }
+    }
+
+    public void ReplaceAll(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        lock (_gate)
+        {
+            _frozen = text;
+            _clean = string.Empty;
+            _raw.Clear();
+            _confidence = null;
+            _lowConfidence = false;
+        }
+    }
+
+    public IDisposable BeginEdit()
+    {
+        lock (_gate)
+        {
+            _editing = true;
+            _editDepth++;
+            return new TextBufferEdit(this, _raw.Count > 0);
+        }
+    }
+
+    public PanelSnapshot Snapshot()
+    {
+        lock (_gate)
+        {
+            return new PanelSnapshot
+            {
+                Frozen = _frozen,
+                CleanText = _clean,
+                RawPreview = string.Concat(_raw),
+                PolishingMode = _options.Mode,
+                IsLowConfidence = _lowConfidence,
+            };
+        }
+    }
+
+    internal void CommitEdit(string text, bool resumePolish)
+    {
+        lock (_gate)
+        {
+            _clean = text ?? string.Empty;
+            _frozen = string.Empty;
+            _raw.Clear();
+            _confidence = null;
+            _lowConfidence = false;
+            EndEdit();
+        }
+
+        if (resumePolish)
+        {
+            _ = PolishAsync(ParseMode(_options.Mode), CancellationToken.None);
+        }
+    }
+
+    internal void CancelEdit()
+    {
+        lock (_gate)
+        {
+            EndEdit();
+        }
+    }
+
+    private void EndEdit()
+    {
+        _editDepth = Math.Max(0, _editDepth - 1);
+        _editing = _editDepth > 0;
+    }
+
+    private string FinalUnlocked() => _frozen + _clean + string.Concat(_raw);
+
+    private bool IsLow(double? confidence) =>
+        confidence is double value && value < _options.MinConfidence;
+
+    private static bool HasPrefix(List<string> current, IReadOnlyList<string> snapshot)
+    {
+        if (current.Count < snapshot.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < snapshot.Count; i++)
+        {
+            if (!string.Equals(current[i], snapshot[i], StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static PolishMode ParseMode(string? mode) =>
+        Enum.TryParse<PolishMode>(mode, ignoreCase: true, out var parsed)
+            ? parsed
+            : PolishMode.Light;
+}

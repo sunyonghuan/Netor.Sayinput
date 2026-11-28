@@ -1,0 +1,133 @@
+using Netor.Sayinput.Domain.Abstractions;
+using Netor.Sayinput.Domain.Logic;
+using Netor.Sayinput.Domain.Models;
+
+namespace Netor.Sayinput.Application.Pipeline;
+
+/// <summary>
+/// 串行转写：峰值、补静音、偏置、引擎、有效字、日韩、置信度、繁简（04 §3.4，03 §9）。
+/// 不改状态机。
+/// </summary>
+public sealed class TranscriptionPipeline
+{
+    private readonly IAsrEngine _asr;
+    private readonly IBiasComposer _bias;
+    private readonly IHotwordProvider _hotwords;
+    private readonly AppOptions _options;
+
+    public TranscriptionPipeline(
+        IAsrEngine asr,
+        IBiasComposer bias,
+        IHotwordProvider hotwords,
+        AppOptions options)
+    {
+        _asr = asr;
+        _bias = bias;
+        _hotwords = hotwords;
+        _options = options;
+    }
+
+    public async Task<TranscriptionOutcome> RunAsync(
+        AudioSegment segment,
+        AppState currentStatus,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+        if (AudioPeak.MaxAbs(segment.Samples.Span) < _options.Audio.MinSpeechPeak)
+        {
+            return new TranscriptionOutcome.Dropped(DropReason.LowPeak, null);
+        }
+
+        var samples = PadIfShort(segment);
+        var bias = segment.DurationSeconds >= _options.Hotwords.CommandBiasMaxSeconds
+            ? BuildBias()
+            : string.Empty;
+
+        TranscriptionResult result;
+        try
+        {
+            result = await _asr.TranscribeAsync(samples, bias, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is AsrInferenceException or AsrLoadException)
+        {
+            return new TranscriptionOutcome.Dropped(DropReason.EngineError, ex.GetType().Name);
+        }
+
+        var text = (result.Text ?? string.Empty).Trim();
+        if (!TranscriptionTextFilter.HasValidCharacters(text))
+        {
+            return new TranscriptionOutcome.Dropped(DropReason.NoValidChars, null);
+        }
+
+        if (!JapaneseKoreanGuard.Passes(text, _options.Asr.ChineseEnglishOnly))
+        {
+            return new TranscriptionOutcome.Dropped(DropReason.JapaneseOrKorean, null);
+        }
+
+        if (!ConfidenceFilter.Passes(result.Confidence, _options.Asr.MinConfidence))
+        {
+            var detail = currentStatus == AppState.NagListening ? "silent" : "cue";
+            return new TranscriptionOutcome.Dropped(DropReason.LowConfidence, detail);
+        }
+
+        text = ChineseScriptNormalizer.ToSimplified(text, _options.Output.Simplified);
+        return new TranscriptionOutcome.Success(new TranscriptionResult
+        {
+            Text = text,
+            Confidence = result.Confidence,
+            ElapsedMs = result.ElapsedMs,
+        });
+    }
+
+    private string BuildBias()
+    {
+        var snapshot = _hotwords.Capture();
+        var commands = new List<string>();
+        Add(commands, _options.Commands.Send);
+        Add(commands, _options.Commands.ConfirmDialog);
+        Add(commands, _options.Commands.Polish);
+        Add(commands, _options.Commands.Sleep);
+        Add(commands, _options.Commands.Quit);
+        Add(commands, _options.Commands.ToDictation);
+        Add(commands, _options.Commands.Undo);
+        Add(commands, _options.Commands.Clear);
+        var terms = _bias.Compose(new BiasInput(
+            commands,
+            snapshot.ScreenTerms,
+            snapshot.StaticTerms,
+            snapshot.HistoryTerms,
+            _options.Hotwords.BiasMaxTerms,
+            _options.Hotwords.ScreenMaxTerms,
+            _options.Hotwords.StaticMaxTerms));
+        return terms.Count == 0 ? string.Empty : string.Join('\n', terms);
+    }
+
+    private ReadOnlyMemory<float> PadIfShort(AudioSegment segment)
+    {
+        var rate = segment.SampleRate < 1 ? _options.Audio.SampleRate : segment.SampleRate;
+        var minimum = (int)(rate * 0.3);
+        if (segment.Samples.Length >= minimum || segment.Samples.Length == 0)
+        {
+            return segment.Samples;
+        }
+
+        var pad = Math.Max(1, (minimum - segment.Samples.Length) / 2);
+        var buffer = new float[segment.Samples.Length + (pad * 2)];
+        segment.Samples.Span.CopyTo(buffer.AsSpan(pad));
+        return buffer;
+    }
+
+    private static void Add(List<string> target, IReadOnlyList<string>? words)
+    {
+        if (words is null)
+        {
+            return;
+        }
+
+        target.AddRange(words);
+    }
+}
