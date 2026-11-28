@@ -1,16 +1,21 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Domain.Abstractions;
+using Netor.Sayinput.Domain.Logic;
+using Netor.Sayinput.Domain.Models;
+using Netor.Sayinput.Infrastructure.Audio;
+using Netor.Sayinput.Infrastructure.Hotwords;
+using Netor.Sayinput.Infrastructure.Inference;
 using Netor.Sayinput.Infrastructure.Platform.Config;
-using Netor.Sayinput.Infrastructure.Platform.Shell;
-using Netor.Sayinput.Infrastructure.Platform.Clipboard;
 using Netor.Sayinput.Infrastructure.Platform.Injection;
+using Netor.Sayinput.Infrastructure.Platform.Shell;
+using Netor.Sayinput.Infrastructure.Wake;
 
 namespace Netor.Sayinput.Infrastructure.Composition;
 
 /// <summary>
-/// 基础设施已落地组件的 DI 注册扩展（M13/M14）。组合根调用本扩展，把 Domain 接口绑定到具体实现。
-/// 尚未实现的引擎 / 音频 / 回填等组件（M01–M12）不在此注册，留待对应阶段落地后补充。
+/// 基础设施已落地组件的 DI 注册。组合根调用本扩展。
+/// 推理注册本身不加载模型。唤醒检测器只在采集启动时准备。
 /// </summary>
 public static class InfrastructureServiceCollectionExtensions
 {
@@ -23,31 +28,85 @@ public static class InfrastructureServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(installDirectory);
         ArgumentNullException.ThrowIfNull(userDataDirectory);
 
-        // 平台路径（M13）：安装目录（只读资源）与用户数据目录（可写数据）。
         services.AddSingleton(_ => new PathResolver(installDirectory, userDataDirectory));
-
-        // 强类型配置（M13）：迁移器按 FromVersion 排序后由 JsonAppSettings 编排。
         services.AddSingleton<IConfigMigrator, V1ToV2ConfigMigrator>();
         services.AddSingleton<IAppSettings>(sp => new JsonAppSettings(
             Path.Combine(userDataDirectory, "config.json"),
             sp.GetServices<IConfigMigrator>().ToList(),
             sp.GetRequiredService<ILogger<JsonAppSettings>>()));
-
-        // 首次运行初始化（M13）。
         services.AddSingleton(sp => new DirectoryInitializer(
             installDirectory,
             userDataDirectory,
             sp.GetRequiredService<ILogger<DirectoryInitializer>>()));
-
-        // 单实例与崩溃处理（M14）。
         services.AddSingleton(sp => new SingleInstanceLock(installDirectory));
-        services.AddSingleton(sp => new CrashRecovery(
-            Path.Combine(userDataDirectory, "logs")));
+        services.AddSingleton(sp => new CrashRecovery(Path.Combine(userDataDirectory, "logs")));
         services.AddSingleton<CrashHandler>();
+        services.AddSingleton<ICrashDumpSink>(_ => new CrashDumpSink(Path.Combine(userDataDirectory, "logs")));
+        services.AddSingleton<IClipboardService>(_ => PlatformInjection.CreateClipboard());
+        services.AddSingleton<ITextInjector>(_ => PlatformInjection.CreateInjector());
+        services.AddSingleton<IWakeKeywordFileProvider, WakeKeywordFileProvider>();
+        return services;
+    }
 
-        services.AddSingleton<IClipboardService, WindowsClipboardService>();
-        services.AddSingleton<ITextInjector, WindowsTextInjector>();
+    /// <summary>按 asr.engine 注册转写与整理。不在这里加载模型。</summary>
+    public static IServiceCollection AddSayinputInference(this IServiceCollection services, AppOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Asr.Engine == AsrEngineKind.Http)
+        {
+            services.AddSingleton(sp => HttpInferenceFactory.Create(
+                options.Asr,
+                options.Polish,
+                sp.GetRequiredService<PathResolver>(),
+                sp.GetRequiredService<ILoggerFactory>()));
+            services.AddSingleton<IAsrEngine>(sp => sp.GetRequiredService<HttpInferencePair>().Asr);
+            services.AddSingleton<IPolishEngine>(sp => sp.GetRequiredService<HttpInferencePair>().Polish);
+            return services;
+        }
 
+        services.AddSingleton(sp => InProcessInferenceFactory.Create(
+            options.Asr,
+            options.Polish,
+            sp.GetRequiredService<PathResolver>(),
+            sp.GetRequiredService<ILoggerFactory>()));
+        services.AddSingleton<IInferenceHost>(sp => sp.GetRequiredService<InProcessInferencePair>().Host);
+        services.AddSingleton<IAsrEngine>(sp => sp.GetRequiredService<InProcessInferencePair>().Asr);
+        services.AddSingleton<IPolishEngine>(sp => sp.GetRequiredService<InProcessInferencePair>().Polish);
+        return services;
+    }
+
+    /// <summary>注册采集、切句和唤醒。调用时不打开麦克风，也不加载 KWS。</summary>
+    public static IServiceCollection AddSayinputAudio(this IServiceCollection services, AppOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+        services.AddSingleton<IAudioSource>(_ => PlatformAudioSource.Create());
+        services.AddSingleton(_ => new EchoGuard(options.Audio.EchoTailSeconds));
+        services.AddSingleton<IEchoGuard>(sp => sp.GetRequiredService<EchoGuard>());
+        services.AddSingleton(_ => new PrerollRingBuffer(
+            PrerollRingBuffer.SampleCapacity(options.Audio.SampleRate, options.Ptt.PrerollMs)));
+        services.AddSingleton<LazyWakeWordSpotter>();
+        services.AddSingleton<IWakeWordSpotter>(sp => sp.GetRequiredService<LazyWakeWordSpotter>());
+        services.AddSingleton<IWakeActivator>(sp => sp.GetRequiredService<LazyWakeWordSpotter>());
+        services.AddSingleton(sp => new AudioCapture(
+            sp.GetRequiredService<IAudioSource>(),
+            new AudioBlockQueue(options.Audio.QueueCapacity < 1 ? 256 : options.Audio.QueueCapacity),
+            string.IsNullOrWhiteSpace(options.Audio.InputDevice) ? null : options.Audio.InputDevice,
+            sp.GetRequiredService<PrerollRingBuffer>(),
+            sp.GetRequiredService<EchoGuard>(),
+            sp.GetRequiredService<IWakeWordSpotter>(),
+            sp.GetRequiredService<IPipelineEventIngress>(),
+            () => sp.GetRequiredService<IAsrEngine>().State == EngineState.Ready));
+        services.AddSingleton<IAudioCapture>(sp => sp.GetRequiredService<AudioCapture>());
+        services.AddSingleton<ISpeechSegmenter>(sp => SpeechSegmenterFactory.Create(
+            options.Audio,
+            options.Ptt,
+            sp.GetRequiredService<PathResolver>().ResolveInstall(Path.Combine("models", "silero_vad.onnx")),
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger("Silero")));
+        services.AddSingleton<AudioPump>();
+        services.AddSingleton<IHotwordProvider, FileHotwordProvider>();
+        services.AddSingleton<IBiasComposer, BiasComposer>();
         return services;
     }
 }

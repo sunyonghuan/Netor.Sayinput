@@ -207,13 +207,16 @@ public sealed class SpeechSegmenterTests
     }
 
     [TestMethod]
-    public void CompositionRoot_DoesNotRegisterSpeechSegmenter()
+    public void CompositionRoot_RegistersSpeechSegmenter()
     {
+        // 切句器已进组合根；模型缺失时降级 RMS，故只断言可解析与单例，不断言具体实现。
         var install = Path.Combine(Path.GetTempPath(), "sayinput-install-" + Guid.NewGuid().ToString("N"));
         var userData = Path.Combine(Path.GetTempPath(), "sayinput-userdata-" + Guid.NewGuid().ToString("N"));
         using var provider = (ServiceProvider)CompositionRoot.Build(new AppOptions(), install, userData);
 
-        Assert.IsNull(provider.GetService<ISpeechSegmenter>());
+        var segmenter = provider.GetService<ISpeechSegmenter>();
+        Assert.IsNotNull(segmenter);
+        Assert.AreSame(segmenter, provider.GetRequiredService<ISpeechSegmenter>());
     }
 
     private static SpeechSegmenter Create(

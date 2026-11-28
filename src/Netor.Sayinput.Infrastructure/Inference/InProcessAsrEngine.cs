@@ -5,8 +5,7 @@ using Netor.Sayinput.Domain.Models;
 namespace Netor.Sayinput.Infrastructure.Inference;
 
 /// <summary>
-/// 进程内转写外壳（04 §4.1）。真正加载 GGUF 的 <see cref="IInferenceHost"/> 尚未接入，
-/// 因为 LLamaSharp 依赖还没有授权。本类不自己创建宿主。
+/// 进程内转写（04 §4.1）。委托共享的 <see cref="IInferenceHost"/>，不自己加载第二份权重。
 /// </summary>
 public sealed class InProcessAsrEngine : IAsrEngine
 {

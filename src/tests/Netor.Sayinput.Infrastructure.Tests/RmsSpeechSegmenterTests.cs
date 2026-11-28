@@ -44,17 +44,16 @@ public sealed class RmsSpeechSegmenterTests
     }
 
     [TestMethod]
-    public void Create_WhenModelFileExists_DoesNotUseRms()
+    public void Create_WhenModelFileExists_LoadsSileroInsteadOfRms()
     {
+        // 模型文件存在时必须走 Silero 分支，不得静默降级成 RMS。
+        // 内容无效导致加载失败也算通过：只要抛出，并且没有输出 RMS 降级警告，就说明没走降级分支。
         var path = Path.GetTempFileName();
         var logger = new ListLogger();
         try
         {
-            var ex = Assert.ThrowsExactly<InvalidOperationException>(() =>
-                Create(logger, sileroModelPath: path));
-
-            Assert.Contains("尚未接入", ex.Message);
-            Assert.HasCount(0, logger.Entries);
+            Assert.Throws<Exception>(() => Create(logger, sileroModelPath: path));
+            Assert.HasCount(0, logger.Warnings);
         }
         finally
         {

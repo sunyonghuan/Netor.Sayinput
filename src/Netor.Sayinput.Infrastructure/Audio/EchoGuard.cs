@@ -74,7 +74,9 @@ public sealed class EchoGuard : IEchoGuard
         var changed = false;
         lock (_gate)
         {
-            changed = IsMutedUnsafe(DateTimeOffset.UtcNow);
+            // 用「是否处于播报期或尾音期」判定，而不是看当前挂钟是否还静音。
+            // 尾音期以采集时刻的 tick 表示，与挂钟无关；用挂钟判断会随系统时间推进而漏发事件。
+            changed = _playing != 0 || _mutedUntilTicks > DateTimeOffset.MinValue.UtcTicks;
             _playing = 0;
             _mutedUntilTicks = DateTimeOffset.MinValue.UtcTicks;
         }

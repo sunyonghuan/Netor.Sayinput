@@ -4,7 +4,7 @@ using Netor.Sayinput.Infrastructure.Platform.Config;
 
 namespace Netor.Sayinput.Infrastructure.Inference;
 
-/// <summary>创建一对共用会话的 HTTP 引擎。组合根在进程内宿主落地前不注册它们。</summary>
+/// <summary>创建一对共用会话的 HTTP 引擎。只有配置选择 HTTP 时才由组合根注册。</summary>
 public static class HttpInferenceFactory
 {
     public static HttpInferencePair Create(

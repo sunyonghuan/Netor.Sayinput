@@ -5,8 +5,8 @@ using Netor.Sayinput.Domain.Models;
 namespace Netor.Sayinput.Infrastructure.Audio;
 
 /// <summary>
-/// 创建切句器。只在创建时看一次模型路径，不读取文件内容。
-/// 文件存在时不加载 Silero，也不改走 RMS。文件缺失时记一条降级警告。
+/// 创建切句器。模型文件存在时加载 Silero；文件不存在才降级 RMS。
+/// 加载失败抛出，避免把未加载的模型当成 RMS。
 /// </summary>
 internal static class SpeechSegmenterFactory
 {
@@ -22,8 +22,12 @@ internal static class SpeechSegmenterFactory
 
         if (!string.IsNullOrWhiteSpace(sileroModelPath) && File.Exists(sileroModelPath))
         {
-            throw new InvalidOperationException(
-                "Silero VAD 模型文件存在，但 v5 适配尚未接入。不能把它当成已加载，也不能改走 RMS。");
+            var activity = SileroVoiceActivity.Create(
+                sileroModelPath,
+                (float)audio.VadThreshold,
+                audio.SampleRate);
+            logger.LogInformation("Silero VAD 已创建。");
+            return new SpeechSegmenter(audio, ptt, activity);
         }
 
         logger.LogWarning(

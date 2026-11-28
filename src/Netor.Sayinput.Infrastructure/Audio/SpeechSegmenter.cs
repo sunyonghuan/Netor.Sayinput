@@ -75,10 +75,16 @@ public sealed class SpeechSegmenter : ISpeechSegmenter
     public void Dispose()
     {
         if (_disposed)
+        {
             return;
+        }
 
         ClearSpeech();
         _disposed = true;
+        if (_probability is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
     }
 
     private AudioSegment? OnSpeech(ReadOnlySpan<float> block, int sampleRate)
