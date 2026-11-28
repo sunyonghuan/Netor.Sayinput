@@ -1,0 +1,160 @@
+<arc:ArcWindow xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+        xmlns:controls="using:Netor.Sayinput.Desktop.Controls"
+        xmlns:vm="using:Netor.Sayinput.Desktop.ViewModels"
+        x:Class="Netor.Sayinput.Desktop.Views.MainWindow"
+        x:DataType="vm:ShellViewModel"
+        Title="Sayinput"
+        Width="880"
+        Height="640"
+        WindowStartupLocation="CenterScreen">
+  <DockPanel Margin="16">
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
+      <arc:Button Content="保存" Command="{Binding Settings.SaveCommand}" AutomationProperties.Name="保存设置" />
+      <TextBlock Text="已保存。引擎切换需重新启动。" IsVisible="{Binding Settings.Saved}" VerticalAlignment="Center" />
+      <TextBlock Text="保存失败。" IsVisible="{Binding Settings.SaveFailed}" Foreground="#DC3535" VerticalAlignment="Center" />
+    </StackPanel>
+    <TabControl>
+      <TabItem Header="输入">
+        <ScrollViewer>
+          <StackPanel Margin="12" Spacing="8">
+            <TextBlock Text="输入模式" />
+            <arc:RadioGroup SelectedIndex="{Binding Settings.Draft.InputModeIndex, Mode=TwoWay}" AutomationProperties.Name="输入模式">
+              <arc:RadioOption Content="按住说话" />
+              <arc:RadioOption Content="语音唤醒" />
+            </arc:RadioGroup>
+            <TextBlock Text="按住说话热键" />
+            <controls:HotkeyCapture KeysText="{Binding Settings.Draft.PttKeysText, Mode=TwoWay}" />
+            <TextBlock Text="预录毫秒" />
+            <arc:Slider Minimum="0" Maximum="800" SmallChange="1" Value="{Binding Settings.Draft.PrerollMs, Mode=TwoWay}" AutomationProperties.Name="预录毫秒" />
+            <TextBlock Text="松开宽限毫秒" />
+            <arc:Slider Minimum="0" Maximum="500" SmallChange="1" Value="{Binding Settings.Draft.ReleaseGraceMs, Mode=TwoWay}" AutomationProperties.Name="松开宽限毫秒" />
+            <TextBlock Text="最短秒数" />
+            <arc:Slider Minimum="0.1" Maximum="2" SmallChange="0.05" Value="{Binding Settings.Draft.MinSeconds, Mode=TwoWay}" AutomationProperties.Name="最短秒数" />
+            <arc:Switch IsChecked="{Binding Settings.Draft.PttAutoEnter, Mode=TwoWay}" Content="按住说话后回车" />
+            <arc:Switch IsChecked="{Binding Settings.Draft.KeepModel, Mode=TwoWay}" Content="模型常驻" />
+            <arc:Switch IsChecked="{Binding Settings.Draft.KeepStream, Mode=TwoWay}" Content="采集流常驻" />
+            <arc:Switch IsChecked="{Binding Settings.Draft.SuppressWindowsKey, Mode=TwoWay}" Content="抑制 Windows 键" />
+            <TextBlock Text="唤醒词，逗号分隔" />
+            <arc:Input Text="{Binding Settings.Draft.WakeWordsText, Mode=TwoWay}" AutomationProperties.Name="唤醒词" />
+            <TextBlock Text="唤醒阈值" />
+            <arc:Slider Minimum="0.05" Maximum="0.5" SmallChange="0.01" Value="{Binding Settings.Draft.WakeThreshold, Mode=TwoWay}" AutomationProperties.Name="唤醒阈值" />
+            <TextBlock Text="无语音后休眠秒数" />
+            <arc:Slider Minimum="30" Maximum="3600" SmallChange="1" Value="{Binding Settings.Draft.SleepAfterSeconds, Mode=TwoWay}" AutomationProperties.Name="休眠秒数" />
+            <TextBlock Text="输入设备" />
+            <arc:Combobox ItemsSource="{Binding Settings.Devices}" SelectedValue="{Binding Settings.Draft.InputDevice, Mode=TwoWay}" SelectedValueBinding="{Binding Id}" TextSelector="{Binding Name}" AutomationProperties.Name="输入设备" />
+            <TextBlock Text="设备枚举失败，当前使用默认设备。" IsVisible="{Binding Settings.DevicesFailed}" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="音频">
+        <StackPanel Margin="12" Spacing="8">
+          <TextBlock Text="VAD 阈值" />
+          <arc:Slider Minimum="0.1" Maximum="0.9" SmallChange="0.01" Value="{Binding Settings.Draft.VadThreshold, Mode=TwoWay}" AutomationProperties.Name="VAD 阈值" />
+          <TextBlock Text="静音秒数" />
+          <arc:Slider Minimum="0.2" Maximum="2" SmallChange="0.05" Value="{Binding Settings.Draft.SilenceSeconds, Mode=TwoWay}" AutomationProperties.Name="静音秒数" />
+          <TextBlock Text="单句最长秒数" />
+          <arc:Slider Minimum="3" Maximum="30" SmallChange="1" Value="{Binding Settings.Draft.MaxSegmentSeconds, Mode=TwoWay}" AutomationProperties.Name="单句最长秒数" />
+        </StackPanel>
+      </TabItem>
+      <TabItem Header="整理">
+        <StackPanel Margin="12" Spacing="8">
+          <arc:Switch IsChecked="{Binding Settings.Draft.PolishEnabled, Mode=TwoWay}" Content="启用整理" />
+          <TextBlock Text="人格" />
+          <arc:Combobox ItemsSource="{Binding Settings.PolishModes}" SelectedItem="{Binding Settings.Draft.PolishMode, Mode=TwoWay}" AutomationProperties.Name="整理人格" />
+          <TextBlock Text="最低置信度" />
+          <arc:Slider Minimum="0.3" Maximum="0.9" SmallChange="0.01" Value="{Binding Settings.Draft.PolishMinConfidence, Mode=TwoWay}" AutomationProperties.Name="整理最低置信度" />
+        </StackPanel>
+      </TabItem>
+      <TabItem Header="输出">
+        <StackPanel Margin="12" Spacing="8">
+          <arc:Switch IsChecked="{Binding Settings.Draft.Simplified, Mode=TwoWay}" Content="转为简体" />
+          <arc:Switch IsChecked="{Binding Settings.Draft.Paste, Mode=TwoWay}" Content="粘贴到输入框；关闭则只复制" />
+          <arc:Switch IsChecked="{Binding Settings.Draft.OutputAutoEnter, Mode=TwoWay}" Content="回填后回车" />
+          <TextBlock Text="目标窗口标题" />
+          <arc:Input Text="{Binding Settings.Draft.TargetWindowTitle, Mode=TwoWay}" AutomationProperties.Name="目标窗口标题" />
+          <TextBlock Text="目标输入框名称" />
+          <arc:Input Text="{Binding Settings.Draft.TargetInputName, Mode=TwoWay}" AutomationProperties.Name="目标输入框名称" />
+          <TextBlock Text="系统不允许自动注入时，使用面板上的复制，再手动粘贴。" TextWrapping="Wrap" />
+        </StackPanel>
+      </TabItem>
+      <TabItem Header="播报">
+        <StackPanel Margin="12" Spacing="8">
+          <arc:Switch IsChecked="{Binding Settings.Draft.TtsEnabled, Mode=TwoWay}" Content="播报总开关" />
+          <arc:Switch IsChecked="{Binding Settings.Draft.SpeechEnabled, Mode=TwoWay}" Content="播报后端" />
+          <TextBlock Text="后端" />
+          <arc:Combobox ItemsSource="{Binding Settings.SpeechBackends}" SelectedItem="{Binding Settings.Draft.SpeechBackend, Mode=TwoWay}" AutomationProperties.Name="播报后端" />
+          <TextBlock Text="语速" />
+          <arc:Slider Minimum="0.5" Maximum="2" SmallChange="0.05" Value="{Binding Settings.Draft.SpeechRate, Mode=TwoWay}" AutomationProperties.Name="语速" />
+        </StackPanel>
+      </TabItem>
+      <TabItem Header="热词">
+        <StackPanel Margin="12" Spacing="8">
+          <TextBlock Text="静态词文件" />
+          <Grid ColumnDefinitions="*,Auto">
+            <arc:Input Text="{Binding Settings.Draft.StaticFile, Mode=TwoWay}" AutomationProperties.Name="静态词文件" />
+            <arc:Button Grid.Column="1" Margin="8,0,0,0" Content="浏览" Click="BrowseHotword_Click" AutomationProperties.Name="浏览术语表" />
+          </Grid>
+          <arc:Switch IsChecked="{Binding Settings.Draft.ScreenEnabled, Mode=TwoWay}" Content="屏幕提词" />
+          <TextBlock Text="偏置词上限" />
+          <arc:Slider Minimum="20" Maximum="500" SmallChange="1" Value="{Binding Settings.Draft.BiasMaxTerms, Mode=TwoWay}" AutomationProperties.Name="偏置词上限" />
+        </StackPanel>
+      </TabItem>
+      <TabItem Header="提醒">
+        <StackPanel Margin="12" Spacing="8">
+          <TextBlock Text="空闲秒数" />
+          <arc:Slider Minimum="5" Maximum="600" SmallChange="1" Value="{Binding Settings.Draft.IdleSeconds, Mode=TwoWay}" AutomationProperties.Name="提醒空闲秒数" />
+        </StackPanel>
+      </TabItem>
+      <TabItem Header="界面">
+        <StackPanel Margin="12" Spacing="8">
+          <arc:Switch IsChecked="{Binding Settings.Draft.OverlayEnabled, Mode=TwoWay}" Content="显示悬浮胶囊" />
+          <TextBlock Text="胶囊尺寸" />
+          <arc:Slider Minimum="32" Maximum="96" SmallChange="1" Value="{Binding Settings.Draft.OverlaySizePx, Mode=TwoWay}" AutomationProperties.Name="胶囊尺寸" />
+          <arc:Switch IsChecked="{Binding Settings.Draft.PanelEnabled, Mode=TwoWay}" Content="显示文本面板" />
+          <TextBlock Text="面板最大高度" />
+          <arc:Slider Minimum="120" Maximum="480" SmallChange="1" Value="{Binding Settings.Draft.PanelMaxHeight, Mode=TwoWay}" AutomationProperties.Name="面板最大高度" />
+          <TextBlock Text="面板字号，留空跟随系统" />
+          <arc:Input Text="{Binding Settings.Draft.PanelFontPx, Mode=TwoWay}" AutomationProperties.Name="面板字号" />
+        </StackPanel>
+      </TabItem>
+      <TabItem Header="系统">
+        <StackPanel Margin="12" Spacing="8">
+          <arc:Switch IsChecked="{Binding Settings.Draft.Autostart, Mode=TwoWay}" Content="开机自启" />
+          <TextBlock Text="计算后端" />
+          <arc:Combobox ItemsSource="{Binding Settings.AsrBackends}" SelectedItem="{Binding Settings.Draft.AsrBackend, Mode=TwoWay}" AutomationProperties.Name="计算后端" />
+          <TextBlock Text="识别引擎" />
+          <arc:Combobox ItemsSource="{Binding Settings.AsrEngines}" SelectedItem="{Binding Settings.Draft.AsrEngine, Mode=TwoWay}" AutomationProperties.Name="识别引擎" />
+          <TextBlock Text="自启开关会写入配置。真正的系统自启项还没接。" TextWrapping="Wrap" />
+        </StackPanel>
+      </TabItem>
+      <TabItem Header="运行环境">
+        <StackPanel Margin="12" Spacing="8">
+          <TextBlock Text="环境就绪" IsVisible="{Binding Runtime.IsReady}" />
+          <TextBlock Text="环境缺件" IsVisible="{Binding !Runtime.IsReady}" />
+          <ItemsControl ItemsSource="{Binding Runtime.Missing}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Label}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </TabItem>
+      <TabItem Header="历史">
+        <DockPanel Margin="12">
+          <TextBlock DockPanel.Dock="Top" Text="这里只列出文件名，不打开识别正文。" Margin="0,0,0,8" />
+          <ListBox ItemsSource="{Binding HistoryFiles}" AutomationProperties.Name="历史文件" />
+        </DockPanel>
+      </TabItem>
+      <TabItem Header="关于">
+        <StackPanel Margin="12" Spacing="8">
+          <TextBlock Text="Sayinput" FontSize="20" />
+          <TextBlock Text="本地语音转写，整理后填入当前输入框。" TextWrapping="Wrap" />
+          <TextBlock Text="界面是 Avalonia 与 Arc 原生绘制，没有网页壳。" TextWrapping="Wrap" />
+        </StackPanel>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</arc:ArcWindow>

@@ -1,0 +1,16 @@
+<arc:ArcWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+               x:Class="Netor.Sayinput.Desktop.Dialogs.FirstRunWindow"
+               Title="开始使用"
+               Width="480"
+               SizeToContent="Height"
+               WindowStartupLocation="CenterScreen"
+               CanResize="False">
+  <StackPanel Margin="20" Spacing="12">
+    <TextBlock Text="Sayinput 会在后台听你说话，并把整理后的文字放进当前输入框。" TextWrapping="Wrap" />
+    <TextBlock Text="默认按住左 Windows 和左 Alt 说话。松开后开始转写。" TextWrapping="Wrap" />
+    <TextBlock Text="如果系统不允许自动粘贴，面板上的复制按钮会把文字放进剪贴板，需要你自己粘贴。" TextWrapping="Wrap" />
+    <arc:Button Content="知道了" HorizontalAlignment="Right" Click="Close_Click" AutomationProperties.Name="关闭引导" />
+  </StackPanel>
+</arc:ArcWindow>

@@ -1,0 +1,9 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Netor.Sayinput.Desktop.Controls.HotkeyCapture"
+             Focusable="True"
+             AutomationProperties.Name="按住说话热键">
+  <Border x:Name="Frame" Padding="12,8" CornerRadius="8" BorderThickness="1" BorderBrush="#33000000" Background="#FFFFFF">
+    <TextBlock x:Name="Label" />
+  </Border>
+</UserControl>

@@ -1,0 +1,52 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+        xmlns:vm="using:Netor.Sayinput.Desktop.ViewModels"
+        x:Class="Netor.Sayinput.Desktop.Views.PanelWindow"
+        x:DataType="vm:ShellViewModel"
+        Title="文本面板"
+        Width="520"
+        SizeToContent="Height"
+        MaxHeight="{Binding Settings.Draft.PanelMaxHeight}"
+        SystemDecorations="None"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        ShowActivated="False"
+        Topmost="True"
+        ShowInTaskbar="False"
+        CanResize="False"
+        IsVisible="{Binding HasPanelContent}">
+  <Border Margin="8" Padding="16" CornerRadius="16" Background="#E6ECEFF5" BoxShadow="0 4 8 0 #14000000">
+    <DockPanel>
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+        <TextBlock Text="缓冲" Opacity="0.55" />
+        <TextBlock Grid.Column="1" Text="{Binding CharCount}" Opacity="0.55" />
+      </Grid>
+      <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
+        <arc:Button Command="{Binding SendCommand}" AutomationProperties.Name="发送" ToolTip.Tip="发送">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Send}" Size="18" StrokeThickness="1.75" />
+        </arc:Button>
+        <arc:Button Command="{Binding PolishCommand}" AutomationProperties.Name="整理" ToolTip.Tip="整理">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="18" StrokeThickness="1.75" />
+        </arc:Button>
+        <arc:Button Command="{Binding ClearCommand}" AutomationProperties.Name="清空" ToolTip.Tip="清空">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Trash2}" Size="18" StrokeThickness="1.75" />
+        </arc:Button>
+        <arc:Button Command="{Binding CopyCommand}" AutomationProperties.Name="复制文本" ToolTip.Tip="复制文本">
+          <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Copy}" Size="18" StrokeThickness="1.75" />
+        </arc:Button>
+      </StackPanel>
+      <ScrollViewer>
+        <StackPanel Spacing="6">
+          <TextBlock Text="{Binding Frozen}" Foreground="#228B22" TextWrapping="Wrap" IsVisible="{Binding !IsEditing}" />
+          <TextBlock Text="{Binding CleanText}" Foreground="#111111" TextWrapping="Wrap" IsVisible="{Binding !IsEditing}" />
+          <TextBlock Text="{Binding RawPreview}" Foreground="#888888" TextWrapping="Wrap" IsVisible="{Binding !IsEditing}" />
+          <TextBlock Text="置信度偏低" Foreground="#DC3535" IsVisible="{Binding IsLowConfidence}" />
+          <TextBlock Text="复制失败，请再试一次" Foreground="#DC3535" IsVisible="{Binding CopyFailed}" />
+          <TextBox Text="{Binding EditText}" AcceptsReturn="True" IsVisible="{Binding IsEditing}" MinHeight="80"
+                   AutomationProperties.Name="编辑缓冲文本" />
+        </StackPanel>
+      </ScrollViewer>
+    </DockPanel>
+  </Border>
+</Window>

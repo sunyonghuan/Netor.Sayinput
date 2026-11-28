@@ -1,0 +1,17 @@
+<arc:ArcWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+               x:Class="Netor.Sayinput.Desktop.Dialogs.ConfirmWindow"
+               Title="确认"
+               Width="420"
+               SizeToContent="Height"
+               WindowStartupLocation="CenterOwner"
+               CanResize="False">
+  <StackPanel Margin="20" Spacing="16">
+    <TextBlock x:Name="MessageText" TextWrapping="Wrap" AutomationProperties.Name="确认说明" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <arc:Button Content="取消" Click="Cancel_Click" AutomationProperties.Name="取消" />
+      <arc:Button Content="确认" Click="Confirm_Click" AutomationProperties.Name="确认" />
+    </StackPanel>
+  </StackPanel>
+</arc:ArcWindow>

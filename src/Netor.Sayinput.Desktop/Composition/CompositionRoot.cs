@@ -8,6 +8,7 @@ using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Infrastructure.Composition;
 using Netor.Sayinput.Infrastructure.Logging;
 using Netor.Sayinput.Infrastructure.Platform.Config;
+using Netor.Sayinput.Desktop.ViewModels;
 
 namespace Netor.Sayinput.Desktop.Composition;
 
@@ -47,6 +48,16 @@ public static class CompositionRoot
         services.AddSingleton<IPipelineEffectExecutor, PipelineEffectExecutor>();
         services.AddSingleton<PipelineHostedService>();
         services.AddSingleton<SessionRuntime>();
+        services.AddSingleton(sp => new SettingsViewModel(
+            sp.GetRequiredService<IAppSettings>(),
+            sp.GetRequiredService<IAudioSource>()));
+        services.AddSingleton(sp => new ShellViewModel(
+            sp.GetRequiredService<AppStateMachine>(),
+            sp.GetRequiredService<ITextBufferService>(),
+            sp.GetRequiredService<IPipelineEventIngress>(),
+            sp.GetRequiredService<IClipboardService>(),
+            sp.GetRequiredService<SettingsViewModel>(),
+            new PathResolver(installDirectory, userDataDirectory).ResolveUserData(options.Paths.HistoryDir)));
         return services.BuildServiceProvider(new ServiceProviderOptions
         {
             ValidateOnBuild = true,

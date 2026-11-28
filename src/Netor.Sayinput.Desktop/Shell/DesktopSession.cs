@@ -1,0 +1,218 @@
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Threading;
+using Microsoft.Extensions.DependencyInjection;
+using Netor.Sayinput.Desktop.Dialogs;
+using Netor.Sayinput.Desktop.ViewModels;
+using Netor.Sayinput.Desktop.Views;
+using Netor.Sayinput.Domain.Abstractions;
+using Netor.Sayinput.Domain.Events;
+using Netor.Sayinput.Domain.Models;
+using Netor.Sayinput.Infrastructure.Platform.Config;
+using Netor.Sayinput.Infrastructure.Platform.Shell;
+
+namespace Netor.Sayinput.Desktop.Shell;
+
+/// <summary>桌面会话：单实例、悬浮窗、托盘、首次引导和退出确认。</summary>
+public sealed class DesktopSession : IDisposable
+{
+    private readonly IServiceProvider _services;
+    private readonly string _userDataDirectory;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly TrayIcon _tray;
+    private OverlayWindow? _overlay;
+    private PanelWindow? _panel;
+    private MainWindow? _main;
+    private bool _quitPosted;
+
+    public DesktopSession(IServiceProvider services, string userDataDirectory)
+    {
+        _services = services;
+        _userDataDirectory = userDataDirectory;
+        Shell = services.GetRequiredService<ShellViewModel>();
+        Settings = services.GetRequiredService<IAppSettings>();
+        Ingress = services.GetRequiredService<IPipelineEventIngress>();
+        Lock = services.GetRequiredService<SingleInstanceLock>();
+        Runtime = services.GetRequiredService<Composition.SessionRuntime>();
+        _tray = BuildTray();
+    }
+
+    public ShellViewModel Shell { get; }
+
+    public IAppSettings Settings { get; }
+
+    public IPipelineEventIngress Ingress { get; }
+
+    public SingleInstanceLock Lock { get; }
+
+    public Composition.SessionRuntime Runtime { get; }
+
+    public bool Start()
+    {
+        if (!Lock.TryAcquire())
+        {
+            return false;
+        }
+
+        _services.GetRequiredService<DirectoryInitializer>().EnsureInitialized();
+        _overlay = new OverlayWindow { DataContext = Shell };
+        _panel = new PanelWindow { DataContext = Shell };
+        PlaceOverlay();
+        _overlay.DragFinished += (_, _) => RememberOverlay();
+        Shell.OpenMainRequested += (_, _) => ShowMain();
+        Shell.QuitRequested += (_, _) => _ = ConfirmQuitAsync();
+        _overlay.Show();
+        _panel.Show();
+        _tray.IsVisible = true;
+        if (FirstRunFlag.ShouldShow(_userDataDirectory))
+        {
+            var guide = new FirstRunWindow();
+            guide.Closed += (_, _) => FirstRunFlag.MarkShown(_userDataDirectory);
+            guide.Show();
+        }
+
+        Ingress.TryPost(new AppStartedEvent());
+        Ingress.TryPost(RuntimeProbe.Check(Settings.Current, AppContext.BaseDirectory));
+        _ = RunSessionAsync();
+        return true;
+    }
+
+    public void ShowMain()
+    {
+        if (_main is null)
+        {
+            _main = new MainWindow { DataContext = Shell };
+            _main.Closing += (_, _) => _main = null;
+        }
+
+        _main.Show();
+        _main.Activate();
+    }
+
+    private async Task ConfirmQuitAsync()
+    {
+        var dialog = new ConfirmWindow("退出后会停止听写。确认退出？");
+        var owner = _main ?? _overlay;
+        if (owner is null)
+        {
+            RequestQuit();
+            return;
+        }
+
+        var accepted = await dialog.ShowDialog<bool?>(owner);
+        if (accepted == true)
+        {
+            RequestQuit();
+        }
+    }
+
+    private void RequestQuit()
+    {
+        if (_quitPosted)
+        {
+            return;
+        }
+
+        _quitPosted = true;
+        Ingress.TryPost(new QuitRequestedEvent(false));
+        _lifetime.Cancel();
+        if (Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.Shutdown();
+        }
+    }
+
+    private async Task RunSessionAsync()
+    {
+        try
+        {
+            await Runtime.RunAsync(_lifetime.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception)
+        {
+            await Dispatcher.UIThread.InvokeAsync(Shell.Tick);
+        }
+    }
+
+    private void PlaceOverlay()
+    {
+        if (_overlay is null)
+        {
+            return;
+        }
+
+        var screen = _overlay.Screens.Primary ?? _overlay.Screens.All.FirstOrDefault();
+        if (screen is null)
+        {
+            return;
+        }
+
+        _overlay.Position = OverlayPlacement.Resolve(screen, Settings.Current.Ui.OverlayOffset, 220, 72);
+    }
+
+    private void RememberOverlay()
+    {
+        if (_overlay is null)
+        {
+            return;
+        }
+
+        var screen = _overlay.Screens.ScreenFromWindow(_overlay) ?? _overlay.Screens.Primary;
+        if (screen is null)
+        {
+            return;
+        }
+
+        var offset = OverlayPlacement.Format(
+            screen,
+            _overlay.Position,
+            (int)_overlay.Bounds.Width,
+            (int)_overlay.Bounds.Height);
+        _ = Settings.SaveAsync(OverlayPlacement.WithOffset(Settings.Current, offset), CancellationToken.None);
+    }
+
+    private TrayIcon BuildTray()
+    {
+        var menu = new NativeMenu();
+        menu.Add(Item("打开主界面", () => Shell.OpenMainCommand.Execute(null)));
+        menu.Add(Item("切换输入模式", ToggleInputMode));
+        menu.Add(Item("立即休眠", () => Shell.SleepCommand.Execute(null)));
+        menu.Add(Item("暂停或开启播报", () => Shell.ToggleSpeechCommand.Execute(null)));
+        menu.Add(Item("退出", () => Shell.QuitCommand.Execute(null)));
+        var icon = new TrayIcon
+        {
+            Icon = TrayGlyph.Create(AppState.Sleeping),
+            ToolTipText = "Sayinput",
+            Menu = menu,
+            Command = Shell.OpenMainCommand,
+        };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        timer.Tick += (_, _) => icon.Icon = TrayGlyph.Create(Shell.Status);
+        timer.Start();
+        return icon;
+    }
+
+    private void ToggleInputMode()
+    {
+        var current = Settings.Current;
+        var next = current.InputMode == InputMode.PushToTalk ? InputMode.VoiceWake : InputMode.PushToTalk;
+        _ = Settings.SaveAsync(current with { InputMode = next }, CancellationToken.None);
+    }
+
+    private static NativeMenuItem Item(string header, Action action)
+    {
+        var item = new NativeMenuItem(header);
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _tray.Dispose();
+        _lifetime.Dispose();
+    }
+}
