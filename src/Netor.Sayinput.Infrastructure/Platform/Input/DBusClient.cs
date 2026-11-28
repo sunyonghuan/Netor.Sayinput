@@ -333,4 +333,3 @@ internal sealed partial class DBusClient : IDisposable
         internal static partial uint getuid();
     }
 }
-
