@@ -44,6 +44,7 @@ public sealed class PipelineHostedService
         _inputMode = options?.InputMode ?? InputMode.PushToTalk;
         _sessions = sessions;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineHostedService>.Instance;
+    }
 
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -93,11 +94,6 @@ public sealed class PipelineHostedService
         }
 
 
-        if (!result.Accepted)
-        {
-            _sink.RecordIgnored(pipelineEvent);
-            return true;
-        }
         if (pipelineEvent is PttPressedEvent)
         {
             var started = _sessions?.TryStart() ?? false;

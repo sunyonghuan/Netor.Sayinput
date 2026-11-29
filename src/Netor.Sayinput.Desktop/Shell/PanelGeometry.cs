@@ -31,7 +31,7 @@ public static class PanelGeometry
             x = Math.Max(area.X + edge, maxX);
         }
 
-        var y = capsuleY + capsuleHeight - panelHeight;
+        var y = capsuleY - gap - panelHeight;
         var maxY = area.Bottom - edge - panelHeight;
         if (y > maxY)
         {

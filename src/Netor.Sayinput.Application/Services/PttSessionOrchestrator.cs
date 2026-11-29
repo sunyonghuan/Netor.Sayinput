@@ -47,6 +47,7 @@ public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
         _capture = capture;
         _segmenter = segmenter;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PttSessionOrchestrator>.Instance;
+    }
 
 
     public bool IsActive => Volatile.Read(ref _active) != 0;
@@ -106,7 +107,7 @@ public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
         var tail = _segmenter.Flush(_options.Audio.SampleRate);
         if (tail is not null)
         {
-            _logger.LogDebug("[PttSession] Flushed tail segment: {DurationMs}ms", tail.DurationMs);
+            _logger.LogDebug("[PttSession] Flushed tail segment: {DurationSeconds}s", tail.DurationSeconds);
             _channel.TryWrite(new SegmentReadyEvent(tail));
         }
 
