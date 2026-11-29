@@ -22,10 +22,17 @@ public sealed partial class LinuxTextInjector : ITextInjector
             return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "Linux injector unavailable."));
         }
 
-        var sent = SendChord(0xffe3, 0x0076);
-        return Task.FromResult(sent
-            ? InjectResult.Unknown("XTest posted Ctrl+V; target delivery is not confirmable.")
-            : InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "没有 X11 显示，不能自动粘贴。"));
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ||
+            string.Equals(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase))
+            return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "Wayland paste shortcut unavailable."));
+        try
+        {
+            return Task.FromResult(SendChord(0xffe3, 0x0076));
+        }
+        catch (DllNotFoundException)
+        {
+            return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.SendInputFailed, "X11 keyboard library unavailable."));
+        }
     }
 
     public Task<bool> SendEnterAsync(CancellationToken ct)
@@ -52,12 +59,29 @@ public sealed partial class LinuxTextInjector : ITextInjector
         return Task.FromResult(false);
     }
 
-    private static bool SendChord(uint modifier, uint key) =>
-        SendTap(modifier) && SendTap(key) && SendRelease(key) && SendRelease(modifier);
+    private static InjectResult SendChord(uint modifier, uint key)
+    {
+        var display = XOpenDisplay(0);
+        if (display == 0) return InjectResult.NotDispatched(InjectOutcome.TargetNotFound);
+        try
+        {
+            var ctrl = XKeysymToKeycode(display, modifier);
+            var v = XKeysymToKeycode(display, key);
+            if (ctrl == 0 || v == 0 || XTestFakeKeyEvent(display, ctrl, 1, 0) == 0)
+                return InjectResult.NotDispatched(InjectOutcome.SendInputFailed);
+            var keyDown = XTestFakeKeyEvent(display, v, 1, 0) != 0;
+            var keyUp = !keyDown || XTestFakeKeyEvent(display, v, 0, 0) != 0;
+            var ctrlUp = XTestFakeKeyEvent(display, ctrl, 0, 0) != 0;
+            XFlush(display);
+            return keyDown && keyUp && ctrlUp ? InjectResult.PasteDispatched : InjectResult.Unknown("Partial Ctrl+V dispatch.");
+        }
+        finally
+        {
+            XCloseDisplay(display);
+        }
+    }
 
     private static bool SendTap(uint keysym) => Send(keysym, 1) && Send(keysym, 0);
-
-    private static bool SendRelease(uint keysym) => Send(keysym, 0);
 
     private static bool Send(uint keysym, int press)
     {

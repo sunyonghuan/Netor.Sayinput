@@ -6,6 +6,6 @@ namespace Netor.Sayinput.Domain.Events;
 public sealed record PttPressedEvent : PipelineEvent
 {
     public override AppStateSnapshot Apply(AppStateSnapshot snapshot) =>
-        snapshot with { IsSpeaking = true };
+        snapshot with { IsSpeaking = true, OutputFailure = null };
 }
 

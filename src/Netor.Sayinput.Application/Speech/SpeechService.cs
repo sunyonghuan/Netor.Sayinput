@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Models;
 
@@ -8,7 +9,7 @@ namespace Netor.Sayinput.Application.Speech;
 /// 播报队列。后台合成、播放，并把起止告诉回声抑制（03 §13、FR-TTS-02、FR-TTS-05、FR-TTS-06）。
 /// 打断按 03 §13.2 立即恢复输入，不留尾音。自然结束才进入尾音保护。
 /// </summary>
-public sealed class SpeechService : ISpeechService, IAsyncDisposable
+public sealed partial class SpeechService : ISpeechService, IAsyncDisposable
 {
     public const int QueueCapacity = 32;
 
@@ -18,6 +19,7 @@ public sealed class SpeechService : ISpeechService, IAsyncDisposable
     private readonly IAppSettings _settings;
     private readonly TimeProvider _clock;
     private readonly CueAudioCache _cache;
+    private readonly ILogger? _logger;
     private readonly object _gate = new();
     private readonly LinkedList<Utterance> _queue = new();
     private readonly SemaphoreSlim _signal = new(0);
@@ -34,7 +36,8 @@ public sealed class SpeechService : ISpeechService, IAsyncDisposable
         IAudioPlayer player,
         IEchoGuard echo,
         IAppSettings settings,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(synthesizer);
         ArgumentNullException.ThrowIfNull(player);
@@ -45,6 +48,7 @@ public sealed class SpeechService : ISpeechService, IAsyncDisposable
         _echo = echo;
         _settings = settings;
         _clock = clock ?? TimeProvider.System;
+        _logger = logger;
         _cache = new CueAudioCache(settings.Current.Speech.CacheSize);
         _settings.Changed += OnSettingsChanged;
         _worker = Task.Run(RunAsync);
@@ -127,8 +131,14 @@ public sealed class SpeechService : ISpeechService, IAsyncDisposable
     private Utterance? Offer(string text, CuePriority priority, CancellationToken cancellationToken)
     {
         if (Volatile.Read(ref _disposed) == 1 || string.IsNullOrWhiteSpace(text) || !IsEnabled)
+        {
+            _logger?.LogDebug(
+                "[Speech] Cue rejected: enabled={Enabled}, disposed={Disposed}, empty={Empty}",
+                IsEnabled, Volatile.Read(ref _disposed) == 1, string.IsNullOrWhiteSpace(text));
             return null;
+        }
 
+        _logger?.LogInformation("[Speech] Cue queued: '{Text}', priority {Priority}", text, priority);
         var utterance = new Utterance(text.Trim(), priority, Interlocked.Increment(ref _sequence), cancellationToken);
         List<Utterance>? dropped = null;
         lock (_gate)
@@ -221,99 +231,15 @@ public sealed class SpeechService : ISpeechService, IAsyncDisposable
                 item?.Finish();
                 break;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                _logger?.LogWarning(ex, "[Speech] Cue processing failed: '{Text}'", item?.Text ?? string.Empty);
                 item?.Finish();
             }
         }
 
         while (Take() is { } leftover)
             leftover.Finish();
-    }
-
-    private async Task PlayOneAsync(Utterance item)
-    {
-        try
-        {
-            if (item.IsCancelled || !IsEnabled)
-                return;
-
-            var generation = Volatile.Read(ref _generation);
-            var audio = await GetAudioAsync(item, generation).ConfigureAwait(false);
-            if (audio is null || audio.Format != AudioFormat.WavPcm16 || item.IsCancelled || !IsEnabled)
-                return;
-            if (generation != Volatile.Read(ref _generation))
-                return;
-
-            using var play = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, item.Token);
-            if (!TryAttach(play, generation))
-                return;
-
-            var began = false;
-            var natural = false;
-            try
-            {
-                _echo.BeginPlayback();
-                began = true;
-                await _player.PlayAsync(audio, play.Token).ConfigureAwait(false);
-                natural = generation == Volatile.Read(ref _generation)
-                    && !item.IsCancelled
-                    && !play.IsCancellationRequested;
-            }
-            catch (OperationCanceledException)
-            {
-                natural = false;
-            }
-            catch (Exception)
-            {
-                natural = false;
-            }
-            finally
-            {
-                Detach(play);
-                if (began && natural)
-                    _echo.EndPlayback(_clock.GetUtcNow());
-                else if (began && generation == Volatile.Read(ref _generation))
-                    _echo.CancelPlayback();
-            }
-        }
-        finally
-        {
-            item.Finish();
-        }
-    }
-
-    private async Task<SynthesizedAudio?> GetAudioAsync(Utterance item, int generation)
-    {
-        var speech = _settings.Current.Speech;
-        var rate = speech.Rate > 0 ? speech.Rate : 1;
-        var voice = string.IsNullOrWhiteSpace(speech.VoiceName) ? null : speech.VoiceName;
-        var key = CacheKey(item.Text, rate, voice);
-        if (_cache.TryGet(key, out var cached))
-            return cached;
-
-        using var synth = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, item.Token);
-        if (!TryAttach(synth, generation))
-            return null;
-
-        try
-        {
-            var audio = await _synthesizer.SynthesizeAsync(
-                item.Text,
-                new SynthesisOptions(VoiceName: voice, Rate: rate),
-                synth.Token).ConfigureAwait(false);
-            if (audio is not null && generation == Volatile.Read(ref _generation) && !item.IsCancelled)
-                _cache.Store(key, audio);
-            return audio;
-        }
-        catch (OperationCanceledException)
-        {
-            return null;
-        }
-        finally
-        {
-            Detach(synth);
-        }
     }
 
     private bool TryAttach(CancellationTokenSource source, int generation)

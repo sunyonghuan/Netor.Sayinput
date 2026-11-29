@@ -35,8 +35,8 @@ public sealed partial class PipelineEffectExecutor
     private async Task InjectAsync(RunInjectionEffect effect, CancellationToken ct)
     {
         _logger.LogInformation("[Executor] InjectAsync: enter={Enter}, requestId={RequestId}", effect.Enter, effect.RequestId);
-        var flush = await _buffer.FlushAsync(effect.Enter, ct).ConfigureAwait(false);
-        if (!flush.HasContent)
+        var text = _buffer.GetFinalText();
+        if (string.IsNullOrWhiteSpace(text))
         {
             _logger.LogWarning("[Executor] Inject: no content to inject");
             Post(new InjectFailedEvent(
@@ -50,9 +50,9 @@ public sealed partial class PipelineEffectExecutor
             _options.Output.RestoreClipboardAfterSuccessfulInjection,
             NullIfEmpty(_options.Output.TargetWindowTitle),
             NullIfEmpty(_options.Output.TargetInputName));
-        var execution = await _injection.ExecuteAsync(flush.Text, options, allowCopyFallback: true, ct)
+        var execution = await _injection.ExecuteAsync(text, options, allowCopyFallback: true, ct)
             .ConfigureAwait(false);
-        if (execution.Result.IsSuccess && effect.Enter)
+        if (execution.Result.Delivery == InjectDeliveryState.Confirmed && execution.Result.IsSuccess && effect.Enter)
         {
             await _injector.SendEnterAsync(ct).ConfigureAwait(false);
         }
@@ -61,20 +61,21 @@ public sealed partial class PipelineEffectExecutor
             : execution.Result.Outcome == InjectOutcome.CopiedForManualPaste ? "InjectCopied"
             : "InjectFailed";
         _logger.LogInformation("[Executor] Inject {EventType}: outcome={Outcome}, textLen={Len}",
-            eventType, execution.Result.Outcome, flush.Text.Length);
+            eventType, execution.Result.Outcome, text.Length);
 
-        Post(MapInjection(flush.Text, execution));
+        Post(InjectionEventPublisher.MapTerminalEvent(text, execution));
         foreach (var warning in execution.Warnings)
         {
             Post(new WarningRaisedEvent(warning, TimeSpan.FromSeconds(5), execution.RequestId));
         }
     }
 
-    private async Task SleepAudioAsync(CancellationToken ct)
+    private async Task SleepAudioAsync(bool unloadModel, CancellationToken ct)
     {
         _capture.PttGate = false;
         _capture.KeywordSpottingEnabled = _options.InputMode == InputMode.VoiceWake;
-        await _asr.UnloadAsync(CancellationToken.None).ConfigureAwait(false);
+        if (unloadModel)
+            await _asr.UnloadAsync(CancellationToken.None).ConfigureAwait(false);
         await _hotwords.DistillAsync(() => !ct.IsCancellationRequested, ct).ConfigureAwait(false);
     }
 
@@ -90,21 +91,6 @@ public sealed partial class PipelineEffectExecutor
 
         await _asr.UnloadAsync(CancellationToken.None).ConfigureAwait(false);
         Post(new ShutdownCompletedEvent());
-    }
-
-    private static PipelineEvent MapInjection(string text, InjectionExecution execution)
-    {
-        if (execution.Result.IsSuccess)
-        {
-            return new InjectSucceededEvent(execution.RequestId);
-        }
-
-        if (execution.Result.Outcome == InjectOutcome.CopiedForManualPaste)
-        {
-            return new InjectCopiedForManualPasteEvent(text, execution.RequestId);
-        }
-
-        return new InjectFailedEvent(execution.Result, execution.RequestId);
     }
 
     private void Post(PipelineEvent pipelineEvent) => _channel.TryWrite(pipelineEvent);

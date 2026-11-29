@@ -10,6 +10,7 @@ public sealed record AppStateSnapshot
     public int WarmupRemainingSeconds { get; init; }
     public bool IsLlmBusy { get; init; }
     public PanelSnapshot Panel { get; init; } = PanelSnapshot.Empty;
+    public InjectOutcome? OutputFailure { get; init; }
     public WarnMessage? Warning { get; init; }
     public RuntimeReport Runtime { get; init; } = RuntimeReport.Ready;
     public Timings? LastTimings { get; init; }

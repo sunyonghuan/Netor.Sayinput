@@ -138,6 +138,7 @@ public sealed class AppStateMachineRejectTests
     {
         var fromSleep = StateMachineSamples.Reach(AppState.NagListening);
         Assert.IsTrue(fromSleep.WokenByNag);
+        fromSleep.KeepModelResident = false;
         var slept = fromSleep.Transition(new NagAcknowledgedEvent());
         Assert.IsInstanceOfType<UnloadModelEffect>(Assert.ContainsSingle(slept.Effects));
 
@@ -150,6 +151,7 @@ public sealed class AppStateMachineRejectTests
 
         var explicitFinish = StateMachineSamples.Reach(AppState.Listening);
         explicitFinish.Transition(new NagStartedEvent(StateMachineSamples.Reminder));
+        explicitFinish.KeepModelResident = false;
         var forced = explicitFinish.Transition(new NagFinishedEvent(true));
         Assert.IsInstanceOfType<UnloadModelEffect>(Assert.ContainsSingle(forced.Effects));
     }

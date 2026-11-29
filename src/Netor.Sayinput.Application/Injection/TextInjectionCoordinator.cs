@@ -3,7 +3,7 @@ using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Application.Injection;
 
-public sealed record InjectionExecution(string RequestId, InjectResult Result, IReadOnlyList<string> Warnings);
+public sealed record InjectionExecution(string RequestId, InjectResult Result, IReadOnlyList<string> Warnings, bool CopyOnly = false, InjectOutcome? FailureCause = null);
 
 /// <summary>
 /// 串行编排注入、复制降级与剪贴板恢复。注入器只负责定位与输入，
@@ -40,7 +40,7 @@ public sealed class TextInjectionCoordinator
             gateAcquired = true;
             // 显式仅复制：不定位、不派发、不回车、不恢复。
             if (!options.Paste)
-                return new(requestId, await CopyAsync(text, ct).ConfigureAwait(false), warnings);
+                return new(requestId, await CopyAsync(text, ct).ConfigureAwait(false), warnings, CopyOnly: true);
 
             // 自动粘贴前由 Application 捕获可恢复快照并写入目标文本，取得本次 receipt。
             var snapshot = options.RestoreClipboardAfterSuccessfulInjection
@@ -66,10 +66,13 @@ public sealed class TextInjectionCoordinator
 
             dispatched = injected.Delivery != InjectDeliveryState.NotDispatched;
             if (injected.Delivery == InjectDeliveryState.NotDispatched && allowCopyFallback)
-                return new(requestId, await CopyAsync(text, ct).ConfigureAwait(false), warnings);
+                return new(requestId, await CopyAsync(text, ct).ConfigureAwait(false), warnings, FailureCause: injected.Outcome);
 
             if (!injected.IsSuccess)
                 return new(requestId, injected, warnings);
+            if (injected.Delivery == InjectDeliveryState.PasteShortcutDispatched)
+                return new(requestId, injected, warnings);
+
             confirmed = true;
 
             if (options.RestoreClipboardAfterSuccessfulInjection && snapshot is not null)
@@ -92,6 +95,12 @@ public sealed class TextInjectionCoordinator
         catch (Exception ex) when (confirmed && ex is not OutOfMemoryException)
         {
             return new(requestId, InjectResult.Success, [$"注入已确认，但恢复剪贴板失败：{ex.GetType().Name}。"]);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            var failure = dispatched ? InjectResult.Unknown(ex.GetType().Name)
+                : InjectResult.NotDispatched(InjectOutcome.ClipboardFailed, ex.GetType().Name);
+            return new(requestId, failure, warnings);
         }
         finally
         {

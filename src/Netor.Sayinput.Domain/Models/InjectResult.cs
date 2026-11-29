@@ -5,9 +5,12 @@ public sealed record InjectResult(
     InjectDeliveryState Delivery,
     string? Detail = null)
 {
-    /// <summary>只有 Delivery=Confirmed 且 Outcome=Succeeded 才算目标已写入。</summary>
+    /// <summary>按平台约定完成发送。只有 Confirmed 表示目标文本已经确认。</summary>
     public bool IsSuccess => Outcome == InjectOutcome.Succeeded
-                           && Delivery == InjectDeliveryState.Confirmed;
+                           && Delivery is InjectDeliveryState.Confirmed or InjectDeliveryState.PasteShortcutDispatched;
+
+    public static readonly InjectResult PasteDispatched =
+        new(InjectOutcome.Succeeded, InjectDeliveryState.PasteShortcutDispatched);
 
     public static readonly InjectResult Success =
         new(InjectOutcome.Succeeded, InjectDeliveryState.Confirmed);

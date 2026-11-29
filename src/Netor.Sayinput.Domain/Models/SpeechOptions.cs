@@ -8,6 +8,7 @@ public sealed record SpeechOptions
     public double Rate { get; init; } = 1.0;
     public string? VoiceName { get; init; }
     public string Endpoint { get; init; } = "https://tts.netor.me";
+    public string? ApiKey { get; init; }
     public bool PreferOnline { get; init; }
     public int RetryCount { get; init; } = 1;
     public int TimeoutMs { get; init; } = 15000;

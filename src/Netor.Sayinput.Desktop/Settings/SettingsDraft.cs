@@ -17,6 +17,7 @@ public sealed class SettingsDraft : Bindable
     private bool _keepModel = true;
     private bool _keepStream = true;
     private bool _suppressWindowsKey;
+    private string _sendWordsText = string.Empty;
     private string _wakeWordsText = "";
     private double _wakeThreshold = 0.12;
     private double _sleepAfterSeconds = 300;
@@ -35,6 +36,7 @@ public sealed class SettingsDraft : Bindable
     private bool _ttsEnabled = true;
     private bool _speechEnabled = true;
     private string _speechBackend = "Auto";
+    private string _speechApiKey = "";
     private double _speechRate = 1;
     private string _staticFile = "terms.txt";
     private bool _screenEnabled = true;
@@ -74,6 +76,7 @@ public sealed class SettingsDraft : Bindable
     public bool KeepModel { get => _keepModel; set => SetField(ref _keepModel, value); }
     public bool KeepStream { get => _keepStream; set => SetField(ref _keepStream, value); }
     public bool SuppressWindowsKey { get => _suppressWindowsKey; set => SetField(ref _suppressWindowsKey, value); }
+    public string SendWordsText { get => _sendWordsText; set => SetField(ref _sendWordsText, value); }
     public string WakeWordsText { get => _wakeWordsText; set => SetField(ref _wakeWordsText, value); }
     public double WakeThreshold { get => _wakeThreshold; set => SetField(ref _wakeThreshold, value); }
     public double SleepAfterSeconds { get => _sleepAfterSeconds; set => SetField(ref _sleepAfterSeconds, value); }
@@ -116,6 +119,7 @@ public sealed class SettingsDraft : Bindable
     public bool TtsEnabled { get => _ttsEnabled; set => SetField(ref _ttsEnabled, value); }
     public bool SpeechEnabled { get => _speechEnabled; set => SetField(ref _speechEnabled, value); }
     public string SpeechBackend { get => _speechBackend; set => SetField(ref _speechBackend, value); }
+    public string SpeechApiKey { get => _speechApiKey; set => SetField(ref _speechApiKey, value); }
     public double SpeechRate { get => _speechRate; set => SetField(ref _speechRate, value); }
     public string StaticFile { get => _staticFile; set => SetField(ref _staticFile, value); }
     public bool ScreenEnabled { get => _screenEnabled; set => SetField(ref _screenEnabled, value); }
@@ -149,6 +153,7 @@ public sealed class SettingsDraft : Bindable
             _keepModel = options.Ptt.KeepModel,
             _keepStream = options.Ptt.KeepStream,
             _suppressWindowsKey = options.Ptt.SuppressWindowsKey,
+            _sendWordsText = string.Join(", ", options.Commands.Send),
             _wakeWordsText = string.Join(", ", options.Wake.Words),
             _wakeThreshold = options.Wake.Threshold,
             _sleepAfterSeconds = options.Wake.SleepAfterSeconds,
@@ -167,6 +172,7 @@ public sealed class SettingsDraft : Bindable
             _ttsEnabled = options.TtsEnabled,
             _speechEnabled = options.Speech.Enabled,
             _speechBackend = options.Speech.Backend,
+            _speechApiKey = options.Speech.ApiKey ?? "",
             _speechRate = options.Speech.Rate,
             _staticFile = options.Hotwords.StaticFile,
             _screenEnabled = options.Hotwords.ScreenEnabled,
@@ -204,6 +210,10 @@ public sealed class SettingsDraft : Bindable
                 KeepStream = _keepStream,
                 SuppressWindowsKey = _suppressWindowsKey,
             },
+            Commands = baseline.Commands with
+            {
+                Send = _sendWordsText.Split([',', '\uFF0C'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
+            },
             Wake = baseline.Wake with
             {
                 Words = words.Length == 0 ? baseline.Wake.Words : words,
@@ -236,6 +246,7 @@ public sealed class SettingsDraft : Bindable
                 Enabled = _speechEnabled,
                 Backend = string.IsNullOrWhiteSpace(_speechBackend) ? baseline.Speech.Backend : _speechBackend,
                 Rate = Math.Clamp(_speechRate, 0.5, 2),
+                ApiKey = string.IsNullOrWhiteSpace(_speechApiKey) ? null : _speechApiKey.Trim(),
             },
             Hotwords = baseline.Hotwords with
             {

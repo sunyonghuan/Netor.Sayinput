@@ -29,6 +29,8 @@ public sealed record SpeakEffect(string Text, CuePriority Priority) : PipelineEf
 
 public sealed record BroadcastSnapshotEffect(AppStateSnapshot Snapshot) : PipelineEffect;
 
+public sealed record StandbyAudioEffect : PipelineEffect;
+
 public sealed record UnloadModelEffect : PipelineEffect;
 
 public sealed record ClearBufferEffect : PipelineEffect;

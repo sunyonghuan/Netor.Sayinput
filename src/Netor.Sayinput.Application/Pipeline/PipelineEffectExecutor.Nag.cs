@@ -54,7 +54,7 @@ public sealed partial class PipelineEffectExecutor
 
     private void ReleaseNagCapture(TransitionResult result)
     {
-        if (result.Effects.Any(effect => effect is UnloadModelEffect))
+        if (result.Effects.Any(effect => effect is StandbyAudioEffect or UnloadModelEffect))
         {
             return;
         }

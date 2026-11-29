@@ -49,7 +49,7 @@ public sealed class WindowsClipboardService : IClipboardService
         public static bool TryWrite(string text, out uint sequence)
         {
             sequence = 0;
-            var bytes = Encoding.Unicode.GetBytes(text + "\\0");
+            var bytes = Encoding.Unicode.GetBytes(text + "\0");
             var memory = GlobalAlloc(GlobalMoveableZeroInit, (nuint)bytes.Length);
             if (memory == 0) return false;
             var ptr = GlobalLock(memory);

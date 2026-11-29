@@ -1,6 +1,6 @@
+using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Models;
-
 namespace Netor.Sayinput.Infrastructure.Speech;
 
 internal interface ISpeechBackendFactory
@@ -19,12 +19,12 @@ internal sealed class SpeechBackendFactory : ISpeechBackendFactory
     private readonly PlatformSpeechSynthesizer _sapi;
     private readonly PlatformSpeechSynthesizer _local;
 
-    public SpeechBackendFactory(IAppSettings settings, ISpeechCommandRunner? commands = null)
+    public SpeechBackendFactory(IAppSettings settings, ISpeechCommandRunner? commands = null, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
         var runner = commands ?? new ProcessSpeechCommandRunner();
-        _http = new HttpSpeechSynthesizer(new SocketsHttpHandler(), () => _settings.Current.Speech);
+        _http = new HttpSpeechSynthesizer(new SocketsHttpHandler(), () => _settings.Current.Speech, logger);
         _platform = new PlatformSpeechSynthesizer(runner, LocalSpeechKind.PlatformFallback);
         _sapi = new PlatformSpeechSynthesizer(runner, LocalSpeechKind.WindowsSapiOnly);
         _local = new PlatformSpeechSynthesizer(runner, LocalSpeechKind.CrossPlatformLocal);
@@ -41,6 +41,6 @@ internal sealed class SpeechBackendFactory : ISpeechBackendFactory
     {
         SpeechBackendKind.WindowsSapi => null,
         SpeechBackendKind.CrossPlatform => _local,
-        _ => _platform,
+        _ => null,
     };
 }

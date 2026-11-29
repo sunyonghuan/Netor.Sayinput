@@ -30,6 +30,8 @@ public sealed class InjectionEventPublisherTests
         var pipeline = new PipelineChannel();
         var publisher = new InjectionEventPublisher(pipeline);
 
+        await publisher.PublishAsync("explicit", new InjectionExecution("copy-only", InjectResult.Copied, [], CopyOnly: true));
+        Assert.IsInstanceOfType<InjectSucceededEvent>(await pipeline.Reader.ReadAsync());
         await publisher.PublishAsync("copied", new InjectionExecution("copy", InjectResult.Copied, []));
         await publisher.PublishAsync("failed", new InjectionExecution("fail", InjectResult.Unknown(), []));
 

@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Models;
 
@@ -14,12 +15,14 @@ internal sealed class HttpSpeechSynthesizer : ISpeechSynthesizer
 
     private readonly HttpClient _http;
     private readonly Func<SpeechOptions> _options;
+    private readonly ILogger? _logger;
 
-    public HttpSpeechSynthesizer(HttpMessageHandler handler, Func<SpeechOptions> options)
+    public HttpSpeechSynthesizer(HttpMessageHandler handler, Func<SpeechOptions> options, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
+        _logger = logger;
         _http = new HttpClient(handler, disposeHandler: false)
         {
             Timeout = Timeout.InfiniteTimeSpan,
@@ -39,7 +42,10 @@ internal sealed class HttpSpeechSynthesizer : ISpeechSynthesizer
         var speech = _options();
         var endpoint = ResolveEndpoint(speech.Endpoint);
         if (endpoint is null)
+        {
+            _logger?.LogWarning("[TTS] 端点无效: '{Endpoint}'", speech.Endpoint);
             return null;
+        }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(Math.Clamp(speech.TimeoutMs, 1_000, 120_000));
@@ -47,6 +53,8 @@ internal sealed class HttpSpeechSynthesizer : ISpeechSynthesizer
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("audio/wav"));
+            if (!string.IsNullOrWhiteSpace(speech.ApiKey))
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", speech.ApiKey.Trim());
             request.Content = new ByteArrayContent(TtsJson.Write(text, options.PreferOnline || speech.PreferOnline));
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json")
             {
@@ -56,21 +64,42 @@ internal sealed class HttpSpeechSynthesizer : ISpeechSynthesizer
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
                 .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
+            {
+                _logger?.LogWarning("[TTS] HTTP {Status} from {Host}", (int)response.StatusCode, endpoint.Host);
                 return null;
+            }
 
             var length = response.Content.Headers.ContentLength;
             if (length is > MaxBytes)
+            {
+                _logger?.LogWarning("[TTS] 响应过大: {Length} 字节 from {Host}", length, endpoint.Host);
                 return null;
+            }
 
             var body = await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false);
-            return Detect(body, response.Content.Headers.ContentType?.MediaType);
+            var detected = Detect(body, response.Content.Headers.ContentType?.MediaType);
+            if (detected is null)
+            {
+                _logger?.LogWarning(
+                    "[TTS] 无法识别响应格式: {Bytes} 字节, Content-Type={ContentType} from {Host}",
+                    body.Length, response.Content.Headers.ContentType?.MediaType ?? "(null)", endpoint.Host);
+            }
+            else
+            {
+                _logger?.LogInformation(
+                    "[TTS] 收到 {Format}: {Bytes} 字节 from {Host}", detected.Format, body.Length, endpoint.Host);
+            }
+
+            return detected;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            _logger?.LogWarning("[TTS] 请求超时 ({Timeout}ms) to {Host}", speech.TimeoutMs, endpoint.Host);
             return null;
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex)
         {
+            _logger?.LogWarning("[TTS] 请求失败 to {Host}: {Message}", endpoint.Host, ex.Message);
             return null;
         }
     }

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Models;
 
@@ -11,10 +12,16 @@ public sealed partial class AlsaAudioSource : IAudioSource
     private const int S16Le = 2;
     private const int Interleaved = 3;
     private readonly object _gate = new();
+    private readonly ILogger<AlsaAudioSource> _logger;
     private CancellationTokenSource? _stop;
     private Thread? _thread;
     private bool _running;
     private string? _deviceId;
+
+    public AlsaAudioSource(ILogger<AlsaAudioSource>? logger = null)
+    {
+        _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<AlsaAudioSource>.Instance;
+    }
 
     public bool IsRunning
     {
@@ -66,6 +73,12 @@ public sealed partial class AlsaAudioSource : IAudioSource
 
         lock (_gate)
         {
+            if (_running)
+            {
+                snd_pcm_close(pcm);
+                return Task.CompletedTask;
+            }
+
             _stop = new CancellationTokenSource();
             _deviceId = name;
             _running = true;
@@ -122,10 +135,21 @@ public sealed partial class AlsaAudioSource : IAudioSource
                 onBlock(new AudioBlock(samples, 16000, DateTimeOffset.UtcNow));
             }
         }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ALSA 采集线程异常退出。");
+        }
         finally
         {
             handle.Free();
             snd_pcm_close(pcm);
+            lock (_gate)
+            {
+                _running = false;
+            }
         }
     }
 

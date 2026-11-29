@@ -72,6 +72,7 @@ public sealed partial class GlobalHotkeyPump
 
     private void ApplySwallow(AppOptions options) =>
         _source.SetWindowsSwallow(
-            options.Ptt.SuppressWindowsKey || _tracker.ContainsLeftWindows,
-            options.Ptt.SuppressWindowsKey || _tracker.ContainsRightWindows);
+            options.Ptt.SuppressWindowsKey && _tracker.ContainsLeftWindows,
+            options.Ptt.SuppressWindowsKey && _tracker.ContainsRightWindows);
+
 }

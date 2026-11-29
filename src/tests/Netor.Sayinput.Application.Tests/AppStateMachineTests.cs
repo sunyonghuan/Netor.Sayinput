@@ -8,6 +8,36 @@ namespace Netor.Sayinput.Application.Tests;
 public sealed class AppStateMachineTests
 {
     [TestMethod]
+    public void VoiceSend_ReturnsToWakeStandbyAndPreservesFailedOutput()
+    {
+        var machine = StateMachineSamples.Reach(AppState.Listening);
+        Assert.AreEqual(AppState.Polishing, machine.Transition(StateMachineSamples.Send(source: SendSource.VoiceCommand)).Next);
+        Assert.AreEqual(AppState.Injecting, machine.Transition(new PolishCompletedEvent(new PolishResult { Text = "text", Mode = PolishMode.Light })).Next);
+        var end = machine.Transition(new InjectCopiedForManualPasteEvent("text", "req-1", InjectOutcome.TargetNotFound));
+        Assert.AreEqual(AppState.Sleeping, end.Next);
+        Assert.AreEqual(InjectOutcome.TargetNotFound, machine.Current.OutputFailure);
+        Assert.IsFalse(end.Effects.Any(effect => effect is ClearBufferEffect));
+    }
+
+    [TestMethod]
+    public void PttRelease_ReturnsToStandbyUntilNextPress()
+    {
+        PipelineEvent[] outcomes = [new InjectSucceededEvent("r"), new InjectCopiedForManualPasteEvent("text", "r"),
+            new InjectFailedEvent(InjectResult.NotDispatched(InjectOutcome.TargetNotFound), "r")];
+        foreach (var outcome in outcomes)
+        {
+            var machine = StateMachineSamples.Reach(AppState.Listening);
+            Assert.AreEqual(AppState.Polishing, machine.Transition(new PttReleasedEvent(1)).Next);
+            machine.Transition(new PolishFailedEvent("empty"));
+            Assert.AreEqual(AppState.Sleeping, machine.Transition(outcome).Next);
+            Assert.IsFalse(machine.Current.IsSpeaking);
+            var pressed = machine.Transition(new PttPressedEvent());
+            Assert.AreEqual(AppState.Listening, pressed.Next);
+            AssertEffectNames(pressed.Effects, "StartAudioCapture+OpenPttGate", "hot-press");
+        }
+    }
+
+    [TestMethod]
     [DynamicData(nameof(LegalCases))]
     public void LegalTransition_MatchesContract(
         string id,
@@ -39,16 +69,18 @@ public sealed class AppStateMachineTests
         yield return ("TC-SM-01", AppState.Bootstrapping, new RuntimeCheckPassedEvent(), AppState.Sleeping, "StartAudioCapture", false);
         yield return ("TC-SM-02", AppState.Bootstrapping, new RuntimeCheckFailedEvent([new MissingAsset("vad", "VAD", "缺少")]), AppState.Degraded, "BroadcastSnapshot", false);
         yield return ("TC-SM-03", AppState.Degraded, quit, AppState.Stopping, "BeginShutdown", false);
-        yield return ("TC-SM-04", AppState.Sleeping, new PttPressedEvent(), AppState.Warming, "StartWarmup", false);
+        yield return ("TC-SM-04", AppState.Sleeping, new PttPressedEvent(), AppState.Warming, "StartAudioCapture+StartWarmup", false);
         yield return ("TC-SM-05", AppState.Sleeping, new WakeWordDetectedEvent("小月", false), AppState.Warming, "StartWarmup+Speak", false);
         yield return ("TC-SM-06", AppState.Sleeping, nag, AppState.NagListening, "BroadcastSnapshot", false);
-        yield return ("TC-SM-07", AppState.Warming, new WarmupCompletedEvent(7, 12), AppState.Listening, "OpenPttGate", false);
+        yield return ("TC-SM-07", AppState.Warming, new WarmupCompletedEvent(7, 12), AppState.Listening, "StartAudioCapture+OpenPttGate", false);
+
         yield return ("TC-SM-08", AppState.Warming, new WarmupFailedEvent(7, "fail"), AppState.Sleeping, "Speak", false);
         yield return ("TC-SM-09", AppState.Listening, segment, AppState.Transcribing, "SubmitTranscription", false);
         yield return ("TC-SM-10", AppState.Listening, send, AppState.Polishing, "RunPolish", false);
         yield return ("TC-SM-11", AppState.Listening, new PttReleasedEvent(0.4), AppState.Polishing, "RunPolish", false);
         yield return ("TC-SM-12", AppState.Listening, new EnterReminderEvent(), AppState.Reminding, "ClearBuffer+Speak", false);
-        yield return ("TC-SM-13", AppState.Listening, new IdleTimeoutEvent("idle"), AppState.Sleeping, "ClearBuffer+UnloadModel", false);
+        // FR-PTT-09：默认 KeepModel=true，空闲只清缓冲不卸载。
+        yield return ("TC-SM-13", AppState.Listening, new IdleTimeoutEvent("idle"), AppState.Sleeping, "ClearBuffer+StandbyAudio", false);
         yield return ("TC-SM-14", AppState.Listening, nag, AppState.NagListening, "BroadcastSnapshot", false);
         yield return ("TC-SM-15", AppState.Transcribing, new TranscriptionSucceededEvent(new TranscriptionResult { Text = "原文" }, StateMachineSamples.Segment), AppState.Listening, "BroadcastSnapshot", false);
         yield return ("TC-SM-16", AppState.Transcribing, new TranscriptionFailedEvent("asr"), AppState.Listening, "BroadcastSnapshot", false);
@@ -60,11 +92,11 @@ public sealed class AppStateMachineTests
         yield return ("TC-SM-22", AppState.Reminding, segment, AppState.Transcribing, "SubmitTranscription", false);
         yield return ("TC-SM-23", AppState.Reminding, send, AppState.Polishing, "RunPolish", false);
         yield return ("TC-SM-24", AppState.Reminding, new ExitToDictationEvent(), AppState.Listening, "BroadcastSnapshot", false);
-        yield return ("TC-SM-25", AppState.Reminding, new IdleTimeoutEvent("idle"), AppState.Sleeping, "UnloadModel", false);
+        yield return ("TC-SM-25", AppState.Reminding, new IdleTimeoutEvent("idle"), AppState.Sleeping, "StandbyAudio", false);
         yield return ("TC-SM-26", AppState.NagListening, segment, AppState.Transcribing, "SubmitTranscription", false);
         yield return ("TC-SM-55", AppState.Transcribing, new NagUtteranceEvent(), AppState.NagListening, "BroadcastSnapshot", false);
-        yield return ("TC-SM-27", AppState.NagListening, new NagAcknowledgedEvent(), AppState.Sleeping, "UnloadModel", false);
-        yield return ("TC-SM-28", AppState.NagListening, new NagFinishedEvent(false), AppState.Sleeping, "UnloadModel", false);
+        yield return ("TC-SM-27", AppState.NagListening, new NagAcknowledgedEvent(), AppState.Sleeping, "StandbyAudio", false);
+        yield return ("TC-SM-28", AppState.NagListening, new NagFinishedEvent(false), AppState.Sleeping, "StandbyAudio", false);
         yield return ("TC-SM-29", AppState.Sleeping, quit, AppState.Stopping, "BeginShutdown", false);
         yield return ("TC-SM-30", AppState.Listening, quit, AppState.Stopping, "BeginShutdown", false);
         yield return ("TC-SM-31", AppState.Stopping, new ShutdownCompletedEvent(), AppState.Stopping, "", true);
@@ -97,6 +129,98 @@ public sealed class AppStateMachineTests
 
         yield return ("TC-SM-52", AppState.Warming, new WarmupStartedEvent(42), AppState.Warming, "", false);
     }
+
+    [TestMethod]
+    public void WarmupCompleted_PttSource_OpensGateAndListens()
+    {
+        var machine = new AppStateMachine();
+        machine.Transition(new RuntimeCheckPassedEvent());
+        machine.Transition(new PttPressedEvent());
+
+        var result = machine.Transition(new WarmupCompletedEvent(7, 12));
+
+        Assert.IsTrue(result.Accepted);
+        Assert.AreEqual(AppState.Listening, result.Next);
+        AssertEffectNames(result.Effects, "StartAudioCapture+OpenPttGate", "WarmupCompleted-Ptt");
+    }
+
+    [TestMethod]
+    public void WarmupCompleted_StartupSource_SleepsAndSpeaks()
+    {
+        var machine = new AppStateMachine();
+        machine.Transition(new RuntimeCheckPassedEvent());
+        machine.Transition(new WarmupRequestedEvent());
+
+        var result = machine.Transition(new WarmupCompletedEvent(7, 12));
+
+        Assert.IsTrue(result.Accepted);
+        Assert.AreEqual(AppState.Sleeping, result.Next);
+        // 启动预热完成补播报「模型加载完成」，复用唤醒路径文案。
+        AssertEffectNames(result.Effects, "Speak", "WarmupCompleted-Startup");
+        Assert.IsFalse(machine.PttGate);
+    }
+
+    [TestMethod]
+    public void WarmupCompleted_WakeSource_SpeaksAndListens()
+    {
+        var machine = new AppStateMachine();
+        machine.Transition(new RuntimeCheckPassedEvent());
+        machine.Transition(new WakeWordDetectedEvent("小月", false));
+
+        var result = machine.Transition(new WarmupCompletedEvent(7, 12));
+
+        Assert.IsTrue(result.Accepted);
+        Assert.IsTrue(result.Accepted);
+        Assert.AreEqual(AppState.Listening, result.Next);
+        AssertEffectNames(result.Effects, "Speak", "WarmupCompleted-Wake");
+    }
+
+    [TestMethod]
+    public void PttPressed_EnsuresCaptureStartedBeforeWarmup()
+    {
+        // 03 §6.1：按下先判活采集流，未跑则启动。效果须含 StartAudioCapture，由执行器幂等重启。
+        var machine = new AppStateMachine();
+        machine.Transition(new RuntimeCheckPassedEvent());
+
+        var result = machine.Transition(new PttPressedEvent());
+
+        Assert.IsTrue(result.Accepted);
+        Assert.AreEqual(AppState.Warming, result.Next);
+        AssertEffectNames(result.Effects, "StartAudioCapture+StartWarmup", "PttPressed-EnsureCapture");
+        Assert.IsTrue(machine.AudioCaptureRunning);
+    }
+
+    [TestMethod]
+    public void IdleTimeout_KeepModelResident_DoesNotUnload()
+    {
+        // FR-PTT-09：KeepModel=true（默认）空闲只清缓冲，不卸载模型。
+        var machine = StateMachineSamples.Reach(AppState.Listening);
+        machine.KeepModelResident = true;
+
+        var result = machine.Transition(new IdleTimeoutEvent("idle"));
+
+        Assert.IsTrue(result.Accepted);
+        Assert.AreEqual(AppState.Sleeping, result.Next);
+        AssertEffectNames(result.Effects, "ClearBuffer+StandbyAudio", "IdleTimeout-KeepModel");
+    }
+
+    [TestMethod]
+    public void IdleTimeout_KeepModelOff_UnloadsModel()
+    {
+        // KeepModel=false 时 IdleUnloadSeconds 生效，空闲卸载模型。
+        var machine = StateMachineSamples.Reach(AppState.Listening);
+        machine.KeepModelResident = false;
+
+        var result = machine.Transition(new IdleTimeoutEvent("idle"));
+
+        Assert.IsTrue(result.Accepted);
+        Assert.AreEqual(AppState.Sleeping, result.Next);
+        AssertEffectNames(result.Effects, "ClearBuffer+UnloadModel", "IdleTimeout-Unload");
+    }
+
+
+
+
 
     private static void AssertEffectNames(IReadOnlyList<PipelineEffect> actual, string expected, string id)
     {

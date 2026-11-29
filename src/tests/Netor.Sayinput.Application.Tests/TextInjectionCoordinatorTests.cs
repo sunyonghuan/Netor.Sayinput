@@ -47,6 +47,22 @@ public sealed class TextInjectionCoordinatorTests
     }
 
     [TestMethod]
+    public async Task PasteShortcutDispatched_CompletesWithoutRestoringClipboard()
+    {
+        var clipboard = new FakeClipboard
+        {
+            Snapshot = new(ClipboardSnapshotKind.RestorableText, "old", "1"),
+            WriteResult = new(ClipboardWriteState.Written, new("op", "2", false)),
+        };
+        var injector = new FakeInjector { Result = InjectResult.PasteDispatched };
+        var execution = await new TextInjectionCoordinator(clipboard, injector).ExecuteAsync("new", new(), true, CancellationToken.None);
+
+        Assert.IsTrue(execution.Result.IsSuccess);
+        Assert.AreEqual(1, clipboard.WriteCalls);
+        Assert.AreEqual(0, clipboard.RestoreCalls);
+    }
+
+    [TestMethod]
     public async Task UnsupportedSnapshot_SkipsRestoreWithWarning()
     {
         var clipboard = new FakeClipboard

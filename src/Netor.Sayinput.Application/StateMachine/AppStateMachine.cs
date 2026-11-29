@@ -36,9 +36,18 @@ public sealed class AppStateMachine
 
     public long? WarmupToken { get; private set; }
 
+    internal WarmupSource WarmupSourceKind { get; private set; } = WarmupSource.None;
+
+
     public bool PttGate { get; private set; }
 
     public bool AudioCaptureRunning { get; private set; }
+
+    /// <summary>
+    /// 模型常驻开关（FR-PTT-09）。由 PipelineEffectExecutor 在构造时从 PttOptions.KeepModel 同步。
+    /// true 时空闲不卸载模型，PTT 按下零预热吞字。
+    /// </summary>
+    internal bool KeepModelResident { get; set; } = true;
 
     public TransitionResult Transition(PipelineEvent evt)
     {
@@ -47,11 +56,17 @@ public sealed class AppStateMachine
             return TransitionResult.Ignored;
 
         var previous = _current.Status;
-        var nextSnapshot = evt.Apply(_current) with { Status = rule.Next };
+        var next = rule.NextSelector?.Invoke(this, evt, _current) ?? rule.Next;
+        var nextSnapshot = evt.Apply(_current) with { Status = next };
         var effects = rule.Effects?.Invoke(this, evt, nextSnapshot) ?? [];
-        ApplyEpisode(rule.Next);
+        if (evt is WarmupCompletedEvent)
+            nextSnapshot = nextSnapshot with { IsModelLoaded = true };
+        if (evt is WarmupFailedEvent || effects.Any(effect => effect is UnloadModelEffect))
+            nextSnapshot = nextSnapshot with { IsModelLoaded = false };
+        ApplyEpisode(next);
         _current = nextSnapshot;
-        return new TransitionResult(true, previous, rule.Next, effects, rule.Terminate);
+        return new TransitionResult(true, previous, next, effects, rule.Terminate);
+
     }
 
     internal void RememberSend(bool enter, SendSource source, string requestId, bool pending)
@@ -87,6 +102,10 @@ public sealed class AppStateMachine
 
     internal void SetAudioCaptureRunning(bool value) => AudioCaptureRunning = value;
 
+    internal void MarkWarmupSource(WarmupSource source) => WarmupSourceKind = source;
+
+
+
     internal string NextWakeCue(bool modelLoaded)
     {
         if (!modelLoaded)
@@ -103,8 +122,10 @@ public sealed class AppStateMachine
     internal PipelineEffect[] NagUnloadEffects(PipelineEvent evt)
     {
         var woken = WokenByNag || evt is NagFinishedEvent finished && finished.WokenByNag;
-        return woken ? [new UnloadModelEffect()] : [];
+        return woken ? [IdleAudioEffect()] : [];
     }
+
+    internal PipelineEffect IdleAudioEffect() => KeepModelResident ? new StandbyAudioEffect() : new UnloadModelEffect();
 
     private void ApplyEpisode(AppState next)
     {

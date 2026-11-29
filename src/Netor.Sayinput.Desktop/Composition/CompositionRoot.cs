@@ -42,7 +42,7 @@ public static class CompositionRoot
         services.AddSayinputInference(options);
         services.AddSayinputReminders();
         services.AddSayinputAudio(options);
-        services.AddSayinputSpeech();
+        services.AddSayinputSpeech(userDataDirectory);
         services.AddSingleton<TextInjectionPipeline>();
         services.AddSingleton<InjectionEventPublisher>();
         services.AddSingleton<AppStateMachine>();
@@ -55,7 +55,12 @@ public static class CompositionRoot
         services.AddSingleton<IPipelineEffectExecutor, PipelineEffectExecutor>();
         services.AddSingleton<PipelineHostedService>();
         services.AddSingleton<IGlobalHotkey, GlobalHotkeyPump>();
-        services.AddSingleton<ISpeechService, SpeechService>();
+        services.AddSingleton<ISpeechService>(sp => new SpeechService(
+            sp.GetRequiredService<ISpeechSynthesizer>(),
+            sp.GetRequiredService<IAudioPlayer>(),
+            sp.GetRequiredService<IEchoGuard>(),
+            sp.GetRequiredService<IAppSettings>(),
+            logger: sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SpeechService>>()));
         services.AddSingleton<INagAnnouncer, SpeechNagAnnouncer>();
         services.AddSingleton<NagCoordinator>();
         services.AddSingleton<ReminderScheduler>();

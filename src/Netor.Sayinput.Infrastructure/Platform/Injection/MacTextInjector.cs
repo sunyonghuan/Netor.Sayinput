@@ -28,9 +28,12 @@ public sealed partial class MacTextInjector : ITextInjector
             return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "macOS injector unavailable."));
         }
 
+        if (CGPreflightPostEventAccess() == 0)
+            return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.SendInputFailed, "Keyboard event permission unavailable."));
+
         var sent = Chord(Command, KeyV);
         return Task.FromResult(sent
-            ? InjectResult.Unknown("CGEvent posted Command+V; target delivery is not confirmable.")
+            ? InjectResult.PasteDispatched
             : InjectResult.NotDispatched(InjectOutcome.SendInputFailed, "CGEvent failed."));
     }
 
@@ -60,12 +63,32 @@ public sealed partial class MacTextInjector : ITextInjector
 
     private static bool Chord(ushort modifier, ushort key)
     {
-        return Tap(modifier) && Tap(key) && Release(key) && Release(modifier);
+        // Allocate all four events before posting to avoid a partially dispatched chord.
+        nint[] events = [Create(modifier, true), Create(key, true), Create(key, false), Create(modifier, false)];
+        try
+        {
+            if (Array.IndexOf(events, (nint)0) >= 0) return false;
+            const ulong commandFlag = 1UL << 20;
+            for (var i = 0; i < events.Length; i++)
+            {
+                CGEventSetFlags(events[i], i < 3 ? commandFlag : 0);
+                CGEventPost(AnnotatedSession, events[i]);
+            }
+            return true;
+        }
+        finally
+        {
+            foreach (var evt in events)
+                if (evt != 0) CFRelease(evt);
+        }
     }
 
     private static bool Tap(ushort key) => Post(key, true);
 
-    private static bool Release(ushort key) => Post(key, false);
+    private static nint Create(ushort key, bool down) => CGEventCreateKeyboardEvent(0, key, down ? (byte)1 : (byte)0);
+
+    [LibraryImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static partial void CGEventSetFlags(nint evt, ulong flags);
 
     private static bool Post(ushort key, bool down)
     {
@@ -82,6 +105,9 @@ public sealed partial class MacTextInjector : ITextInjector
 
     [LibraryImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
     private static partial nint CGEventCreateKeyboardEvent(nint source, ushort key, byte down);
+
+    [LibraryImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
+    private static partial byte CGPreflightPostEventAccess();
 
     [LibraryImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
     private static partial void CGEventPost(uint tap, nint evt);

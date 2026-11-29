@@ -67,10 +67,12 @@ public sealed class PipelineHostedService
     private async Task<bool> HandleAsync(PipelineEvent pipelineEvent, CancellationToken cancellationToken)
     {
         var eventType = pipelineEvent.GetType().Name;
-        if (pipelineEvent is PttReleasedEvent && _sessions is not null)
+        if (pipelineEvent is PttReleasedEvent && _sessions is { IsActive: true })
         {
-            _logger.LogDebug("[Pipeline] {Event} → OnExternalReleaseAsync", eventType);
-            await _sessions.OnExternalReleaseAsync(cancellationToken).ConfigureAwait(false);
+            // 03 §6.3：关闸 → 尾音 → 冲残余段 → 再投递松开，保证尾段先于松开进入主循环。
+            _logger.LogDebug("[Pipeline] {Event} with active session → StopAsync, repost after tail", eventType);
+            await _sessions.StopAsync(cancellationToken).ConfigureAwait(false);
+            return true;
         }
 
 

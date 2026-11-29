@@ -16,6 +16,9 @@ namespace Netor.Sayinput.Application.Pipeline;
 /// </summary>
 public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
 {
+    /// <summary>03 §6.1 H2：麦克风采集启动失败的语音提示文案（沿用总纲原文）。</summary>
+    internal const string MicOpenFailedCue = "麦克风打不开";
+
     private readonly AppOptions _options;
     private readonly AppStateMachine _machine;
     private readonly PipelineChannel _channel;
@@ -77,6 +80,7 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
         _nag = nag;
         _speech = speech;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineEffectExecutor>.Instance;
+        _machine.KeepModelResident = _options.Ptt.KeepModel;
     }
 
 
@@ -111,11 +115,24 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
             ReleaseNagCapture(result);
         }
 
-        if (result.Previous == AppState.Transcribing
-            && result.Next == AppState.Listening
-            && _machine.PendingSend)
+        if (result.Previous == AppState.Transcribing && result.Next == AppState.Listening)
         {
-            Post(new SendRequestedEvent(_machine.PendingEnter, _machine.PendingSource, _machine.PendingRequestId));
+            var drained = 0;
+            foreach (var segment in _deferred.Drain())
+            {
+                drained++;
+                Post(new SegmentReadyEvent(segment));
+            }
+
+            if (drained > 0)
+            {
+                _logger.LogDebug("[Executor] Reposted {Count} deferred segment(s) after transcription", drained);
+            }
+
+            if (_machine.PendingSend)
+            {
+                Post(new SendRequestedEvent(_machine.PendingEnter, _machine.PendingSource, _machine.PendingRequestId));
+            }
         }
     }
 
@@ -154,8 +171,9 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
                 _buffer.Clear();
                 _deferred.Clear();
                 break;
+            case StandbyAudioEffect:
             case UnloadModelEffect:
-                await SleepAudioAsync(ct).ConfigureAwait(false);
+                await SleepAudioAsync(effect is UnloadModelEffect, ct).ConfigureAwait(false);
                 break;
             case BeginShutdownEffect:
                 await ShutdownAsync(ct).ConfigureAwait(false);
@@ -175,14 +193,27 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
     private async Task StartCaptureAsync(CancellationToken ct)
     {
         await _wake.PrepareAsync(ct).ConfigureAwait(false);
+        _logger.LogInformation("[Executor] StartCapture: IsRunning={IsRunning}（启动前）", _capture.IsRunning);
         if (!_capture.IsRunning)
         {
-            await _capture.StartAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await _capture.StartAsync(ct).ConfigureAwait(false);
+                _logger.LogInformation("[Executor] StartCapture: 采集已启动，IsRunning={IsRunning}（启动后）", _capture.IsRunning);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // 03 §6.1 H2：采集启动失败语音提示「麦克风打不开」。Enqueue 立即返回，不阻塞采集线程。
+                _logger.LogError(ex, "[Executor] 麦克风采集启动失败。");
+                _speech.Enqueue(MicOpenFailedCue, CuePriority.Normal);
+                return;
+            }
         }
 
         var wake = _options.InputMode == InputMode.VoiceWake;
         _capture.KeywordSpottingEnabled = wake;
         _capture.PttGate = false;
+        _logger.LogInformation("[Executor] StartCapture: 完成，PttGate=false, KeywordSpotting={Wake}, IsRunning={IsRunning}", wake, _capture.IsRunning);
     }
 
     private async Task OpenGateAsync(bool open, CancellationToken ct)
@@ -228,6 +259,7 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
             var started = _ptt.TryStart();
             _logger.LogInformation("[Executor] WarmupAsync → TryStart={Started}", started);
         }
+
 
         var begun = _warmup.Begin();
         Post(new WarmupStartedEvent(begun.Token));

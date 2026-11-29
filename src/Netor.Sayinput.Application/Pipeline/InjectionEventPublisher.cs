@@ -36,7 +36,7 @@ public sealed class InjectionEventPublisher(PipelineChannel pipeline)
         }
     }
 
-    private static PipelineEvent MapTerminalEvent(string text, InjectionExecution execution)
+    internal static PipelineEvent MapTerminalEvent(string text, InjectionExecution execution)
     {
         var result = execution.Result;
         if (result.IsSuccess)
@@ -46,7 +46,8 @@ public sealed class InjectionEventPublisher(PipelineChannel pipeline)
 
         if (result.Outcome == InjectOutcome.CopiedForManualPaste && result.Delivery == InjectDeliveryState.NotDispatched)
         {
-            return new InjectCopiedForManualPasteEvent(text, execution.RequestId);
+            return execution.CopyOnly ? new InjectSucceededEvent(execution.RequestId)
+                : new InjectCopiedForManualPasteEvent(text, execution.RequestId, execution.FailureCause ?? InjectOutcome.SendInputFailed);
         }
 
         return new InjectFailedEvent(result, execution.RequestId);

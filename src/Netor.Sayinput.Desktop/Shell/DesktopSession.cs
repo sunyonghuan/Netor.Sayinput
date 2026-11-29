@@ -16,7 +16,8 @@ using Netor.Sayinput.Infrastructure.Platform.Update;
 namespace Netor.Sayinput.Desktop.Shell;
 
 /// <summary>桌面会话：单实例、悬浮窗、托盘、首次引导和退出确认。</summary>
-public sealed class DesktopSession : IDisposable
+public sealed partial class DesktopSession : IDisposable
+
 {
     private readonly DesktopServices _host;
     private readonly CancellationTokenSource _lifetime = new();
@@ -85,6 +86,10 @@ public sealed class DesktopSession : IDisposable
         var probe = _host.Probe;
         var check = RuntimeProbe.Check(probe, Settings.Current);
         Ingress.TryPost(check);
+        if (check is RuntimeCheckPassedEvent && Settings.Current.Asr.WarmupOnStart)
+        {
+            Ingress.TryPost(new WarmupRequestedEvent());
+        }
         _host.Updater.MarkHealthy();
         _ = RunSessionAsync();
         if (check is RuntimeCheckFailedEvent failed)
@@ -259,44 +264,6 @@ public sealed class DesktopSession : IDisposable
         _ = Settings.SaveAsync(OverlayPlacement.WithOffset(Settings.Current, offset), CancellationToken.None);
     }
 
-    private TrayIcon BuildTray()
-    {
-        var menu = new NativeMenu();
-        menu.Add(Item("打开主界面", () => Shell.OpenMainCommand.Execute(null)));
-        menu.Add(Item("切换输入模式", ToggleInputMode));
-        menu.Add(Item("立即休眠", () => Shell.SleepCommand.Execute(null)));
-        menu.Add(Item("暂停或开启播报", () => Shell.ToggleSpeechCommand.Execute(null)));
-        menu.Add(Item("退出", () => Shell.QuitCommand.Execute(null)));
-        var icon = new TrayIcon
-        {
-            Icon = TrayGlyph.Create(AppState.Sleeping, false),
-            ToolTipText = Shell.StatusTip,
-            Menu = menu,
-            Command = Shell.OpenMainCommand,
-        };
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-        timer.Tick += (_, _) =>
-        {
-            icon.Icon = TrayGlyph.Create(Shell.Status, Shell.IsSpeaking);
-            icon.ToolTipText = Shell.StatusTip;
-        };
-        timer.Start();
-        return icon;
-    }
-
-    private void ToggleInputMode()
-    {
-        var current = Settings.Current;
-        var next = current.InputMode == InputMode.PushToTalk ? InputMode.VoiceWake : InputMode.PushToTalk;
-        _ = Settings.SaveAsync(current with { InputMode = next }, CancellationToken.None);
-    }
-
-    private static NativeMenuItem Item(string header, Action action)
-    {
-        var item = new NativeMenuItem(header);
-        item.Click += (_, _) => action();
-        return item;
-    }
 
     private async Task OfferUpdateAsync()
     {

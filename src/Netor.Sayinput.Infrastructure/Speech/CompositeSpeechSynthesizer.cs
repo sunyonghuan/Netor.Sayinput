@@ -87,7 +87,7 @@ internal sealed class CompositeSpeechSynthesizer : ISpeechSynthesizer
         return null;
     }
 
-    private static async Task<SynthesizedAudio?> InvokeAsync(
+    private async Task<SynthesizedAudio?> InvokeAsync(
         ISpeechSynthesizer synthesizer,
         string text,
         SynthesisOptions options,
@@ -101,8 +101,9 @@ internal sealed class CompositeSpeechSynthesizer : ISpeechSynthesizer
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            _logger?.LogWarning(ex, "[TTS] 后端 {Backend} 合成异常: '{Text}'", synthesizer.ActiveBackend, text);
             return null;
         }
     }

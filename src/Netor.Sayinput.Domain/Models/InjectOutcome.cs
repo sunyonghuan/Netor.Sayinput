@@ -5,6 +5,7 @@ public enum InjectDeliveryState
     NotDispatched,
     Confirmed,
     Unknown,
+    PasteShortcutDispatched,
 }
 
 public enum InjectOutcome

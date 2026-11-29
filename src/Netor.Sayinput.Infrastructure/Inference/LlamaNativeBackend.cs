@@ -21,20 +21,17 @@ internal static class LlamaNativeBackend
             return already;
         }
 
-        foreach (var candidate in Candidates(requested))
+        var candidate = Candidates(requested)[0];
+        Apply(candidate);
+        if (DryRun())
         {
-            Apply(candidate);
-            if (DryRun())
-            {
-                Apply(candidate);
-                logger.LogInformation("进程内推理后端选择为 {Backend}。", candidate);
-                return candidate;
-            }
-
-            logger.LogWarning("进程内推理后端 {Backend} 的本机库不能加载，继续尝试下一项。", candidate);
+            logger.LogInformation("进程内推理后端选择为 {Backend}。", candidate);
+            return candidate;
         }
 
+        logger.LogWarning("进程内推理后端 {Backend} 的本机库不能加载。", candidate);
         throw new AsrLoadException("没有可用的 LLamaSharp 本机库。");
+
     }
 
     private static ComputeBackend[] Candidates(ComputeBackend requested)

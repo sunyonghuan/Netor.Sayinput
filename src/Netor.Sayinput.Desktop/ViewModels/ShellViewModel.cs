@@ -9,7 +9,7 @@ using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Desktop.ViewModels;
 
-public sealed class ShellViewModel : Bindable
+public sealed partial class ShellViewModel : Bindable
 {
     private readonly AppStateMachine _machine;
     private readonly ITextBufferService _buffer;
@@ -147,7 +147,7 @@ public sealed class ShellViewModel : Bindable
 
     public string ThemeLabel => ShellPages.Theme(IsDark);
 
-    public string PanelStatus => ShellPages.Panel(IsTranscribing, HasPanelContent);
+    public string PanelStatus => IsCapturing ? ShellPages.SpeakingPanelStatus : ShellPages.Panel(IsTranscribing, HasPanelContent);
 
     public string StatusTip => TrayGlyph.Tip(Status, IsSpeaking, ShellPages.InputMode(Settings.Draft.InputModeIndex == 1));
 
@@ -186,6 +186,9 @@ public sealed class ShellViewModel : Bindable
 
     public bool IsTranscribing => _status is AppState.Transcribing or AppState.Polishing or AppState.Injecting;
 
+    public bool IsCapturing => _speaking || _status is AppState.Listening or AppState.Transcribing;
+
+
     public bool IsDegraded => _status is AppState.Degraded or AppState.Faulted;
 
     public int WarmupSeconds => _warmupSeconds;
@@ -201,7 +204,7 @@ public sealed class ShellViewModel : Bindable
     public bool IsLowConfidence => _lowConfidence;
 
     public bool HasPanelContent =>
-        !string.IsNullOrWhiteSpace(_frozen) || !string.IsNullOrWhiteSpace(_clean) || !string.IsNullOrWhiteSpace(_raw);
+        !string.IsNullOrWhiteSpace(_frozen) || !string.IsNullOrWhiteSpace(_clean) || !string.IsNullOrWhiteSpace(_raw) || IsCapturing;
 
     public int CharCount => (_frozen + _clean + _raw).Length;
 
@@ -232,6 +235,9 @@ public sealed class ShellViewModel : Bindable
             OnPropertyChanged(nameof(IsWarming));
             OnPropertyChanged(nameof(IsTranscribing));
             OnPropertyChanged(nameof(IsDegraded));
+            OnPropertyChanged(nameof(IsCapturing));
+            OnPropertyChanged(nameof(PanelStatus));
+            OnPropertyChanged(nameof(HasPanelContent));
         }
 
         SetIf(ref _speaking, snapshot.IsSpeaking, nameof(IsSpeaking));
@@ -248,6 +254,7 @@ public sealed class ShellViewModel : Bindable
             OnPropertyChanged(nameof(CharCount));
         }
 
+        SetIf(ref _deliveryHint, panel.IsEmpty ? string.Empty : ShellPages.OutputHint(snapshot.OutputFailure), nameof(DeliveryHint));
         Motion.Observe(_status, HasPanelContent, _editing, snapshot.Warning);
     }
 
@@ -280,21 +287,6 @@ public sealed class ShellViewModel : Bindable
     }
 
     private void Clear() => _buffer.Clear();
-
-    private async Task CopyAsync()
-    {
-        _copyFailed = false;
-        OnPropertyChanged(nameof(CopyFailed));
-        try
-        {
-            await _clipboard.SetTextAsync(_buffer.GetFinalText(), CancellationToken.None).ConfigureAwait(true);
-        }
-        catch (Exception)
-        {
-            _copyFailed = true;
-            OnPropertyChanged(nameof(CopyFailed));
-        }
-    }
 
     private void BeginEdit()
     {

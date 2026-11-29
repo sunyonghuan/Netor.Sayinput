@@ -15,6 +15,7 @@ public sealed class SpeechSegmenter : ISpeechSegmenter
     private readonly IVoiceActivityProbability _probability;
     private readonly List<float> _samples = [];
     private readonly List<float> _gap = [];
+    private PrerollRingBuffer? _onset;
     private int _rate;
     private int _silenceSamples;
     private bool _inSpeech;
@@ -33,7 +34,7 @@ public sealed class SpeechSegmenter : ISpeechSegmenter
     /// <summary>当前累积里已经出现过超过阈值的语音块。</summary>
     public bool HasSpeech => !_disposed && _inSpeech;
 
-    /// <summary>喂入一块。空块不取概率；前导静音直接丢弃。</summary>
+    /// <summary>喂入一块。空块不取概率；保留有界起声预录。</summary>
     public AudioSegment? Accept(ReadOnlySpan<float> block, int sampleRate)
     {
         ThrowIfDisposed();
@@ -96,6 +97,12 @@ public sealed class SpeechSegmenter : ISpeechSegmenter
             _gap.Clear();
         }
 
+        if (!_inSpeech && _onset is not null)
+        {
+            Add(_samples, _onset.Snapshot().Span);
+            _onset.Clear();
+        }
+
         _inSpeech = true;
         _silenceSamples = 0;
         Add(_samples, block);
@@ -110,7 +117,11 @@ public sealed class SpeechSegmenter : ISpeechSegmenter
     private AudioSegment? OnSilence(ReadOnlySpan<float> block, int sampleRate)
     {
         if (!_inSpeech)
+        {
+            _onset ??= new PrerollRingBuffer(PrerollRingBuffer.SampleCapacity(sampleRate, Math.Max(0, _ptt.PrerollMs)));
+            _onset.Write(block);
             return null;
+        }
 
         Add(_gap, block);
         _silenceSamples += block.Length;
@@ -174,6 +185,7 @@ public sealed class SpeechSegmenter : ISpeechSegmenter
         _samples.Clear();
         _gap.Clear();
         _silenceSamples = 0;
+        _onset = null;
         _rate = 0;
         _inSpeech = false;
     }

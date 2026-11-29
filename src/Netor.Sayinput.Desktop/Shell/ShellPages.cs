@@ -9,7 +9,17 @@ public static class ShellPages
 
     public const string AutostartDisabled = "已取消系统开机自启。";
 
+    public static string OutputHint(Netor.Sayinput.Domain.Models.InjectOutcome? failure) => failure switch
+    {
+        null => string.Empty,
+        Netor.Sayinput.Domain.Models.InjectOutcome.TargetNotFound or Netor.Sayinput.Domain.Models.InjectOutcome.TargetIsSelf => "找不到目标输入框，请手动复制。",
+        Netor.Sayinput.Domain.Models.InjectOutcome.DeliveryUnknown => "无法确认是否已发送，请先查看输入框，避免重复粘贴。",
+        _ => "发送失败，请手动复制。",
+    };
+
     public static string Theme(bool dark) => dark ? "深色" : "浅色";
+    public const string SpeakingPanelStatus = "正在说话…";
+
 
     public static string Panel(bool transcribing, bool hasContent) =>
         transcribing ? "正在整理…" : hasContent ? "缓冲" : "";

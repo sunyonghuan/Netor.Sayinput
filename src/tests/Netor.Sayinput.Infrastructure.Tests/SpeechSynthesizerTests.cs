@@ -36,6 +36,21 @@ public sealed class SpeechSynthesizerTests
     }
 
     [TestMethod]
+    public async Task Http_ApiKey_SendsBearerAuthorization()
+    {
+        var handler = new StubHandler { Body = SampleWav().Data.ToArray(), MediaType = "audio/wav" };
+        var synth = new HttpSpeechSynthesizer(handler, () => new SpeechOptions
+        {
+            Endpoint = "https://tts.example",
+            ApiKey = "test-key",
+        });
+
+        _ = await synth.SynthesizeAsync("你好", new SynthesisOptions(), CancellationToken.None);
+
+        Assert.AreEqual("Bearer test-key", handler.SeenAuthorization);
+    }
+
+    [TestMethod]
     public async Task Http_ServerError_ReturnsNull()
     {
         var handler = new StubHandler { Status = HttpStatusCode.BadGateway, Body = SampleWav().Data.ToArray() };
@@ -265,11 +280,13 @@ public sealed class SpeechSynthesizerTests
         public string? MediaType { get; set; }
         public string? SeenBody { get; private set; }
         public string? SeenPath { get; private set; }
+        public string? SeenAuthorization { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
             SeenPath = request.RequestUri?.AbsolutePath;
+            SeenAuthorization = request.Headers.Authorization?.ToString();
             SeenBody = request.Content is null
                 ? null
                 : await request.Content.ReadAsStringAsync(cancellationToken);

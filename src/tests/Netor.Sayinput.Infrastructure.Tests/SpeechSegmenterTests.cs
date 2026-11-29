@@ -13,6 +13,21 @@ namespace Netor.Sayinput.Infrastructure.Tests;
 public sealed class SpeechSegmenterTests
 {
     [TestMethod]
+    public void LongPauseBeforeOnset_PreservesWeakFirstSamples()
+    {
+        var activity = new FixedVoiceActivity();
+        using var segmenter = Create(activity);
+        Feed(segmenter, activity, 5, 0, 0);
+        Feed(segmenter, activity, 0.2, 0.03f, 0);
+        Feed(segmenter, activity, 0.5, 0.2f, 1);
+        var segment = segmenter.Flush(16_000);
+        Assert.IsNotNull(segment);
+        Assert.AreEqual(12800, segment.Samples.Length);
+        Assert.AreEqual(0.03f, segment.Samples.Span[1600]);
+        Assert.AreEqual(0.2f, segment.Samples.Span[4800]);
+    }
+
+    [TestMethod]
     public void Accept_OneSecondOfSilence_EmitsNothing()
     {
         var activity = new FixedVoiceActivity();

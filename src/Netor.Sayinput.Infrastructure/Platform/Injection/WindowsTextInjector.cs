@@ -7,7 +7,7 @@ namespace Netor.Sayinput.Infrastructure.Platform.Injection;
 
 /// <summary>
 /// Windows 注入。先确认前台窗口，再发送 Ctrl+V。
-/// SendInput 被接受只说明按键已入队，不能证明控件已经写入，因此成功路径仍是 Unknown。
+/// 仅在同一原生编辑框中读回预期的完整文本变化时确认投递。
 /// </summary>
 public sealed class WindowsTextInjector : ITextInjector
 {
@@ -18,35 +18,68 @@ public sealed class WindowsTextInjector : ITextInjector
     private const uint Keyboard = 1;
     private const uint KeyUp = 2;
 
-    public Task<InjectResult> InjectAsync(
+    public async Task<InjectResult> InjectAsync(
         string text,
         ClipboardWriteReceipt? clipboardReceipt,
         InjectOptions options,
         CancellationToken ct)
     {
-        _ = text;
         _ = clipboardReceipt;
         ct.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows())
         {
-            return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "Windows injector unavailable."));
+            return InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "Windows injector unavailable.");
         }
 
         var hwnd = GetForegroundWindow();
         if (hwnd == 0)
         {
-            return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "没有前台窗口。"));
+            return InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "没有前台窗口。");
         }
+
+        var target = WindowsEditTarget.Capture(hwnd);
+        if (target.IsSelf)
+            return InjectResult.NotDispatched(InjectOutcome.TargetIsSelf);
 
         if (!TitleMatches(hwnd, options.TargetWindowTitle))
         {
-            return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "前台窗口与目标不一致。"));
+            return InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "前台窗口与目标不一致。");
         }
 
-        var sent = SendKey(Control, false) && SendKey(V, false) && SendKey(V, true) && SendKey(Control, true);
-        return Task.FromResult(sent
-            ? InjectResult.Unknown("SendInput accepted paste keystrokes; target delivery is not confirmable.")
-            : InjectResult.NotDispatched(InjectOutcome.SendInputFailed, "SendInput failed."));
+        var expected = target.ExpectedAfterPaste(text);
+        target.CanRead(out var password);
+        if (password || !target.IsCurrent || target.Focus == 0 || target.Process == 0)
+            return InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "目标不可用。");
+
+        ct.ThrowIfCancellationRequested();
+        INPUT[] paste = [Key(Control, false), Key(V, false), Key(V, true), Key(Control, true)];
+        var sent = SendInput((uint)paste.Length, paste, Marshal.SizeOf<INPUT>());
+        if (sent == 0)
+            return InjectResult.NotDispatched(InjectOutcome.SendInputFailed,
+                $"SendInput failed (Win32 {Marshal.GetLastWin32Error()}).");
+
+        if (sent < paste.Length)
+        {
+            if (sent == 2) SendKey(V, true);
+            SendKey(Control, true);
+        }
+        else if (expected != null)
+        {
+            return await VerifyAsync(expected, target.ReadText, ct).ConfigureAwait(false);
+        }
+        return InjectResult.Unknown($"SendInput accepted {sent} of {paste.Length} paste events.");
+    }
+
+    internal static async Task<InjectResult> VerifyAsync(string expected, Func<string?> read, CancellationToken ct)
+    {
+        for (int attempt = 0; attempt < 5 && !ct.IsCancellationRequested; attempt++)
+        {
+            var actual = read();
+            if (actual == null || ct.IsCancellationRequested) break;
+            if (actual == expected) return InjectResult.Success;
+            if (attempt < 4) await Task.Delay(20).ConfigureAwait(false);
+        }
+        return InjectResult.Unknown();
     }
 
     public Task<bool> SendEnterAsync(CancellationToken ct)
@@ -115,14 +148,13 @@ public sealed class WindowsTextInjector : ITextInjector
     }
 
     private static bool SendKey(ushort key, bool up)
+        => SendInput(1, [Key(key, up)], Marshal.SizeOf<INPUT>()) == 1;
+
+    private static INPUT Key(ushort key, bool up) => new()
     {
-        var input = new INPUT
-        {
-            type = Keyboard,
-            U = new INPUTUNION { ki = new KEYBDINPUT { wVk = key, dwFlags = up ? KeyUp : 0 } },
-        };
-        return SendInput(1, [input], Marshal.SizeOf<INPUT>()) == 1;
-    }
+        type = Keyboard,
+        U = new INPUTUNION { ki = new KEYBDINPUT { wVk = key, dwFlags = up ? KeyUp : 0 } },
+    };
 
     private static bool Callback(nint hwnd, nint state)
     {
@@ -173,6 +205,17 @@ public sealed class WindowsTextInjector : ITextInjector
     {
         [FieldOffset(0)]
         public KEYBDINPUT ki;
+        [FieldOffset(0)]
+        public MOUSEINPUT mi;
+    }
+
+    // Native INPUT includes the larger mouse variant even for keyboard events.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MOUSEINPUT
+    {
+        public int dx, dy;
+        public uint mouseData, dwFlags, time;
+        public nuint dwExtraInfo;
     }
 
     [StructLayout(LayoutKind.Sequential)]

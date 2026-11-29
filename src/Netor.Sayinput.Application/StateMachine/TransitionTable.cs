@@ -9,7 +9,10 @@ internal readonly record struct TransitionKey(AppState From, Type EventType);
 
 internal sealed class TransitionRule
 {
-    public required AppState Next { get; init; }
+    public AppState Next { get; init; }
+
+
+    public Func<AppStateMachine, PipelineEvent, AppStateSnapshot, AppState>? NextSelector { get; init; }
 
     public bool Terminate { get; init; }
 
@@ -20,7 +23,14 @@ internal sealed class TransitionRule
         Func<AppStateMachine, PipelineEvent, AppStateSnapshot, PipelineEffect[]>? effects = null,
         bool terminate = false) =>
         new() { Next = next, Effects = effects, Terminate = terminate };
+
+    public static TransitionRule ToDynamic(
+        Func<AppStateMachine, PipelineEvent, AppStateSnapshot, AppState> selector,
+        Func<AppStateMachine, PipelineEvent, AppStateSnapshot, PipelineEffect[]>? effects = null,
+        bool terminate = false) =>
+        new() { NextSelector = selector, Effects = effects, Terminate = terminate };
 }
+
 
 /// <summary>03 §3.3 的显式转移表。未登记组合由状态机返回 Ignored。</summary>
 internal static class TransitionTable
@@ -51,20 +61,38 @@ internal static class TransitionTable
             AppState.Stopping,
             static (_, _, _) => [new BeginShutdownEffect()]));
 
-        Add(AppState.Sleeping, typeof(PttPressedEvent), TransitionRule.To(
+        Add(AppState.Sleeping, typeof(WarmupRequestedEvent), TransitionRule.To(
             AppState.Warming,
-            static (_, _, _) => [new StartWarmupEffect()]));
+            static (machine, _, _) =>
+            {
+                machine.MarkWarmupSource(WarmupSource.Startup);
+                return [new StartWarmupEffect()];
+            }));
+        Add(AppState.Sleeping, typeof(PttPressedEvent), TransitionRule.ToDynamic(
+            static (_, _, snapshot) => snapshot.IsModelLoaded ? AppState.Listening : AppState.Warming,
+            static (machine, _, snapshot) =>
+            {
+                machine.MarkWarmupSource(WarmupSource.Ptt);
+                // 03 §6.1：按下先判活采集流，未跑则启动（StartCaptureAsync 内部幂等）。
+                // 采集假死修复后 IsRunning 反映真实状态，此处可自愈重启。
+                machine.SetAudioCaptureRunning(true);
+                return snapshot.IsModelLoaded
+                    ? [new StartAudioCaptureEffect(), new OpenPttGateEffect(true)]
+                    : [new StartAudioCaptureEffect(), new StartWarmupEffect()];
+            }));
         Add(AppState.Sleeping, typeof(WakeWordDetectedEvent), TransitionRule.To(
             AppState.Warming,
             static (machine, evt, _) =>
             {
                 var wake = (WakeWordDetectedEvent)evt;
+                machine.MarkWarmupSource(WarmupSource.Wake);
                 return
                 [
                     new StartWarmupEffect(),
                     new SpeakEffect(machine.NextWakeCue(wake.ModelLoaded), CuePriority.Normal),
                 ];
             }));
+
         Add(AppState.Sleeping, typeof(NagStartedEvent), TransitionRule.To(
             AppState.NagListening,
             static (machine, _, snapshot) =>
@@ -77,12 +105,26 @@ internal static class TransitionTable
             static (_, _, _) => [new BeginShutdownEffect()]));
         Add(AppState.Sleeping, typeof(WarningRaisedEvent), TransitionRule.To(AppState.Sleeping));
 
-        Add(AppState.Warming, typeof(WarmupCompletedEvent), TransitionRule.To(
-            AppState.Listening,
-            static (_, _, _) => [new OpenPttGateEffect(true)]));
+        Add(AppState.Warming, typeof(WarmupCompletedEvent), TransitionRule.ToDynamic(
+            static (machine, _, _) => machine.WarmupSourceKind switch
+            {
+                WarmupSource.Ptt => AppState.Listening,
+                WarmupSource.Wake => AppState.Listening,
+                _ => AppState.Sleeping,
+            },
+            static (machine, _, _) => machine.WarmupSourceKind switch
+            {
+                // PTT 源：开闸前判活采集流（幂等），避免采集假死后无音频流入卡「正在说话」。
+                WarmupSource.Ptt => new PipelineEffect[] { new StartAudioCaptureEffect(), new OpenPttGateEffect(true) },
+                WarmupSource.Wake => new PipelineEffect[] { new SpeakEffect("模型加载完成，可以开始说话了。", CuePriority.Normal) },
+                // Startup 源：启动预热完成补播报，复用唤醒路径既有文案，不新增文案。
+                WarmupSource.Startup => new PipelineEffect[] { new SpeakEffect("模型加载完成，可以开始说话了。", CuePriority.Normal) },
+                _ => Array.Empty<PipelineEffect>(),
+            }));
         Add(AppState.Warming, typeof(WarmupFailedEvent), TransitionRule.To(
             AppState.Sleeping,
             static (_, _, _) => [new SpeakEffect(AppStateMachine.WarmupFailedCue, CuePriority.Normal)]));
+
         Add(AppState.Warming, typeof(PttReleasedEvent), TransitionRule.To(
             AppState.Warming,
             static (machine, _, _) =>
@@ -144,7 +186,8 @@ internal static class TransitionTable
             ]));
         Add(AppState.Listening, typeof(IdleTimeoutEvent), TransitionRule.To(
             AppState.Sleeping,
-            static (_, _, _) => [new ClearBufferEffect(), new UnloadModelEffect()]));
+            // FR-PTT-09：KeepModel=true（默认）模型常驻，空闲只清缓冲不卸载；false 时才卸载。
+            static (machine, _, _) => [new ClearBufferEffect(), machine.IdleAudioEffect()]));
         Add(AppState.Listening, typeof(NagStartedEvent), TransitionRule.To(
             AppState.NagListening,
             static (machine, _, snapshot) =>
@@ -207,15 +250,21 @@ internal static class TransitionTable
             static (_, _, _) => [new BeginShutdownEffect()]));
         Add(AppState.Polishing, typeof(WarningRaisedEvent), TransitionRule.To(AppState.Polishing));
 
-        Add(AppState.Injecting, typeof(InjectSucceededEvent), TransitionRule.To(
-            AppState.Listening,
-            static (_, _, _) => [new SaveAudioEffect(), new ClearBufferEffect()]));
-        Add(AppState.Injecting, typeof(InjectCopiedForManualPasteEvent), TransitionRule.To(
-            AppState.Listening,
-            static (_, _, snapshot) => [new BroadcastSnapshotEffect(snapshot)]));
-        Add(AppState.Injecting, typeof(InjectFailedEvent), TransitionRule.To(
-            AppState.Listening,
-            static (_, _, snapshot) => [new BroadcastSnapshotEffect(snapshot)]));
+        Add(AppState.Injecting, typeof(InjectSucceededEvent), TransitionRule.ToDynamic(
+            static (machine, _, _) => machine.PendingSource is SendSource.PttRelease or SendSource.VoiceCommand ? AppState.Sleeping : AppState.Listening,
+            static (machine, _, _) => machine.PendingSource == SendSource.VoiceCommand
+                ? [new SaveAudioEffect(), new ClearBufferEffect(), machine.IdleAudioEffect()]
+                : [new SaveAudioEffect(), new ClearBufferEffect()]));
+        Add(AppState.Injecting, typeof(InjectCopiedForManualPasteEvent), TransitionRule.ToDynamic(
+            static (machine, _, _) => machine.PendingSource is SendSource.PttRelease or SendSource.VoiceCommand ? AppState.Sleeping : AppState.Listening,
+            static (machine, _, snapshot) => machine.PendingSource == SendSource.VoiceCommand
+                ? [new BroadcastSnapshotEffect(snapshot), machine.IdleAudioEffect()]
+                : [new BroadcastSnapshotEffect(snapshot)]));
+        Add(AppState.Injecting, typeof(InjectFailedEvent), TransitionRule.ToDynamic(
+            static (machine, _, _) => machine.PendingSource is SendSource.PttRelease or SendSource.VoiceCommand ? AppState.Sleeping : AppState.Listening,
+            static (machine, _, snapshot) => machine.PendingSource == SendSource.VoiceCommand
+                ? [new BroadcastSnapshotEffect(snapshot), machine.IdleAudioEffect()]
+                : [new BroadcastSnapshotEffect(snapshot)]));
         Add(AppState.Injecting, typeof(WarningRaisedEvent), TransitionRule.To(AppState.Injecting));
         Add(AppState.Injecting, typeof(SegmentReadyEvent), TransitionRule.To(AppState.Injecting));
         Add(AppState.Injecting, typeof(QuitRequestedEvent), TransitionRule.To(
@@ -238,7 +287,7 @@ internal static class TransitionTable
             static (_, _, snapshot) => [new BroadcastSnapshotEffect(snapshot)]));
         Add(AppState.Reminding, typeof(IdleTimeoutEvent), TransitionRule.To(
             AppState.Sleeping,
-            static (_, _, _) => [new UnloadModelEffect()]));
+            static (machine, _, _) => [machine.IdleAudioEffect()]));
         Add(AppState.Reminding, typeof(NagStartedEvent), TransitionRule.To(
             AppState.NagListening,
             static (machine, _, snapshot) =>

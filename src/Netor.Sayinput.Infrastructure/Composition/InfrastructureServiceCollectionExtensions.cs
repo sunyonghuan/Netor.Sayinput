@@ -102,14 +102,30 @@ public static class InfrastructureServiceCollectionExtensions
     }
 
     /// <summary>注册合成与播放。调用时不发声，也不打开输出设备。</summary>
-    public static IServiceCollection AddSayinputSpeech(this IServiceCollection services)
+    public static IServiceCollection AddSayinputSpeech(this IServiceCollection services, string userDataDirectory)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddSingleton<ISpeechBackendFactory>(sp => new SpeechBackendFactory(sp.GetRequiredService<IAppSettings>()));
-        services.AddSingleton<ISpeechSynthesizer>(sp => new CompositeSpeechSynthesizer(
+        ArgumentNullException.ThrowIfNull(userDataDirectory);
+        services.AddSingleton<ISpeechBackendFactory>(sp => new SpeechBackendFactory(
             sp.GetRequiredService<IAppSettings>(),
-            sp.GetRequiredService<ISpeechBackendFactory>(),
-            sp.GetRequiredService<ILogger<CompositeSpeechSynthesizer>>()));
+            logger: sp.GetRequiredService<ILogger<SpeechBackendFactory>>()));
+        services.AddSingleton<IMp3ToWavTranscoder>(sp => new Mp3ToWavTranscoder(
+            sp.GetRequiredService<ILogger<Mp3ToWavTranscoder>>()));
+        services.AddSingleton<ISpeechSynthesizer>(sp =>
+        {
+            var settings = sp.GetRequiredService<IAppSettings>();
+            var composite = new CompositeSpeechSynthesizer(
+                settings,
+                sp.GetRequiredService<ISpeechBackendFactory>(),
+                sp.GetRequiredService<ILogger<CompositeSpeechSynthesizer>>());
+            return new CachingSpeechSynthesizer(
+                composite,
+                sp.GetRequiredService<IMp3ToWavTranscoder>(),
+                () => settings.Current.Speech,
+                Path.Combine(userDataDirectory, "tts-cache"),
+                () => SpeechBackend.Parse(settings.Current.Speech.Backend),
+                sp.GetRequiredService<ILogger<CachingSpeechSynthesizer>>());
+        });
         services.AddSingleton<IAudioPlayer, PlatformAudioPlayer>();
         return services;
     }

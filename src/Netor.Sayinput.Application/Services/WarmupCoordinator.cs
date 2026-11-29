@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Models;
 
@@ -9,6 +10,7 @@ namespace Netor.Sayinput.Application.Services;
 public sealed class WarmupCoordinator
 {
     private readonly IAsrEngine _asr;
+    private readonly ILogger<WarmupCoordinator>? _logger;
     private readonly object _gate = new();
     private long _token;
     private DateTimeOffset? _startedAt;
@@ -18,9 +20,10 @@ public sealed class WarmupCoordinator
     private const double MaxEstimate = 30;
     private static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(180);
 
-    public WarmupCoordinator(IAsrEngine asr)
+    public WarmupCoordinator(IAsrEngine asr, ILogger<WarmupCoordinator>? logger = null)
     {
         _asr = asr;
+        _logger = logger;
     }
 
     public bool IsWarming
@@ -121,7 +124,7 @@ public sealed class WarmupCoordinator
                 return _asr.State == EngineState.Ready;
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             lock (_gate)
             {
@@ -131,6 +134,7 @@ public sealed class WarmupCoordinator
                 }
             }
 
+            _logger?.LogError(ex, "ASR 预热失败。");
             return false;
         }
     }

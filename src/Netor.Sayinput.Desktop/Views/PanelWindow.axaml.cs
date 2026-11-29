@@ -49,7 +49,7 @@ public partial class PanelWindow : Window
     {
         var dt = Math.Clamp(seconds - _lastSeconds, 0, 0.05);
         _lastSeconds = seconds;
-        var show = viewModel.Settings.Draft.PanelEnabled && viewModel.HasPanelContent;
+        var show = viewModel.Settings.Draft.PanelEnabled && (viewModel.HasPanelContent || viewModel.IsCapturing);
         if (!show)
         {
             HasCustomPosition = false;
