@@ -1,9 +1,11 @@
+using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Application.Services;
 using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Domain.Events;
 using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Application.Pipeline;
+
 
 /// <summary>
 /// 唯一读取管道事件并唯一调用 Transition。
@@ -18,6 +20,8 @@ public sealed class PipelineHostedService
     private readonly DeferredSegmentQueue? _deferred;
     private readonly InputMode _inputMode;
     private readonly IPttSessionOrchestrator? _sessions;
+    private readonly ILogger<PipelineHostedService> _logger;
+
 
     public PipelineHostedService(
         PipelineChannel channel,
@@ -26,7 +30,9 @@ public sealed class PipelineHostedService
         IPipelineEffectExecutor? executor = null,
         DeferredSegmentQueue? deferred = null,
         AppOptions? options = null,
-        IPttSessionOrchestrator? sessions = null)
+        IPttSessionOrchestrator? sessions = null,
+        ILogger<PipelineHostedService>? logger = null)
+
     {
         ArgumentNullException.ThrowIfNull(channel);
         ArgumentNullException.ThrowIfNull(machine);
@@ -37,7 +43,8 @@ public sealed class PipelineHostedService
         _deferred = deferred;
         _inputMode = options?.InputMode ?? InputMode.PushToTalk;
         _sessions = sessions;
-    }
+        _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineHostedService>.Instance;
+
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -58,10 +65,13 @@ public sealed class PipelineHostedService
 
     private async Task<bool> HandleAsync(PipelineEvent pipelineEvent, CancellationToken cancellationToken)
     {
+        var eventType = pipelineEvent.GetType().Name;
         if (pipelineEvent is PttReleasedEvent && _sessions is not null)
         {
+            _logger.LogDebug("[Pipeline] {Event} → OnExternalReleaseAsync", eventType);
             await _sessions.OnExternalReleaseAsync(cancellationToken).ConfigureAwait(false);
         }
+
 
         TransitionResult result;
         try
@@ -70,9 +80,18 @@ public sealed class PipelineHostedService
         }
         catch (Exception error)
         {
+            _logger.LogError(error, "[Pipeline] {Event} Transition threw exception", eventType);
             _sink.RecordFailure(pipelineEvent, error);
             return true;
         }
+
+        if (!result.Accepted)
+        {
+            _logger.LogDebug("[Pipeline] {Event} Ignored (prev={Prev}, curr={Curr})", eventType, result.Previous, result.Next);
+            _sink.RecordIgnored(pipelineEvent);
+            return true;
+        }
+
 
         if (!result.Accepted)
         {
@@ -81,8 +100,14 @@ public sealed class PipelineHostedService
         }
         if (pipelineEvent is PttPressedEvent)
         {
-            _sessions?.TryStart();
+            var started = _sessions?.TryStart() ?? false;
+            _logger.LogInformation("[Pipeline] PttPressed Accepted → TryStart={Started}, {Prev}→{Next}", started, result.Previous, result.Next);
         }
+        else
+        {
+            _logger.LogInformation("[Pipeline] {Event} Accepted: {Prev}→{Next}, effects={Count}", eventType, result.Previous, result.Next, result.Effects.Count);
+        }
+
 
 
         try
@@ -91,8 +116,10 @@ public sealed class PipelineHostedService
         }
         catch (Exception error)
         {
+            _logger.LogError(error, "[Pipeline] {Event} sink.Record threw", eventType);
             _sink.RecordFailure(pipelineEvent, error);
         }
+
 
         RememberDeferred(pipelineEvent, result);
 
@@ -101,6 +128,7 @@ public sealed class PipelineHostedService
             try
             {
                 await _executor.ExecuteAsync(pipelineEvent, result, cancellationToken).ConfigureAwait(false);
+                _logger.LogDebug("[Pipeline] {Event} ExecuteAsync completed", eventType);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -108,9 +136,11 @@ public sealed class PipelineHostedService
             }
             catch (Exception error)
             {
+                _logger.LogError(error, "[Pipeline] {Event} ExecuteAsync threw", eventType);
                 _sink.RecordFailure(pipelineEvent, error);
             }
         }
+
 
         return !result.Terminate;
     }

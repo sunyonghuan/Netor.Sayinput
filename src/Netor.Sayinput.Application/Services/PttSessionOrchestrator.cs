@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Application.Pipeline;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Events;
@@ -26,22 +27,27 @@ public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
     private readonly PipelineChannel _channel;
     private readonly IAudioCapture _capture;
     private readonly ISpeechSegmenter _segmenter;
+    private readonly ILogger<PttSessionOrchestrator> _logger;
     private readonly object _gate = new();
     private CancellationTokenSource? _watch;
     private DateTimeOffset _startedAt;
     private int _active;
 
+
     public PttSessionOrchestrator(
         AppOptions options,
         PipelineChannel channel,
         IAudioCapture capture,
-        ISpeechSegmenter segmenter)
+        ISpeechSegmenter segmenter,
+        ILogger<PttSessionOrchestrator>? logger = null)
+
     {
         _options = options;
         _channel = channel;
         _capture = capture;
         _segmenter = segmenter;
-    }
+        _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PttSessionOrchestrator>.Instance;
+
 
     public bool IsActive => Volatile.Read(ref _active) != 0;
 
@@ -51,6 +57,7 @@ public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
         {
             if (_active != 0)
             {
+                _logger.LogDebug("[PttSession] TryStart skipped: session already active");
                 return false;
             }
 
@@ -60,9 +67,11 @@ public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
             _watch = new CancellationTokenSource();
             var token = _watch.Token;
             _ = Task.Run(() => WatchAsync(token));
+            _logger.LogInformation("[PttSession] Started new session at {StartedAt}", _startedAt);
             return true;
         }
     }
+
 
     public Task StopAsync(CancellationToken ct) => FinishAsync(ct, postRelease: true, stuck: false);
 
@@ -72,6 +81,7 @@ public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
     {
         if (Interlocked.Exchange(ref _active, 0) == 0)
         {
+            _logger.LogDebug("[PttSession] FinishAsync: no active session, skipped");
             return;
         }
 
@@ -82,6 +92,7 @@ public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
 
         if (stuck)
         {
+            _logger.LogWarning("[PttSession] FinishAsync: stuck=true, raising warning");
             _channel.TryWrite(new WarningRaisedEvent("按键可能卡死，已结束本次录音", TimeSpan.FromSeconds(8)));
         }
 
@@ -95,17 +106,21 @@ public sealed class PttSessionOrchestrator : IPttSessionOrchestrator
         var tail = _segmenter.Flush(_options.Audio.SampleRate);
         if (tail is not null)
         {
+            _logger.LogDebug("[PttSession] Flushed tail segment: {DurationMs}ms", tail.DurationMs);
             _channel.TryWrite(new SegmentReadyEvent(tail));
         }
 
         if (!postRelease)
         {
+            _logger.LogInformation("[PttSession] FinishAsync: postRelease=false, done without posting PttReleased");
             return;
         }
 
         var held = Math.Max(0, (DateTimeOffset.UtcNow - _startedAt).TotalSeconds);
+        _logger.LogInformation("[PttSession] FinishAsync: posting PttReleased, held={Held}s, stuck={Stuck}", held, stuck);
         _channel.TryWrite(new PttReleasedEvent(held));
     }
+
 
     private async Task WatchAsync(CancellationToken ct)
     {

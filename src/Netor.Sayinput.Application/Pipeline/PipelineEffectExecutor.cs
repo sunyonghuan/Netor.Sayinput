@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Application.Injection;
 using Netor.Sayinput.Application.Reminders;
 using Netor.Sayinput.Application.Services;
@@ -32,6 +33,8 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
     private readonly ICrashDumpSink _dump;
     private readonly NagCoordinator _nag;
     private readonly ISpeechService _speech;
+    private readonly ILogger<PipelineEffectExecutor> _logger;
+
 
     public PipelineEffectExecutor(
         AppOptions options,
@@ -50,7 +53,9 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
         IWakeActivator wake,
         ICrashDumpSink dump,
         NagCoordinator nag,
-        ISpeechService speech)
+        ISpeechService speech,
+        ILogger<PipelineEffectExecutor>? logger = null)
+
     {
         _options = options;
         _machine = machine;
@@ -71,12 +76,24 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
         ArgumentNullException.ThrowIfNull(speech);
         _nag = nag;
         _speech = speech;
-    }
+        _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineEffectExecutor>.Instance;
+
 
     public async Task ExecuteAsync(PipelineEvent source, TransitionResult result, CancellationToken ct)
     {
+        var eventType = source.GetType().Name;
+        _logger.LogDebug("[Executor] Begin {Event}: {Prev}→{Next}, effects={Count}, IsSpeaking={IsSpeaking}",
+            eventType, result.Previous, result.Next, result.Effects.Count, _machine.IsSpeaking);
+
         if (source is PttPressedEvent)
             _speech.CancelAll();
+
+        if (source is PttPressedEvent && result.Previous == AppState.Listening && result.Next == AppState.Listening)
+        {
+            await OpenGateAsync(true, ct).ConfigureAwait(false);
+        }
+
+
 
         if (source is NagStartedEvent && result.Next == AppState.NagListening)
         {
@@ -169,43 +186,57 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
 
     private async Task OpenGateAsync(bool open, CancellationToken ct)
     {
-        _capture.PttGate = open;
-        if (open)
+        if (!open)
         {
-            _capture.KeywordSpottingEnabled = false;
-            foreach (var segment in _deferred.Drain())
-            {
-                Post(new SegmentReadyEvent(segment));
-            }
-
-            if (_machine.ReleasedDuringWarmup || _machine.CancelledDuringWarmup)
-            {
-                await _ptt.StopAsync(ct).ConfigureAwait(false);
-            }
-
+            _logger.LogDebug("[Executor] OpenGate(false): closing PTT gate");
+            _capture.PttGate = false;
+            _capture.KeywordSpottingEnabled = _options.InputMode == InputMode.VoiceWake;
             return;
         }
 
-        _capture.KeywordSpottingEnabled = _options.InputMode == InputMode.VoiceWake;
+        var released = _machine.TakeWarmupRelease();
+        _capture.PttGate = !released;
+        _capture.KeywordSpottingEnabled = false;
+        var drainedCount = 0;
+        foreach (var segment in _deferred.Drain())
+        {
+            drainedCount++;
+            Post(new SegmentReadyEvent(segment));
+        }
+
+        _logger.LogInformation("[Executor] OpenGate(true): released={Released}, drained={Count}, IsSpeaking={IsSpeaking}",
+            released, drainedCount, _machine.IsSpeaking);
+
+        if (released)
+        {
+            await _ptt.StopAsync(ct).ConfigureAwait(false);
+        }
     }
+
+
 
     private async Task WarmupAsync(PipelineEvent source, CancellationToken ct)
     {
         if (source is PttPressedEvent)
         {
-            _ptt.TryStart();
+            var started = _ptt.TryStart();
+            _logger.LogInformation("[Executor] WarmupAsync → TryStart={Started}", started);
         }
 
         var begun = _warmup.Begin();
         Post(new WarmupStartedEvent(begun.Token));
+        _logger.LogDebug("[Executor] Warmup token={Token}", begun.Token);
         var ok = await _warmup.WaitAsync(begun.Token, ct).ConfigureAwait(false);
         Post(ok
             ? new WarmupCompletedEvent(begun.Token, 0)
             : new WarmupFailedEvent(begun.Token, "模型加载失败"));
+        _logger.LogInformation("[Executor] Warmup completed={Ok}, token={Token}", ok, begun.Token);
     }
+
 
     private async Task TranscribeAsync(AudioSegment segment, AppState from, CancellationToken ct)
     {
+        _logger.LogDebug("[Executor] TranscribeAsync: segment {DurationMs}ms, from={From}", segment.DurationMs, from);
         var outcome = await _transcription.RunAsync(segment, from, ct).ConfigureAwait(false);
         if (from == AppState.NagListening)
         {
@@ -215,12 +246,14 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
 
         if (outcome is TranscriptionOutcome.Dropped dropped)
         {
+            _logger.LogWarning("[Executor] Transcription dropped: {Reason}", dropped.Reason);
             Post(new TranscriptionFailedEvent(dropped.Reason.ToString()));
             return;
         }
 
         var success = (TranscriptionOutcome.Success)outcome;
         var text = success.Result.Text;
+        _logger.LogInformation("[Executor] Transcription succeeded: '{Text}', conf={Conf}", text, success.Result.Confidence);
         if (_options.InputMode == InputMode.VoiceWake
             && CommandMatcher.Match(text, _options.Commands) is var command
             && command != VoiceCommand.None)
@@ -241,6 +274,7 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
             Post(new SendRequestedEvent(_options.Ptt.AutoEnter, SendSource.VoiceCommand, Guid.NewGuid().ToString("N")));
         }
     }
+
 
     private async Task DispatchCommandAsync(VoiceCommand command, CancellationToken ct)
     {
@@ -286,14 +320,18 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
 
     private async Task PolishAsync(PolishMode mode, CancellationToken ct)
     {
+        _logger.LogInformation("[Executor] PolishAsync: mode={Mode}", mode);
         var configured = ParseMode(_options.Polish.Mode);
         var attempt = await _buffer.PolishAsync(configured == PolishMode.Light ? mode : configured, ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(_buffer.GetFinalText()))
         {
+            _logger.LogWarning("[Executor] Polish failed: stale={Stale}, no text", attempt.Stale);
             Post(new PolishFailedEvent(attempt.Stale ? "快照已失效" : "没有可整理文本"));
             return;
         }
 
+        _logger.LogInformation("[Executor] Polish completed: succeeded={Succeeded}, conf={Conf}, length={Len}",
+            attempt.Succeeded, attempt.Confidence, _buffer.GetFinalText().Length);
         Post(new PolishCompletedEvent(new PolishResult
         {
             Text = _buffer.GetFinalText(),
@@ -303,11 +341,14 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
         }));
     }
 
+
     private async Task InjectAsync(RunInjectionEffect effect, CancellationToken ct)
     {
+        _logger.LogInformation("[Executor] InjectAsync: enter={Enter}, requestId={RequestId}", effect.Enter, effect.RequestId);
         var flush = await _buffer.FlushAsync(effect.Enter, ct).ConfigureAwait(false);
         if (!flush.HasContent)
         {
+            _logger.LogWarning("[Executor] Inject: no content to inject");
             Post(new InjectFailedEvent(
                 InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "没有可回填的文本。"),
                 effect.RequestId));
@@ -326,12 +367,19 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
             await _injector.SendEnterAsync(ct).ConfigureAwait(false);
         }
 
+        var eventType = execution.Result.IsSuccess ? "InjectSucceeded"
+            : execution.Result.Outcome == InjectOutcome.CopiedForManualPaste ? "InjectCopied"
+            : "InjectFailed";
+        _logger.LogInformation("[Executor] Inject {EventType}: outcome={Outcome}, textLen={Len}",
+            eventType, execution.Result.Outcome, flush.Text.Length);
+
         Post(MapInjection(flush.Text, execution));
         foreach (var warning in execution.Warnings)
         {
             Post(new WarningRaisedEvent(warning, TimeSpan.FromSeconds(5), execution.RequestId));
         }
     }
+
 
     private async Task SleepAudioAsync(CancellationToken ct)
     {
