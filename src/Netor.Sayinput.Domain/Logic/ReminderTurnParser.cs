@@ -72,7 +72,7 @@ public static class ReminderTurnParser
                 case "update" when TryUpdate(item, existing, out var updated):
                     actions.Add(new UpdateReminderAction(updated));
                     break;
-                case "delete" when TryGuid(item, out var id):
+                case "delete" when TryDelete(item, existing, out var id):
                     actions.Add(new DeleteReminderAction(id));
                     break;
                 case "list":
@@ -150,6 +150,24 @@ public static class ReminderTurnParser
             CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeLocal | DateTimeStyles.AllowWhiteSpaces,
             out fireAt);
+    }
+
+    private static bool TryDelete(JsonElement item, IReadOnlyList<Reminder> existing, out Guid id)
+    {
+        if (!TryGuid(item, out id))
+        {
+            return false;
+        }
+
+        foreach (var candidate in existing)
+        {
+            if (candidate.Id == id)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool TryGuid(JsonElement item, out Guid id)

@@ -39,13 +39,27 @@ public sealed class TranscriptionPipeline
         }
 
         var samples = PadIfShort(segment);
-        var bias = string.Empty;
-        if (segment.DurationSeconds >= _options.Hotwords.CommandBiasMaxSeconds)
+        var refreshScreen = segment.DurationSeconds >= _options.Hotwords.CommandBiasMaxSeconds;
+        var bias = refreshScreen ? BuildBias() : string.Empty;
+        try
         {
-            await _hotwords.RefreshScreenAsync(ct).ConfigureAwait(false);
-            bias = BuildBias();
+            return await TranscribeCoreAsync(samples, bias, currentStatus, ct).ConfigureAwait(false);
         }
+        finally
+        {
+            if (refreshScreen && !ct.IsCancellationRequested)
+            {
+                QueueScreenRefresh(ct);
+            }
+        }
+    }
 
+    private async Task<TranscriptionOutcome> TranscribeCoreAsync(
+        ReadOnlyMemory<float> samples,
+        string bias,
+        AppState currentStatus,
+        CancellationToken ct)
+    {
         TranscriptionResult result;
         try
         {
@@ -84,6 +98,35 @@ public sealed class TranscriptionPipeline
             Confidence = result.Confidence,
             ElapsedMs = result.ElapsedMs,
         });
+    }
+
+    /// <summary>
+    /// 屏幕热词只更新下一句的缓存。不能在转写前同步走 UIAutomation，那一步会把整句识别挡住，崩溃时连进程一起退出。
+    /// </summary>
+    private void QueueScreenRefresh(CancellationToken ct)
+    {
+        try
+        {
+            var pending = Task.Run(() => _hotwords.RefreshScreenAsync(ct), ct);
+            _ = ObserveRefresh(pending);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static async Task ObserveRefresh(Task pending)
+    {
+        try
+        {
+            await pending.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception)
+        {
+        }
     }
 
     private string BuildBias()

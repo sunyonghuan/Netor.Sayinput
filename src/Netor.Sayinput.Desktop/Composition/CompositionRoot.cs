@@ -11,6 +11,8 @@ using Netor.Sayinput.Infrastructure.Composition;
 using Netor.Sayinput.Infrastructure.Logging;
 using Netor.Sayinput.Infrastructure.Platform.Config;
 using Netor.Sayinput.Infrastructure.Platform.Input;
+using Netor.Sayinput.Infrastructure.Platform.Shell;
+using Netor.Sayinput.Infrastructure.Platform.Update;
 using Netor.Sayinput.Desktop.ViewModels;
 
 namespace Netor.Sayinput.Desktop.Composition;
@@ -75,6 +77,24 @@ public static class CompositionRoot
             ValidateOnBuild = true,
             ValidateScopes = true,
         });
+    }
+
+    public static DesktopServices CreateHost(IServiceProvider services, string userDataDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(userDataDirectory);
+        return new DesktopServices(
+            services.GetRequiredService<ShellViewModel>(),
+            services.GetRequiredService<IAppSettings>(),
+            services.GetRequiredService<IPipelineEventIngress>(),
+            services.GetRequiredService<SingleInstanceLock>(),
+            services.GetRequiredService<SessionRuntime>(),
+            services.GetRequiredService<DirectoryInitializer>(),
+            services.GetRequiredService<ModelIntegrityProbe>(),
+            services.GetRequiredService<IAppUpdater>(),
+            services.GetRequiredService<IAutostart>(),
+            services.GetRequiredService<SettingsViewModel>(),
+            userDataDirectory);
     }
 
     private static string ResolveLogDirectory(AppOptions options, string installDirectory, string userDataDirectory)

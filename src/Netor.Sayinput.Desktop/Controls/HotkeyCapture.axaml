@@ -1,9 +1,14 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              x:Class="Netor.Sayinput.Desktop.Controls.HotkeyCapture"
              Focusable="True"
+             Cursor="Hand"
              AutomationProperties.Name="按住说话热键">
-  <Border x:Name="Frame" Padding="12,8" CornerRadius="8" BorderThickness="1" BorderBrush="#33000000" Background="#FFFFFF">
-    <TextBlock x:Name="Label" />
-  </Border>
+  <StackPanel Orientation="Horizontal" Spacing="6">
+    <StackPanel x:Name="Chips" Orientation="Horizontal" Spacing="4" />
+    <Border x:Name="Frame" Width="28" Height="28" CornerRadius="8" BorderThickness="1">
+      <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Pencil}" Size="14" StrokeThickness="1.75" HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Border>
+  </StackPanel>
 </UserControl>

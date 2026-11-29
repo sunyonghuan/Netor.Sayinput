@@ -4,221 +4,116 @@
         xmlns:controls="using:Netor.Sayinput.Desktop.Controls"
         xmlns:vm="using:Netor.Sayinput.Desktop.ViewModels"
         xmlns:history="using:Netor.Sayinput.Desktop.History"
+        xmlns:dialogs="using:Netor.Sayinput.Desktop.Dialogs"
+        xmlns:local="using:Netor.Sayinput.Desktop.Views"
         x:Class="Netor.Sayinput.Desktop.Views.MainWindow"
         x:DataType="vm:ShellViewModel"
-        Title="Sayinput"
-        Width="960"
-        Height="680"
+        Width="1080"
+        Height="760"
+        MinWidth="880"
+        MinHeight="560"
+        Background="{Binding Chrome.PageBrush}"
         WindowStartupLocation="CenterScreen">
-  <Grid ColumnDefinitions="196,*">
-    <Border Padding="12" BorderBrush="#22000000" BorderThickness="0,0,1,0">
-      <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="4,4,4,16">
-          <TextBlock Text="Sayinput" FontSize="18" />
-          <TextBlock Text="{Binding StatusTip}" Opacity="0.6" TextWrapping="Wrap" />
+  <Panel>
+    <Grid ColumnDefinitions="196,*">
+      <Border Background="{Binding Chrome.NavBrush}" BorderBrush="{Binding Chrome.LineBrush}" BorderThickness="0,0,1,0" Padding="8,16,8,12">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="8,12,8,0" HorizontalAlignment="Center">
+            <arc:ThemeSwitcher Variant="Eclipse" IsIconOnly="True" Label="切换主题" ThemeChangeRequested="Theme_Requested" AutomationProperties.Name="切换主题" />
+            <TextBlock Text="{Binding ThemeLabel}" FontSize="12" Foreground="{Binding Chrome.FaintBrush}" HorizontalAlignment="Center" />
+          </StackPanel>
+          <ScrollViewer>
+            <StackPanel Spacing="2">
+              <TextBlock Text="输入与模型" FontSize="12" FontWeight="Bold" Foreground="{Binding Chrome.FaintBrush}" Margin="12,0,12,6" />
+              <controls:ChoiceChip x:Name="Nav0" Kind="nav" Tag="0" IsChosen="True" Click="Nav_Click">
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Keyboard}" Size="16" StrokeThickness="1.75" /><TextBlock Text="输入" /></StackPanel>
+              </controls:ChoiceChip>
+              <controls:ChoiceChip x:Name="Nav1" Kind="nav" Tag="1" Click="Nav_Click">
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Activity}" Size="16" StrokeThickness="1.75" /><TextBlock Text="音频" /></StackPanel>
+              </controls:ChoiceChip>
+              <controls:ChoiceChip x:Name="Nav2" Kind="nav" Tag="2" Click="Nav_Click">
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="16" StrokeThickness="1.75" /><TextBlock Text="整理" /></StackPanel>
+              </controls:ChoiceChip>
+              <controls:ChoiceChip x:Name="Nav3" Kind="nav" Tag="3" Click="Nav_Click">
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Send}" Size="16" StrokeThickness="1.75" /><TextBlock Text="输出" /></StackPanel>
+              </controls:ChoiceChip>
+              <TextBlock Text="反馈与增强" FontSize="12" FontWeight="Bold" Foreground="{Binding Chrome.FaintBrush}" Margin="12,14,12,6" />
+              <controls:ChoiceChip x:Name="Nav4" Kind="nav" Tag="4" Click="Nav_Click">
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Volume2}" Size="16" StrokeThickness="1.75" /><TextBlock Text="播报" /></StackPanel>
+              </controls:ChoiceChip>
+              <controls:ChoiceChip x:Name="Nav5" Kind="nav" Tag="5" Click="Nav_Click">
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Type}" Size="16" StrokeThickness="1.75" /><TextBlock Text="热词" /></StackPanel>
+              </controls:ChoiceChip>
+              <controls:ChoiceChip x:Name="Nav6" Kind="nav" Tag="6" Click="Nav_Click">
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Bell}" Size="16" StrokeThickness="1.75" /><TextBlock Text="提醒" /></StackPanel>
+              </controls:ChoiceChip>
+              <TextBlock Text="外观与系统" FontSize="12" FontWeight="Bold" Foreground="{Binding Chrome.FaintBrush}" Margin="12,14,12,6" />
+              <controls:ChoiceChip x:Name="Nav7" Kind="nav" Tag="7" Click="Nav_Click">
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.SlidersHorizontal}" Size="16" StrokeThickness="1.75" /><TextBlock Text="界面" /></StackPanel>
+              </controls:ChoiceChip>
+              <controls:ChoiceChip x:Name="Nav8" Kind="nav" Tag="8" Click="Nav_Click">
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Settings}" Size="16" StrokeThickness="1.75" /><TextBlock Text="系统" /></StackPanel>
+              </controls:ChoiceChip>
+              <TextBlock Text="其他" FontSize="12" FontWeight="Bold" Foreground="{Binding Chrome.FaintBrush}" Margin="12,14,12,6" />
+              <controls:ChoiceChip x:Name="Nav9" Kind="nav" Tag="9" Click="Nav_Click">
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Cpu}" Size="16" StrokeThickness="1.75" /><TextBlock Text="运行环境" /></StackPanel>
+              </controls:ChoiceChip>
+              <controls:ChoiceChip x:Name="Nav10" Kind="nav" Tag="10" Click="Nav_Click">
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Search}" Size="16" StrokeThickness="1.75" /><TextBlock Text="历史" /></StackPanel>
+              </controls:ChoiceChip>
+              <controls:ChoiceChip x:Name="Nav11" Kind="nav" Tag="11" Click="Nav_Click">
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Info}" Size="16" StrokeThickness="1.75" /><TextBlock Text="关于" /></StackPanel>
+              </controls:ChoiceChip>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+      <DockPanel Grid.Column="1" Margin="24,20">
+        <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,16">
+          <TextBlock Text="{Binding PageTitle}" FontSize="20" FontWeight="Bold" Foreground="{Binding Chrome.InkBrush}" />
+          <TextBlock Text="{Binding PageHint}" FontSize="13" Foreground="{Binding Chrome.MutedBrush}" TextWrapping="Wrap" />
         </StackPanel>
-        <StackPanel DockPanel.Dock="Bottom" Spacing="8">
-          <arc:ThemeSwitcher Variant="Eclipse" Appearance="Light" ThemeChangeRequested="Theme_Requested" AutomationProperties.Name="切换深色主题" />
-          <TextBlock Text="{Binding ThemeLabel}" Opacity="0.6" />
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="12" Margin="0,12,0,0">
+          <arc:Button Content="保存" Variant="Primary" Command="{Binding Settings.SaveCommand}" AutomationProperties.Name="保存设置" />
+
+          <TextBlock Text="已保存。引擎切换需重新启动。" IsVisible="{Binding Settings.Saved}" VerticalAlignment="Center" Foreground="{Binding Chrome.MutedBrush}" />
+          <TextBlock Text="保存失败。" IsVisible="{Binding Settings.SaveFailed}" Foreground="{Binding Chrome.DangerBrush}" VerticalAlignment="Center" />
         </StackPanel>
         <ScrollViewer>
-          <StackPanel Spacing="2">
-            <arc:Button Tag="0" Click="Nav_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="输入">
-              <StackPanel Orientation="Horizontal" Spacing="8"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Keyboard}" Size="16" StrokeThickness="1.75" /><TextBlock Text="输入" /></StackPanel>
-            </arc:Button>
-            <arc:Button Tag="1" Click="Nav_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="音频">
-              <StackPanel Orientation="Horizontal" Spacing="8"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Activity}" Size="16" StrokeThickness="1.75" /><TextBlock Text="音频" /></StackPanel>
-            </arc:Button>
-            <arc:Button Tag="2" Click="Nav_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="整理">
-              <StackPanel Orientation="Horizontal" Spacing="8"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="16" StrokeThickness="1.75" /><TextBlock Text="整理" /></StackPanel>
-            </arc:Button>
-            <arc:Button Tag="3" Click="Nav_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="输出">
-              <StackPanel Orientation="Horizontal" Spacing="8"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Send}" Size="16" StrokeThickness="1.75" /><TextBlock Text="输出" /></StackPanel>
-            </arc:Button>
-            <arc:Button Tag="4" Click="Nav_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="播报">
-              <StackPanel Orientation="Horizontal" Spacing="8"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Volume2}" Size="16" StrokeThickness="1.75" /><TextBlock Text="播报" /></StackPanel>
-            </arc:Button>
-            <arc:Button Tag="5" Click="Nav_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="热词">
-              <StackPanel Orientation="Horizontal" Spacing="8"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Type}" Size="16" StrokeThickness="1.75" /><TextBlock Text="热词" /></StackPanel>
-            </arc:Button>
-            <arc:Button Tag="6" Click="Nav_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="提醒">
-              <StackPanel Orientation="Horizontal" Spacing="8"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Bell}" Size="16" StrokeThickness="1.75" /><TextBlock Text="提醒" /></StackPanel>
-            </arc:Button>
-            <arc:Button Tag="7" Click="Nav_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="界面">
-              <StackPanel Orientation="Horizontal" Spacing="8"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.SlidersHorizontal}" Size="16" StrokeThickness="1.75" /><TextBlock Text="界面" /></StackPanel>
-            </arc:Button>
-            <arc:Button Tag="8" Click="Nav_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="系统">
-              <StackPanel Orientation="Horizontal" Spacing="8"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Settings}" Size="16" StrokeThickness="1.75" /><TextBlock Text="系统" /></StackPanel>
-            </arc:Button>
-            <arc:Button Tag="9" Click="Nav_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="运行环境">
-              <StackPanel Orientation="Horizontal" Spacing="8"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Cpu}" Size="16" StrokeThickness="1.75" /><TextBlock Text="运行环境" /></StackPanel>
-            </arc:Button>
-            <arc:Button Tag="10" Click="Nav_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="历史">
-              <StackPanel Orientation="Horizontal" Spacing="8"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Search}" Size="16" StrokeThickness="1.75" /><TextBlock Text="历史" /></StackPanel>
-            </arc:Button>
-            <arc:Button Tag="11" Click="Nav_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="关于">
-              <StackPanel Orientation="Horizontal" Spacing="8"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Info}" Size="16" StrokeThickness="1.75" /><TextBlock Text="关于" /></StackPanel>
-            </arc:Button>
-          </StackPanel>
+          <Panel>
+            <local:SettingsBody IsVisible="{Binding !ShowHistory}" />
+            <ListBox ItemsSource="{Binding HistoryDays}" Background="Transparent" BorderThickness="0" Padding="0" IsVisible="{Binding ShowHistory}" AutomationProperties.Name="历史记录">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="history:HistoryDay">
+                  <StackPanel Margin="0,0,0,12">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <ItemsControl ItemsSource="{Binding Records}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="history:HistoryRecord">
+                          <StackPanel Margin="0,0,0,6">
+                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
+                            <TextBlock Opacity="0.55"><Run Text="{Binding Clock}" /> <Run Text="{Binding Meta}" /></TextBlock>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Panel>
         </ScrollViewer>
       </DockPanel>
-    </Border>
-    <DockPanel Grid.Column="1" Margin="20">
-      <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,12">
-        <TextBlock Text="{Binding PageTitle}" FontSize="22" />
-        <TextBlock Text="{Binding PageHint}" Opacity="0.6" TextWrapping="Wrap" />
-      </StackPanel>
-      <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
-        <arc:Button Content="保存" Command="{Binding Settings.SaveCommand}" AutomationProperties.Name="保存设置" />
-        <TextBlock Text="已保存。引擎切换需重新启动。" IsVisible="{Binding Settings.Saved}" VerticalAlignment="Center" />
-        <TextBlock Text="保存失败。" IsVisible="{Binding Settings.SaveFailed}" Foreground="#DC3535" VerticalAlignment="Center" />
-      </StackPanel>
-      <Border Padding="16" CornerRadius="16" BorderBrush="#18000000" BorderThickness="1">
-        <ScrollViewer>
-          <Grid>
-            <StackPanel Spacing="8" IsVisible="{Binding ShowInput}">
-              <TextBlock Text="输入模式" />
-              <arc:RadioGroup SelectedIndex="{Binding Settings.Draft.InputModeIndex, Mode=TwoWay}" AutomationProperties.Name="输入模式">
-                <arc:RadioOption Label="按住说话" />
-                <arc:RadioOption Label="语音唤醒" />
-              </arc:RadioGroup>
-              <TextBlock Text="按住说话热键" />
-              <controls:HotkeyCapture KeysText="{Binding Settings.Draft.PttKeysText, Mode=TwoWay}" />
-              <TextBlock Text="{Binding Settings.HotkeyStatus}" TextWrapping="Wrap" />
-              <arc:Button Content="打开系统权限设置" Command="{Binding Settings.OpenPermissionCommand}" IsVisible="{Binding Settings.CanOpenPermissionSettings}" AutomationProperties.Name="打开系统权限设置" />
-              <TextBlock Text="预录毫秒" />
-              <arc:Slider Minimum="0" Maximum="800" SmallChange="1" Value="{Binding Settings.Draft.PrerollMs, Mode=TwoWay}" AutomationProperties.Name="预录毫秒" />
-              <TextBlock Text="松开宽限毫秒" />
-              <arc:Slider Minimum="0" Maximum="500" SmallChange="1" Value="{Binding Settings.Draft.ReleaseGraceMs, Mode=TwoWay}" AutomationProperties.Name="松开宽限毫秒" />
-              <TextBlock Text="最短秒数" />
-              <arc:Slider Minimum="0.1" Maximum="2" SmallChange="0.05" Value="{Binding Settings.Draft.MinSeconds, Mode=TwoWay}" AutomationProperties.Name="最短秒数" />
-              <arc:Switch IsChecked="{Binding Settings.Draft.PttAutoEnter, Mode=TwoWay}" Content="按住说话后回车" />
-              <arc:Switch IsChecked="{Binding Settings.Draft.KeepModel, Mode=TwoWay}" Content="模型常驻" />
-              <arc:Switch IsChecked="{Binding Settings.Draft.KeepStream, Mode=TwoWay}" Content="采集流常驻" />
-              <arc:Switch IsChecked="{Binding Settings.Draft.SuppressWindowsKey, Mode=TwoWay}" Content="抑制 Windows 键" />
-              <TextBlock Text="唤醒词，逗号分隔" />
-              <arc:Input Text="{Binding Settings.Draft.WakeWordsText, Mode=TwoWay}" AutomationProperties.Name="唤醒词" />
-              <TextBlock Text="唤醒阈值" />
-              <arc:Slider Minimum="0.05" Maximum="0.5" SmallChange="0.01" Value="{Binding Settings.Draft.WakeThreshold, Mode=TwoWay}" AutomationProperties.Name="唤醒阈值" />
-              <TextBlock Text="无语音后休眠秒数" />
-              <arc:Slider Minimum="30" Maximum="3600" SmallChange="1" Value="{Binding Settings.Draft.SleepAfterSeconds, Mode=TwoWay}" AutomationProperties.Name="休眠秒数" />
-              <TextBlock Text="输入设备" />
-              <arc:Combobox ItemsSource="{Binding Settings.Devices}" SelectedValue="{Binding Settings.Draft.InputDevice, Mode=TwoWay}" SelectedValueBinding="{Binding Id}" AutomationProperties.Name="输入设备" />
-              <TextBlock Text="设备枚举失败，当前使用默认设备。" IsVisible="{Binding Settings.DevicesFailed}" />
-            </StackPanel>
-            <StackPanel Spacing="8" IsVisible="{Binding ShowAudio}">
-              <TextBlock Text="VAD 阈值" />
-              <arc:Slider Minimum="0.1" Maximum="0.9" SmallChange="0.01" Value="{Binding Settings.Draft.VadThreshold, Mode=TwoWay}" AutomationProperties.Name="VAD 阈值" />
-              <TextBlock Text="静音秒数" />
-              <arc:Slider Minimum="0.2" Maximum="2" SmallChange="0.05" Value="{Binding Settings.Draft.SilenceSeconds, Mode=TwoWay}" AutomationProperties.Name="静音秒数" />
-              <TextBlock Text="单句最长秒数" />
-              <arc:Slider Minimum="3" Maximum="30" SmallChange="1" Value="{Binding Settings.Draft.MaxSegmentSeconds, Mode=TwoWay}" AutomationProperties.Name="单句最长秒数" />
-            </StackPanel>
-            <StackPanel Spacing="8" IsVisible="{Binding ShowPolish}">
-              <arc:Switch IsChecked="{Binding Settings.Draft.PolishEnabled, Mode=TwoWay}" Content="启用整理" />
-              <TextBlock Text="人格" />
-              <arc:Combobox ItemsSource="{Binding Settings.PolishModes}" SelectedItem="{Binding Settings.Draft.PolishMode, Mode=TwoWay}" AutomationProperties.Name="整理人格" />
-              <TextBlock Text="最低置信度" />
-              <arc:Slider Minimum="0.3" Maximum="0.9" SmallChange="0.01" Value="{Binding Settings.Draft.PolishMinConfidence, Mode=TwoWay}" AutomationProperties.Name="整理最低置信度" />
-            </StackPanel>
-            <StackPanel Spacing="8" IsVisible="{Binding ShowOutput}">
-              <arc:Switch IsChecked="{Binding Settings.Draft.Simplified, Mode=TwoWay}" Content="转为简体" />
-              <arc:Switch IsChecked="{Binding Settings.Draft.Paste, Mode=TwoWay}" Content="粘贴到输入框；关闭则只复制" />
-              <arc:Switch IsChecked="{Binding Settings.Draft.OutputAutoEnter, Mode=TwoWay}" Content="回填后回车" />
-              <TextBlock Text="目标窗口标题" />
-              <arc:Input Text="{Binding Settings.Draft.TargetWindowTitle, Mode=TwoWay}" AutomationProperties.Name="目标窗口标题" />
-              <TextBlock Text="目标输入框名称" />
-              <arc:Input Text="{Binding Settings.Draft.TargetInputName, Mode=TwoWay}" AutomationProperties.Name="目标输入框名称" />
-              <TextBlock Text="系统不允许自动注入时，使用面板上的复制，再手动粘贴。" TextWrapping="Wrap" />
-            </StackPanel>
-            <StackPanel Spacing="8" IsVisible="{Binding ShowSpeech}">
-              <arc:Switch IsChecked="{Binding Settings.Draft.TtsEnabled, Mode=TwoWay}" Content="播报总开关" />
-              <arc:Switch IsChecked="{Binding Settings.Draft.SpeechEnabled, Mode=TwoWay}" Content="播报后端" />
-              <TextBlock Text="后端" />
-              <arc:Combobox ItemsSource="{Binding Settings.SpeechBackends}" SelectedItem="{Binding Settings.Draft.SpeechBackend, Mode=TwoWay}" AutomationProperties.Name="播报后端" />
-              <TextBlock Text="语速" />
-              <arc:Slider Minimum="0.5" Maximum="2" SmallChange="0.05" Value="{Binding Settings.Draft.SpeechRate, Mode=TwoWay}" AutomationProperties.Name="语速" />
-            </StackPanel>
-            <StackPanel Spacing="8" IsVisible="{Binding ShowHotwords}">
-              <TextBlock Text="静态词文件" />
-              <Grid ColumnDefinitions="*,Auto">
-                <arc:Input Text="{Binding Settings.Draft.StaticFile, Mode=TwoWay}" AutomationProperties.Name="静态词文件" />
-                <arc:Button Grid.Column="1" Margin="8,0,0,0" Content="浏览" Click="BrowseHotword_Click" AutomationProperties.Name="浏览术语表" />
-              </Grid>
-              <arc:Switch IsChecked="{Binding Settings.Draft.ScreenEnabled, Mode=TwoWay}" Content="屏幕提词" />
-              <TextBlock Text="偏置词上限" />
-              <arc:Slider Minimum="20" Maximum="500" SmallChange="1" Value="{Binding Settings.Draft.BiasMaxTerms, Mode=TwoWay}" AutomationProperties.Name="偏置词上限" />
-            </StackPanel>
-            <StackPanel Spacing="8" IsVisible="{Binding ShowReminder}">
-              <TextBlock Text="空闲秒数" />
-              <arc:Slider Minimum="5" Maximum="600" SmallChange="1" Value="{Binding Settings.Draft.IdleSeconds, Mode=TwoWay}" AutomationProperties.Name="提醒空闲秒数" />
-            </StackPanel>
-            <StackPanel Spacing="8" IsVisible="{Binding ShowUi}">
-              <arc:Switch IsChecked="{Binding Settings.Draft.OverlayEnabled, Mode=TwoWay}" Content="显示悬浮胶囊" />
-              <TextBlock Text="胶囊尺寸" />
-              <arc:Slider Minimum="32" Maximum="96" SmallChange="1" Value="{Binding Settings.Draft.OverlaySizePx, Mode=TwoWay}" AutomationProperties.Name="胶囊尺寸" />
-              <arc:Switch IsChecked="{Binding Settings.Draft.PanelEnabled, Mode=TwoWay}" Content="显示文本面板" />
-              <TextBlock Text="面板最大高度" />
-              <arc:Slider Minimum="120" Maximum="480" SmallChange="1" Value="{Binding Settings.Draft.PanelMaxHeight, Mode=TwoWay}" AutomationProperties.Name="面板最大高度" />
-              <TextBlock Text="面板字号，留空跟随系统；填写 reduce 时减少动画" />
-              <arc:Input Text="{Binding Settings.Draft.PanelFontPx, Mode=TwoWay}" AutomationProperties.Name="面板字号" />
-            </StackPanel>
-            <StackPanel Spacing="8" IsVisible="{Binding ShowSystem}">
-              <arc:Switch IsChecked="{Binding Settings.Draft.Autostart, Mode=TwoWay}" Content="开机自启" />
-              <TextBlock Text="计算后端" />
-              <arc:Combobox ItemsSource="{Binding Settings.AsrBackends}" SelectedItem="{Binding Settings.Draft.AsrBackend, Mode=TwoWay}" AutomationProperties.Name="计算后端" />
-              <TextBlock Text="识别引擎" />
-              <arc:Combobox ItemsSource="{Binding Settings.AsrEngines}" SelectedItem="{Binding Settings.Draft.AsrEngine, Mode=TwoWay}" AutomationProperties.Name="识别引擎" />
-              <TextBlock Text="{Binding Settings.AutostartMessage}" TextWrapping="Wrap" IsVisible="{Binding Settings.HasAutostartMessage}" />
-            </StackPanel>
-            <StackPanel Spacing="8" IsVisible="{Binding ShowRuntime}">
-              <TextBlock Text="环境就绪" IsVisible="{Binding Runtime.IsReady}" />
-              <TextBlock Text="环境缺件。缺件不是文本处理失败，相关能力会降级。" TextWrapping="Wrap" IsVisible="{Binding !Runtime.IsReady}" />
-              <ItemsControl ItemsSource="{Binding Runtime.Missing}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <TextBlock Text="{Binding Label}" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-            <DockPanel IsVisible="{Binding ShowHistory}">
-              <arc:Input DockPanel.Dock="Top" Text="{Binding HistoryQuery, Mode=TwoWay}" PlaceholderText="检索正文或人格" AutomationProperties.Name="检索历史" Margin="0,0,0,8" />
-              <ScrollViewer>
-                <ItemsControl ItemsSource="{Binding HistoryDays}">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <VirtualizingStackPanel />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="history:HistoryDay">
-                      <StackPanel Margin="0,0,0,12">
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="0,0,0,4" />
-                        <ItemsControl ItemsSource="{Binding Records}">
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="history:HistoryRecord">
-                              <StackPanel Margin="0,0,0,6">
-                                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
-                                <TextBlock Opacity="0.55"><Run Text="{Binding Clock}" /> <Run Text="{Binding Meta}" /></TextBlock>
-                              </StackPanel>
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                      </StackPanel>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
-            </DockPanel>
-            <StackPanel Spacing="8" IsVisible="{Binding ShowAbout}">
-              <TextBlock Text="Sayinput" FontSize="20" />
-              <TextBlock Text="本地语音转写，整理后填入当前输入框。" TextWrapping="Wrap" />
-              <TextBlock Text="界面是 Avalonia 与 Arc 原生绘制，没有网页壳，也不使用 GIF。" TextWrapping="Wrap" />
-            </StackPanel>
-          </Grid>
-        </ScrollViewer>
+    </Grid>
+    <Border Background="{Binding Chrome.ScrimBrush}" IsVisible="{Binding FirstRun.IsVisible}">
+      <Border Width="520" Margin="24" CornerRadius="16" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Binding Chrome.CardBrush}" BoxShadow="0 8 24 0 #33000000">
+        <dialogs:FirstRunOverlay DataContext="{Binding FirstRun.Guide}" />
       </Border>
-    </DockPanel>
-  </Grid>
+    </Border>
+  </Panel>
 </arc:ArcWindow>

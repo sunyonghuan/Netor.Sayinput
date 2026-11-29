@@ -25,6 +25,8 @@
       <TextBlock Text="{Binding Title}" FontSize="20" />
       <TextBlock Text="{Binding Body}" TextWrapping="Wrap" />
       <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Opacity="0.7" />
+      <arc:Button Content="打开麦克风设置" Command="{Binding OpenMicrophoneCommand}" IsVisible="{Binding ShowMicrophone}" HorizontalAlignment="Left" AutomationProperties.Name="打开麦克风设置" />
+      <TextBlock Text="{Binding MicrophoneStatus}" TextWrapping="Wrap" Opacity="0.7" IsVisible="{Binding HasMicrophoneStatus}" />
     </StackPanel>
   </DockPanel>
 </arc:ArcWindow>

@@ -171,6 +171,103 @@ public sealed class GlobalHotkeyPumpTests
         Assert.AreEqual("f1", X11KeyMap.ToCanonical(0xFFBE));
     }
 
+    [TestMethod]
+    public async Task Capture_DoesNotPostPtt()
+    {
+        var ingress = new RecordingIngress();
+        var source = new ScriptedKeyEdgeSource();
+        var settings = new MemorySettings(new AppOptions());
+        using var pump = new GlobalHotkeyPump(settings, ingress, SilentLog.Instance, source);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var run = pump.RunAsync(cancel.Token);
+        string[]? captured = null;
+        pump.ChordCaptured += (_, args) => captured = args.Keys.ToArray();
+        pump.ArmChordCapture();
+        await Task.Delay(40);
+        var at = DateTimeOffset.UtcNow;
+        source.Push(new KeyEdge("c", true, at));
+        source.Push(new KeyEdge("c", false, at));
+        var until = DateTime.UtcNow.AddSeconds(1);
+        while (captured is null && DateTime.UtcNow < until)
+        {
+            await Task.Delay(10);
+        }
+
+        cancel.Cancel();
+        await run;
+        Assert.IsNotNull(captured);
+        Assert.AreEqual("c", captured[0]);
+        Assert.IsFalse(ingress.Events.OfType<PttPressedEvent>().Any());
+    }
+
+    [TestMethod]
+    public async Task Poll_PressesWhenHookIsSilent()
+    {
+        var down = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var ingress = new RecordingIngress();
+        var source = new ScriptedKeyEdgeSource { Probe = key => down.TryGetValue(key, out var value) && value };
+        var settings = new MemorySettings(new AppOptions());
+        using var pump = new GlobalHotkeyPump(settings, ingress, SilentLog.Instance, source);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var run = pump.RunAsync(cancel.Token);
+        await Task.Delay(80);
+        down["left windows"] = true;
+        down["left alt"] = true;
+        await WaitForAsync(ingress, 1);
+        cancel.Cancel();
+        await run;
+        Assert.IsInstanceOfType<PttPressedEvent>(ingress.Events[0]);
+    }
+
+    [TestMethod]
+    public async Task SpuriousUp_IgnoredWhileKeyStillDown()
+    {
+        var ingress = new RecordingIngress();
+        var source = new ScriptedKeyEdgeSource { Probe = _ => true };
+        var settings = new MemorySettings(new AppOptions());
+        using var pump = new GlobalHotkeyPump(settings, ingress, SilentLog.Instance, source);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var run = pump.RunAsync(cancel.Token);
+        var at = DateTimeOffset.UtcNow;
+        source.Push(new KeyEdge("left windows", true, at));
+        source.Push(new KeyEdge("left alt", true, at));
+        await WaitForAsync(ingress, 1);
+        source.Push(new KeyEdge("left alt", false, at.AddMilliseconds(20)));
+        await Task.Delay(250);
+        Assert.AreEqual(1, ingress.Events.Count);
+        Assert.IsInstanceOfType<PttPressedEvent>(ingress.Events[0]);
+        cancel.Cancel();
+        await run;
+
+    }
+
+    [TestMethod]
+    public async Task PollBlip_DoesNotRelease()
+    {
+        var down = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var ingress = new RecordingIngress();
+        var source = new ScriptedKeyEdgeSource { Probe = key => down.TryGetValue(key, out var value) && value };
+        var settings = new MemorySettings(new AppOptions());
+        using var pump = new GlobalHotkeyPump(settings, ingress, SilentLog.Instance, source);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var run = pump.RunAsync(cancel.Token);
+        await Task.Delay(80);
+        down["left windows"] = true;
+        down["left alt"] = true;
+        await WaitForAsync(ingress, 1);
+        down["left alt"] = false;
+        await Task.Delay(30);
+        down["left alt"] = true;
+        await Task.Delay(180);
+        Assert.AreEqual(1, ingress.Events.Count);
+        Assert.IsInstanceOfType<PttPressedEvent>(ingress.Events[0]);
+        cancel.Cancel();
+        await run;
+
+    }
+
+
+
     private static async Task WaitForAsync(RecordingIngress ingress, int count)
     {
         var until = DateTime.UtcNow.AddSeconds(1);

@@ -45,11 +45,27 @@ public sealed class SettingsDraft : Bindable
     private bool _panelEnabled = true;
     private double _panelMaxHeight = 240;
     private string _panelFontPx = "";
+    private string _reduceMotion = "System";
     private bool _autostart;
     private ComputeBackend _asrBackend = ComputeBackend.Auto;
     private AsrEngineKind _asrEngine = AsrEngineKind.InProcess;
 
-    public int InputModeIndex { get => _inputModeIndex; set => SetField(ref _inputModeIndex, value); }
+    public int InputModeIndex
+    {
+        get => _inputModeIndex;
+        set
+        {
+            if (SetField(ref _inputModeIndex, value))
+            {
+                OnPropertyChanged(nameof(IsPushToTalk));
+                OnPropertyChanged(nameof(IsVoiceWake));
+            }
+        }
+    }
+
+    public bool IsPushToTalk => _inputModeIndex == 0;
+
+    public bool IsVoiceWake => _inputModeIndex == 1;
     public string PttKeysText { get => _pttKeysText; set => SetField(ref _pttKeysText, value); }
     public double PrerollMs { get => _prerollMs; set => SetField(ref _prerollMs, value); }
     public double ReleaseGraceMs { get => _releaseGraceMs; set => SetField(ref _releaseGraceMs, value); }
@@ -65,11 +81,35 @@ public sealed class SettingsDraft : Bindable
     public double VadThreshold { get => _vadThreshold; set => SetField(ref _vadThreshold, value); }
     public double SilenceSeconds { get => _silenceSeconds; set => SetField(ref _silenceSeconds, value); }
     public double MaxSegmentSeconds { get => _maxSegmentSeconds; set => SetField(ref _maxSegmentSeconds, value); }
+    public string PolishMode
+    {
+        get => _polishMode;
+        set
+        {
+            if (SetField(ref _polishMode, value))
+            {
+                OnPropertyChanged(nameof(IsPolishLight));
+                OnPropertyChanged(nameof(IsPolishDeep));
+                OnPropertyChanged(nameof(IsPolishMail));
+                OnPropertyChanged(nameof(IsPolishGenZ));
+            }
+        }
+    }
+
+    public bool IsPolishLight => _polishMode == "Light";
+
+    public bool IsPolishDeep => _polishMode == "Deep";
+
+    public bool IsPolishMail => _polishMode == "Mail";
+
+    public bool IsPolishGenZ => _polishMode == "GenZ";
+
     public bool PolishEnabled { get => _polishEnabled; set => SetField(ref _polishEnabled, value); }
-    public string PolishMode { get => _polishMode; set => SetField(ref _polishMode, value); }
+
     public double PolishMinConfidence { get => _polishMinConfidence; set => SetField(ref _polishMinConfidence, value); }
-    public bool Simplified { get => _simplified; set => SetField(ref _simplified, value); }
+
     public bool Paste { get => _paste; set => SetField(ref _paste, value); }
+    public bool Simplified { get => _simplified; set => SetField(ref _simplified, value); }
     public bool OutputAutoEnter { get => _outputAutoEnter; set => SetField(ref _outputAutoEnter, value); }
     public string TargetWindowTitle { get => _targetWindowTitle; set => SetField(ref _targetWindowTitle, value); }
     public string TargetInputName { get => _targetInputName; set => SetField(ref _targetInputName, value); }
@@ -86,8 +126,13 @@ public sealed class SettingsDraft : Bindable
     public bool PanelEnabled { get => _panelEnabled; set => SetField(ref _panelEnabled, value); }
     public double PanelMaxHeight { get => _panelMaxHeight; set => SetField(ref _panelMaxHeight, value); }
     public string PanelFontPx { get => _panelFontPx; set => SetField(ref _panelFontPx, value); }
+
+    public string ReduceMotion { get => _reduceMotion; set => SetField(ref _reduceMotion, value); }
+
     public bool Autostart { get => _autostart; set => SetField(ref _autostart, value); }
+
     public ComputeBackend AsrBackend { get => _asrBackend; set => SetField(ref _asrBackend, value); }
+
     public AsrEngineKind AsrEngine { get => _asrEngine; set => SetField(ref _asrEngine, value); }
 
     public static SettingsDraft From(AppOptions options)
@@ -132,7 +177,7 @@ public sealed class SettingsDraft : Bindable
             _panelEnabled = options.Ui.PanelEnabled,
             _panelMaxHeight = options.Ui.PanelMaxHeight,
             _panelFontPx = options.Ui.PanelFontPx?.ToString() ?? "",
-            _autostart = options.Autostart,
+            _reduceMotion = string.IsNullOrWhiteSpace(options.Ui.ReduceMotion) ? "System" : options.Ui.ReduceMotion,
             _asrBackend = options.Asr.Backend,
             _asrEngine = options.Asr.Engine,
         };
@@ -206,6 +251,7 @@ public sealed class SettingsDraft : Bindable
                 PanelEnabled = _panelEnabled,
                 PanelMaxHeight = ClampInt(_panelMaxHeight, 120, 480),
                 PanelFontPx = font,
+                ReduceMotion = _reduceMotion is "Reduce" or "Off" ? _reduceMotion : "System",
             },
             Asr = baseline.Asr with
             {

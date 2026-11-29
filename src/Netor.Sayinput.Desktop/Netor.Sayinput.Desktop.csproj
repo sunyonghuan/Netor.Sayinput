@@ -30,4 +30,15 @@
     <Content Include="terms.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+
+  <Target Name="LinkLocalModels" AfterTargets="Build">
+    <PropertyGroup>
+      <_RepoModels>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\models'))</_RepoModels>
+      <_OutModels>$(TargetDir)models</_OutModels>
+      <_OutKws>$(TargetDir)kws-model</_OutKws>
+    </PropertyGroup>
+    <Exec Command="cmd /c if not exist &quot;$(_OutModels)&quot; mklink /J &quot;$(_OutModels)&quot; &quot;$(_RepoModels)&quot;" Condition="Exists('$(_RepoModels)')" />
+    <Exec Command="cmd /c if not exist &quot;$(_OutKws)&quot; mklink /J &quot;$(_OutKws)&quot; &quot;$(_RepoModels)\kws-model&quot;" Condition="Exists('$(_RepoModels)\kws-model')" />
+  </Target>
+
 </Project>

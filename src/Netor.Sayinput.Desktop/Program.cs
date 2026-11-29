@@ -18,6 +18,8 @@ public static class Program
 
     public static IServiceProvider Services { get; private set; } = null!;
 
+    public static DesktopServices Host { get; private set; } = null!;
+
     public static string UserDataDirectory { get; private set; } = "";
 
     [STAThread]
@@ -36,6 +38,7 @@ public static class Program
 
         var options = LoadSettings(install, UserDataDirectory);
         Services = CompositionRoot.Build(options, install, UserDataDirectory);
+        Host = CompositionRoot.CreateHost(Services, UserDataDirectory);
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

@@ -76,7 +76,7 @@ public static class ScreenTermParser
             value = value[(index + 1)..].Trim();
         }
 
-        if (value.Length is < 2 or > 32 || CountSpaces(value) > 3)
+        if (value.Length is 0 or > 32 || CountSpaces(value) > 3)
         {
             return null;
         }

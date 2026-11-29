@@ -14,7 +14,7 @@ namespace Netor.Sayinput.Infrastructure.Hotwords;
 /// 屏幕词只留在内存里，由 <see cref="RefreshScreenAsync"/> 按间隔更新。
 /// 历史词来自用户数据目录的 hotwords.json，只在休眠整理后进入偏置。
 /// </summary>
-public sealed class FileHotwordProvider : IHotwordProvider
+public sealed partial class FileHotwordProvider : IHotwordProvider
 {
     private const string ScreenPrompt =
         "你是语音识别热词提取助手。下面是前台窗口里读到的文字。只挑出专有名词、产品名、人名、项目名和缩写。一行一个词。不要解释，不要编号，不要输出整句。";
@@ -103,6 +103,7 @@ public sealed class FileHotwordProvider : IHotwordProvider
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    _logger?.LogWarning(ex, "读取前台文字失败，本轮不更新屏幕热词。");
                     ClearScreen(resetInterval: false);
                     return;
                 }
@@ -377,119 +378,6 @@ public sealed class FileHotwordProvider : IHotwordProvider
         }
 
         return terms;
-    }
-    private void LoadHistory()
-    {
-        if (!File.Exists(_historyPath))
-        {
-            return;
-        }
-
-        HotwordStoreFile? file;
-        try
-        {
-            var json = File.ReadAllText(_historyPath);
-            file = JsonSerializer.Deserialize(json, HotwordStoreJson.Context.HotwordStoreFile);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            _logger?.LogWarning("历史热词读取失败，本轮按空词表继续");
-            return;
-        }
-
-        if (file is null)
-        {
-            return;
-        }
-
-        _learned.AddRange(SanitizeLearned(file.Learned));
-        _pending.AddRange(SanitizePending(file.Pending));
-    }
-
-    private bool TrySave()
-    {
-        try
-        {
-            var file = new HotwordStoreFile
-            {
-                Learned = [.. _learned],
-                Pending = [.. _pending],
-            };
-            var json = JsonSerializer.Serialize(file, HotwordStoreJson.Context.HotwordStoreFile);
-            AtomicFileWriter.WriteAllText(_historyPath, json);
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            _logger?.LogWarning("历史热词写入失败，本轮保留内存中的词表");
-            return false;
-        }
-    }
-
-    private static List<string> SanitizeLearned(IEnumerable<string>? terms)
-    {
-        var result = new List<string>();
-        if (terms is null)
-        {
-            return result;
-        }
-
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var term in terms)
-        {
-            foreach (var extracted in HistoryTermLearner.Extract(term))
-            {
-                if (!seen.Add(extracted))
-                {
-                    continue;
-                }
-
-                result.Add(extracted);
-                if (result.Count >= HistoryTermLearner.MaxLearned)
-                {
-                    return result;
-                }
-            }
-        }
-
-        return result;
-    }
-
-    private static List<string> SanitizePending(IEnumerable<string>? pending)
-    {
-        var result = new List<string>();
-        if (pending is null)
-        {
-            return result;
-        }
-
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var sentence in pending)
-        {
-            if (string.IsNullOrWhiteSpace(sentence))
-            {
-                continue;
-            }
-
-            var text = sentence.Trim();
-            if (text.Length > HistoryTermLearner.MaxPendingChars)
-            {
-                text = text[..HistoryTermLearner.MaxPendingChars];
-            }
-
-            if (!seen.Add(text) || HistoryTermLearner.Extract(text).Count == 0)
-            {
-                continue;
-            }
-
-            result.Add(text);
-            if (result.Count >= HistoryTermLearner.MaxPending)
-            {
-                return result;
-            }
-        }
-
-        return result;
     }
 
 }

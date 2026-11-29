@@ -1,0 +1,28 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:guide="using:Netor.Sayinput.Desktop.Dialogs"
+             x:Class="Netor.Sayinput.Desktop.Dialogs.FirstRunOverlay"
+             x:DataType="guide:FirstRunGuide">
+  <DockPanel Margin="24">
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,16">
+      <Border Width="72" Height="4" CornerRadius="2" Background="#1F6B4A" />
+      <Border Width="72" Height="4" CornerRadius="2" Background="#1F6B4A" IsVisible="{Binding ShowStep2}" />
+      <Border Width="72" Height="4" CornerRadius="2" Background="#D7DDE3" IsVisible="{Binding !ShowStep2}" />
+      <Border Width="72" Height="4" CornerRadius="2" Background="#1F6B4A" IsVisible="{Binding ShowStep3}" />
+      <Border Width="72" Height="4" CornerRadius="2" Background="#D7DDE3" IsVisible="{Binding !ShowStep3}" />
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,20,0,0">
+      <arc:Button Content="上一步" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}" AutomationProperties.Name="上一步" />
+      <arc:Button Content="跳过" Command="{Binding SkipCommand}" AutomationProperties.Name="跳过引导" />
+      <arc:Button Content="{Binding NextLabel}" Command="{Binding NextCommand}" AutomationProperties.Name="下一步" />
+    </StackPanel>
+    <StackPanel Spacing="8">
+      <TextBlock Text="{Binding Title}" FontSize="20" />
+      <TextBlock Text="{Binding Body}" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Opacity="0.7" />
+      <arc:Button Content="打开麦克风设置" Command="{Binding OpenMicrophoneCommand}" IsVisible="{Binding ShowMicrophone}" HorizontalAlignment="Left" AutomationProperties.Name="打开麦克风设置" />
+      <TextBlock Text="{Binding MicrophoneStatus}" TextWrapping="Wrap" Opacity="0.7" IsVisible="{Binding HasMicrophoneStatus}" />
+    </StackPanel>
+  </DockPanel>
+</UserControl>

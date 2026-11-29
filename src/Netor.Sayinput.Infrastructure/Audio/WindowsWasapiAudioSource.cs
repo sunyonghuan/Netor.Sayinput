@@ -194,7 +194,7 @@ internal sealed class WasapiCaptureSession : IDisposable
         {
             collection.Item(i, out var device);
             var id = device.GetId();
-            list.Add(new AudioDevice(id, id, string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase)));
+            list.Add(new AudioDevice(id, WasapiDeviceName.Read(device), string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase)));
         }
 
         return list;
@@ -361,7 +361,7 @@ internal interface IMMDeviceCollection
 internal interface IMMDevice
 {
     void Activate(Guid iid, int clsCtx, nint activation, [MarshalAs(UnmanagedType.Interface)] out IAudioClient client);
-    void OpenPropertyStore(int access, nint store);
+    void OpenPropertyStore(int access, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
     [return: MarshalAs(UnmanagedType.LPWStr)]
     string GetId();
     int GetState();

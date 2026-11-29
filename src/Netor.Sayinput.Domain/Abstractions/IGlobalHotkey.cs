@@ -10,6 +10,9 @@ public interface IGlobalHotkey
 {
     event EventHandler? AvailabilityChanged;
 
+    event EventHandler<HotkeyChordCapturedEventArgs>? ChordCaptured;
+
+
     HotkeyAvailability Availability { get; }
 
     string? UnavailableReason { get; }
@@ -21,4 +24,8 @@ public interface IGlobalHotkey
     void OpenPermissionSettings();
 
     Task RunAsync(CancellationToken cancellationToken);
+
+    /// <summary>点击设置页热键后调用。下一组按键松开后通过 ChordCaptured 交出，期间不触发按住说话。</summary>
+    void ArmChordCapture();
+
 }

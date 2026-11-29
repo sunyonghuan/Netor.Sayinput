@@ -2,7 +2,7 @@ using System.Windows.Input;
 
 namespace Netor.Sayinput.Desktop.Mvvm;
 
-/// <summary>同步命令。界面线程只入队，不调用 .Wait 或 .Result。</summary>
+/// <summary>同步命令。界面线程只入队，不同步等待任务结束。</summary>
 public sealed class RelayCommand : ICommand
 {
     private readonly Action _execute;

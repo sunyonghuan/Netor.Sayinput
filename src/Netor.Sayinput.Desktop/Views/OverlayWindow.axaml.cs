@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -11,9 +12,9 @@ public partial class OverlayWindow : Window
 {
     private readonly DispatcherTimer _timer;
     private readonly DateTime _started = DateTime.UtcNow;
-    private Point? _dragOrigin;
-    private PixelPoint? _windowOrigin;
-    private bool _moved;
+    private FrameCadence _pace = FrameCadence.Full;
+    private bool _dragging;
+
 
     public OverlayWindow()
     {
@@ -30,59 +31,80 @@ public partial class OverlayWindow : Window
 
     public event EventHandler? DragFinished;
 
+    public event EventHandler<double>? FrameAdvanced;
+
     private void OnTick()
     {
-        if (DataContext is not ShellViewModel viewModel)
+        var stamp = Stopwatch.GetTimestamp();
+        if (DataContext is ShellViewModel viewModel)
+        {
+            var seconds = (DateTime.UtcNow - _started).TotalSeconds;
+            viewModel.Tick();
+            var reduce = MotionPreference.Reduce(viewModel.Settings.Ui.ReduceMotion, viewModel.Settings.Draft.PanelFontPx);
+            Capsule.Apply(viewModel, reduce);
+            Capsule.Advance(seconds);
+            IsVisible = viewModel.Settings.Draft.OverlayEnabled;
+            FitWidth();
+            FrameAdvanced?.Invoke(this, seconds);
+        }
+
+        var frameMs = Stopwatch.GetElapsedTime(stamp).TotalMilliseconds;
+        _pace = _pace.Advance(Accessibility.RemoteSession, frameMs);
+        var next = TimeSpan.FromMilliseconds(_pace.IntervalMs);
+        if (_timer.Interval != next)
+        {
+            _timer.Interval = next;
+        }
+    }
+
+    private void FitWidth()
+    {
+        if (_dragging)
         {
             return;
         }
 
-        viewModel.Tick();
-        var reduce = viewModel.Settings.Draft.PanelFontPx == "reduce";
-        Capsule.Apply(viewModel, reduce);
-        Capsule.Advance((DateTime.UtcNow - _started).TotalSeconds);
-        IsVisible = viewModel.Settings.Draft.OverlayEnabled;
+
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        var scale = screen?.Scaling ?? 1;
+        var logical = Math.Clamp(Capsule.CurrentWidth, 48, 220);
+        var next = OverlayGeometry.Physical((int)Math.Round(logical), scale);
+        var current = OverlayGeometry.Physical((int)Math.Round(Width), scale);
+        if (next == current || next <= 0)
+        {
+            return;
+        }
+
+        Position = new PixelPoint(Position.X - (next - current), Position.Y);
+        Width = logical;
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        _dragOrigin = e.GetPosition(this);
-        _windowOrigin = Position;
-        _moved = false;
-        e.Pointer.Capture(this);
-    }
-
-    protected override void OnPointerMoved(PointerEventArgs e)
-    {
-        base.OnPointerMoved(e);
-        if (_dragOrigin is not { } origin || _windowOrigin is not { } windowOrigin)
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             return;
         }
 
-        var point = e.GetPosition(this);
-        var dx = (int)(point.X - origin.X);
-        var dy = (int)(point.Y - origin.Y);
-        if (Math.Abs(dx) + Math.Abs(dy) < 4)
+        var before = Position;
+        _dragging = true;
+        try
         {
-            return;
+            BeginMoveDrag(e);
+        }
+        finally
+        {
+            _dragging = false;
         }
 
-        _moved = true;
-        Position = new PixelPoint(windowOrigin.X + dx, windowOrigin.Y + dy);
-    }
-
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        base.OnPointerReleased(e);
-        e.Pointer.Capture(null);
-        _dragOrigin = null;
-        if (!_moved && DataContext is ShellViewModel viewModel)
+        var after = Position;
+        var moved = Math.Abs(after.X - before.X) + Math.Abs(after.Y - before.Y) >= 4;
+        if (!moved && DataContext is ShellViewModel viewModel)
         {
             viewModel.OpenMainCommand.Execute(null);
         }
-        else if (_moved)
+        else if (moved)
         {
             DragFinished?.Invoke(this, EventArgs.Empty);
         }

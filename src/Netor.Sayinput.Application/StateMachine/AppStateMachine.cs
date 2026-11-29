@@ -72,6 +72,15 @@ public sealed class AppStateMachine
 
     internal void MarkCancelledDuringWarmup() => CancelledDuringWarmup = true;
 
+    internal bool TakeWarmupRelease()
+    {
+        var released = ReleasedDuringWarmup || CancelledDuringWarmup;
+        ReleasedDuringWarmup = false;
+        CancelledDuringWarmup = false;
+        return released;
+    }
+
+
     internal void RememberWarmupToken(long token) => WarmupToken = token;
 
     internal void SetWokenByNag(bool value) => WokenByNag = value;

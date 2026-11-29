@@ -1,7 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
-using Microsoft.Extensions.DependencyInjection;
+using Netor.Sayinput.Desktop.Composition;
 using Netor.Sayinput.Desktop.Dialogs;
 using Netor.Sayinput.Desktop.ViewModels;
 using Netor.Sayinput.Desktop.Views;
@@ -17,8 +18,7 @@ namespace Netor.Sayinput.Desktop.Shell;
 /// <summary>桌面会话：单实例、悬浮窗、托盘、首次引导和退出确认。</summary>
 public sealed class DesktopSession : IDisposable
 {
-    private readonly IServiceProvider _services;
-    private readonly string _userDataDirectory;
+    private readonly DesktopServices _host;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly TrayIcon _tray;
     private OverlayWindow? _overlay;
@@ -26,15 +26,14 @@ public sealed class DesktopSession : IDisposable
     private MainWindow? _main;
     private bool _quitPosted;
 
-    public DesktopSession(IServiceProvider services, string userDataDirectory)
+    public DesktopSession(DesktopServices host)
     {
-        _services = services;
-        _userDataDirectory = userDataDirectory;
-        Shell = services.GetRequiredService<ShellViewModel>();
-        Settings = services.GetRequiredService<IAppSettings>();
-        Ingress = services.GetRequiredService<IPipelineEventIngress>();
-        Lock = services.GetRequiredService<SingleInstanceLock>();
-        Runtime = services.GetRequiredService<Composition.SessionRuntime>();
+        _host = host;
+        Shell = host.Shell;
+        Settings = host.Settings;
+        Ingress = host.Ingress;
+        Lock = host.SingleInstance;
+        Runtime = host.Runtime;
         _tray = BuildTray();
     }
 
@@ -55,33 +54,42 @@ public sealed class DesktopSession : IDisposable
             return false;
         }
 
-        _services.GetRequiredService<DirectoryInitializer>().EnsureInitialized();
+        _host.Directories.EnsureInitialized();
         AlignAutostart();
         _overlay = new OverlayWindow { DataContext = Shell };
         _panel = new PanelWindow { DataContext = Shell };
         PlaceOverlay();
-        _overlay.DragFinished += (_, _) => RememberOverlay();
+        _overlay.DragFinished += (_, _) =>
+        {
+            RememberOverlay();
+            _panel?.ClearCustomPosition();
+        };
+        _overlay.FrameAdvanced += (_, seconds) => SyncPanel(seconds);
         Shell.OpenMainRequested += (_, _) => ShowMain();
         Shell.QuitRequested += (_, _) => _ = ConfirmQuitAsync();
         _overlay.Show();
         _panel.Show();
         _tray.IsVisible = true;
-        if (FirstRunFlag.ShouldShow(_userDataDirectory))
+        var launch = LaunchCounter.Begin(_host.UserDataDirectory);
+        if (launch.ShowGuide)
         {
-            var guide = new FirstRunWindow();
-            guide.Closed += (_, _) => FirstRunFlag.MarkShown(_userDataDirectory);
-            guide.Show();
+            Shell.FirstRun.Open();
+        }
+
+        if (launch.OpenMain)
+        {
+            ShowMain();
         }
 
         Ingress.TryPost(new AppStartedEvent());
-        var probe = _services.GetRequiredService<ModelIntegrityProbe>();
+        var probe = _host.Probe;
         var check = RuntimeProbe.Check(probe, Settings.Current);
         Ingress.TryPost(check);
-        _services.GetRequiredService<IAppUpdater>().MarkHealthy();
+        _host.Updater.MarkHealthy();
         _ = RunSessionAsync();
         if (check is RuntimeCheckFailedEvent failed)
         {
-            _ = ShowNoticeAsync(IntegrityText(failed));
+            RuntimeNoticeWindow.Show(failed.Missing);
         }
 
         _ = OfferUpdateAsync();
@@ -94,8 +102,8 @@ public sealed class DesktopSession : IDisposable
             return;
         }
 
-        var autostart = _services.GetRequiredService<IAutostart>();
-        var viewModel = _services.GetRequiredService<SettingsViewModel>();
+        var autostart = _host.Autostart;
+        var viewModel = _host.SettingsView;
         _ = Task.Run(() =>
         {
             try
@@ -187,7 +195,47 @@ public sealed class DesktopSession : IDisposable
             return;
         }
 
-        _overlay.Position = OverlayPlacement.Resolve(screen, Settings.Current.Ui.OverlayOffset, 220, 72);
+        _overlay.Position = OverlayPlacement.Resolve(
+            screen,
+            Settings.Current.Ui.OverlayOffset,
+            (int)Math.Round(_overlay.Width),
+            (int)Math.Round(_overlay.Height));
+    }
+
+    private void SyncPanel(double seconds)
+    {
+        if (_panel is null || _overlay is null)
+        {
+            return;
+        }
+
+        var reduce = MotionPreference.Reduce(Settings.Current.Ui.ReduceMotion, Shell.Settings.Draft.PanelFontPx);
+        Shell.Chrome.Apply(Shell.IsDark, Settings.Current.Ui);
+        _panel.Advance(Shell, reduce, seconds);
+        if (_panel.HasCustomPosition || _panel.IsDragging || !_panel.IsVisible)
+        {
+            return;
+        }
+
+        var screen = _overlay.Screens.ScreenFromWindow(_overlay) ?? _overlay.Screens.Primary;
+        if (screen is null || _panel.Bounds.Width < 1 || _overlay.Bounds.Width < 1)
+        {
+            return;
+        }
+
+        var area = screen.WorkingArea;
+        var span = new PixelSpan(area.X, area.Y, area.Right, area.Bottom);
+        var scale = screen.Scaling;
+        var place = PanelGeometry.Place(
+            span,
+            _overlay.Position.X,
+            _overlay.Position.Y,
+            OverlayGeometry.Physical((int)Math.Round(_overlay.Bounds.Width), scale),
+            OverlayGeometry.Physical((int)Math.Round(_overlay.Bounds.Height), scale),
+            OverlayGeometry.Physical((int)Math.Round(_panel.Bounds.Width), scale),
+            OverlayGeometry.Physical((int)Math.Round(_panel.Bounds.Height), scale),
+            scale);
+        _panel.Position = new PixelPoint(place.X, place.Y);
     }
 
     private void RememberOverlay()
@@ -252,7 +300,7 @@ public sealed class DesktopSession : IDisposable
 
     private async Task OfferUpdateAsync()
     {
-        var updater = _services.GetRequiredService<IAppUpdater>();
+        var updater = _host.Updater;
         try
         {
             if (!updater.HasPending)
@@ -332,12 +380,7 @@ public sealed class DesktopSession : IDisposable
         return await dialog.ShowDialog<bool?>(owner).ConfigureAwait(true) == true;
     }
 
-    private static string IntegrityText(RuntimeCheckFailedEvent failed)
-    {
-        var lines = failed.Missing.Take(6).Select(item => item.Label + "：" + item.Hint);
-        var text = "模型不完整，相关功能会降级。\n" + string.Join('\n', lines);
-        return failed.Missing.Count > 6 ? text + "\n…" : text;
-    }
+
 
 
     public void Dispose()

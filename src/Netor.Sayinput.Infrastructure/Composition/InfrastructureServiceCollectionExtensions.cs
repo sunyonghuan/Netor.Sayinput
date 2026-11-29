@@ -142,6 +142,7 @@ public static class InfrastructureServiceCollectionExtensions
             options.Ptt,
             sp.GetRequiredService<PathResolver>().ResolveInstall(Path.Combine("models", "silero_vad.onnx")),
             sp.GetRequiredService<ILoggerFactory>().CreateLogger("Silero")));
+        services.AddSingleton<AudioPump>();
         services.AddSingleton<IScreenTextSource>(_ => PlatformScreenTextSource.Create());
         services.AddSingleton<IHotwordProvider>(sp => new FileHotwordProvider(
             sp.GetRequiredService<IAppSettings>(),

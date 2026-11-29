@@ -14,39 +14,41 @@
         ShowActivated="False"
         Topmost="True"
         ShowInTaskbar="False"
-        CanResize="False"
-        IsVisible="{Binding HasPanelContent}">
-  <Border x:Name="Glass" Margin="8" Padding="16" CornerRadius="16" Background="#CCECEFF5" BorderBrush="#66FFFFFF" BorderThickness="1" BoxShadow="0 8 16 0 #14000000">
+        CanResize="False">
+  <Border x:Name="Glass" Margin="8" Padding="16" CornerRadius="16"
+          Background="{Binding Chrome.GlassBrush}" BorderBrush="{Binding Chrome.GlassBorder}" BorderThickness="1"
+          BoxShadow="0 8 16 0 #14000000" RenderTransformOrigin="0.5,0.5">
     <DockPanel>
       <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,8">
-        <Ellipse Width="8" Height="8" Fill="#3D6B99" VerticalAlignment="Center" IsVisible="{Binding IsTranscribing}" />
-        <TextBlock Grid.Column="1" Margin="8,0,0,0" Text="{Binding PanelStatus}" Opacity="0.7" />
-        <TextBlock Grid.Column="2" Text="{Binding CharCount}" Opacity="0.55" />
+        <Ellipse Width="8" Height="8" Fill="{Binding Chrome.BrandBrush}" VerticalAlignment="Center" IsVisible="{Binding IsTranscribing}" />
+
+        <TextBlock Grid.Column="1" Margin="8,0,0,0" Text="{Binding PanelStatus}" Foreground="{Binding Chrome.HintBrush}" />
+        <TextBlock Grid.Column="2" Text="{Binding CharCount}" Foreground="{Binding Chrome.HintBrush}" />
       </Grid>
       <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
-        <arc:Button Command="{Binding SendCommand}" AutomationProperties.Name="发送" ToolTip.Tip="发送">
+        <arc:Button Foreground="{Binding Chrome.InkBrush}" Command="{Binding SendCommand}" AutomationProperties.Name="发送" ToolTip.Tip="发送">
           <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Send}" Size="18" StrokeThickness="1.75" />
         </arc:Button>
-        <arc:Button Command="{Binding PolishCommand}" AutomationProperties.Name="整理" ToolTip.Tip="整理">
+        <arc:Button Foreground="{Binding Chrome.InkBrush}" Command="{Binding PolishCommand}" AutomationProperties.Name="整理" ToolTip.Tip="整理">
           <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="18" StrokeThickness="1.75" />
         </arc:Button>
-        <arc:Button Command="{Binding ClearCommand}" AutomationProperties.Name="清空" ToolTip.Tip="清空">
+        <arc:Button Foreground="{Binding Chrome.InkBrush}" Command="{Binding ClearCommand}" AutomationProperties.Name="清空" ToolTip.Tip="清空">
           <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Trash2}" Size="18" StrokeThickness="1.75" />
         </arc:Button>
-        <arc:Button Command="{Binding CopyCommand}" AutomationProperties.Name="复制文本" ToolTip.Tip="复制文本，系统不允许自动粘贴时用它">
+        <arc:Button Foreground="{Binding Chrome.InkBrush}" Command="{Binding CopyCommand}" AutomationProperties.Name="复制文本" ToolTip.Tip="复制文本，系统不允许自动粘贴时用它">
           <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Copy}" Size="18" StrokeThickness="1.75" />
         </arc:Button>
       </StackPanel>
       <ScrollViewer>
         <StackPanel Spacing="6">
           <Border x:Name="FrozenBox" Padding="2" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent">
-            <TextBlock Text="{Binding Frozen}" Foreground="#228B22" TextWrapping="Wrap" IsVisible="{Binding !IsEditing}" />
+            <TextBlock x:Name="FrozenText" Text="{Binding Frozen}" Foreground="{Binding Chrome.FrozenBrush}" TextWrapping="Wrap" IsVisible="{Binding !IsEditing}" />
           </Border>
-          <TextBlock Text="{Binding CleanText}" Foreground="#111111" TextWrapping="Wrap" IsVisible="{Binding !IsEditing}" />
-          <TextBlock Text="{Binding RawPreview}" Foreground="#888888" TextWrapping="Wrap" IsVisible="{Binding !IsEditing}" />
-          <TextBlock Text="置信度偏低" Foreground="#DC3535" IsVisible="{Binding IsLowConfidence}" />
-          <TextBlock Text="复制失败，请再试一次" Foreground="#DC3535" IsVisible="{Binding CopyFailed}" />
-          <TextBlock Text="系统不允许自动粘贴时，请用复制后手动粘贴。" Opacity="0.55" TextWrapping="Wrap" IsVisible="{Binding !Settings.Draft.Paste}" />
+          <TextBlock Text="{Binding CleanText}" Foreground="{Binding Chrome.CleanBrush}" TextWrapping="Wrap" IsVisible="{Binding !IsEditing}" />
+          <TextBlock x:Name="RawText" Text="{Binding RawPreview}" Foreground="{Binding Chrome.RawBrush}" TextWrapping="Wrap" IsVisible="{Binding !IsEditing}" />
+          <TextBlock Text="置信度偏低" Foreground="{Binding Chrome.LowConfBrush}" IsVisible="{Binding IsLowConfidence}" />
+          <TextBlock Text="复制失败，请再试一次" Foreground="{Binding Chrome.LowConfBrush}" IsVisible="{Binding CopyFailed}" />
+          <TextBlock Text="系统不允许自动粘贴时，请用复制后手动粘贴。" Foreground="{Binding Chrome.HintBrush}" TextWrapping="Wrap" IsVisible="{Binding !Settings.Draft.Paste}" />
           <TextBox Text="{Binding EditText}" AcceptsReturn="True" IsVisible="{Binding IsEditing}" MinHeight="80"
                    AutomationProperties.Name="编辑缓冲文本" />
         </StackPanel>

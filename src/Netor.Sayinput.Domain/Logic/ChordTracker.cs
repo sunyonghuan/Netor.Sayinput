@@ -48,7 +48,11 @@ public sealed class ChordTracker
 
         if (isDown)
         {
-            _held.Add(name);
+            if (!_held.Add(name))
+            {
+                return ChordDecision.None;
+            }
+
             if (!_active && _held.Count == _required.Count)
             {
                 _active = true;

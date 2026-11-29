@@ -2,18 +2,22 @@ using Netor.Sayinput.Desktop.Mvvm;
 
 namespace Netor.Sayinput.Desktop.Dialogs;
 
-/// <summary>首启三步：授权麦克风、选择输入模式、模型就绪。跳过与完成都关闭窗口。</summary>
+/// <summary>首启三步：打开麦克风设置、选择输入模式、模型就绪。跳过与完成都关闭浮层。</summary>
 public sealed class FirstRunGuide : Bindable
 {
-    private int _step;
     private readonly Action _close;
+    private readonly Func<string?>? _openMicrophone;
+    private int _step;
+    private string _microphoneStatus = "";
 
-    public FirstRunGuide(Action close)
+    public FirstRunGuide(Action close, Func<string?>? openMicrophone = null)
     {
         _close = close;
+        _openMicrophone = openMicrophone;
         BackCommand = new RelayCommand(Back, () => CanGoBack);
         NextCommand = new RelayCommand(Next);
         SkipCommand = new RelayCommand(close);
+        OpenMicrophoneCommand = new RelayCommand(OpenMicrophone, () => ShowMicrophone);
     }
 
     public RelayCommand BackCommand { get; }
@@ -22,11 +26,19 @@ public sealed class FirstRunGuide : Bindable
 
     public RelayCommand SkipCommand { get; }
 
+    public RelayCommand OpenMicrophoneCommand { get; }
+
     public bool ShowStep2 => _step >= 1;
 
     public bool ShowStep3 => _step >= 2;
 
+    public bool ShowMicrophone => _step == 0;
+
     public bool CanGoBack => _step > 0;
+
+    public bool HasMicrophoneStatus => _microphoneStatus.Length > 0;
+
+    public string MicrophoneStatus => _microphoneStatus;
 
     public string NextLabel => _step == 2 ? "完成" : "下一步";
 
@@ -74,15 +86,27 @@ public sealed class FirstRunGuide : Bindable
         Notify();
     }
 
+    private void OpenMicrophone()
+    {
+        var reason = _openMicrophone?.Invoke();
+        _microphoneStatus = _openMicrophone is null
+            ? "这里不能打开系统设置。"
+            : string.IsNullOrEmpty(reason) ? "已打开系统麦克风设置。" : reason;
+        OnPropertyChanged(nameof(MicrophoneStatus));
+        OnPropertyChanged(nameof(HasMicrophoneStatus));
+    }
+
     private void Notify()
     {
         OnPropertyChanged(nameof(ShowStep2));
         OnPropertyChanged(nameof(ShowStep3));
+        OnPropertyChanged(nameof(ShowMicrophone));
         OnPropertyChanged(nameof(CanGoBack));
         OnPropertyChanged(nameof(NextLabel));
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(Body));
         OnPropertyChanged(nameof(Detail));
         BackCommand.RaiseCanExecuteChanged();
+        OpenMicrophoneCommand.RaiseCanExecuteChanged();
     }
 }

@@ -63,12 +63,19 @@ public sealed class ShellViewModel : Bindable
         QuitCommand = new RelayCommand(() => QuitRequested?.Invoke(this, EventArgs.Empty));
         RefreshHistoryCommand = new RelayCommand(RefreshHistory);
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
+        Chrome.Apply(false, Settings.Ui);
     }
     public event EventHandler? OpenMainRequested;
 
     public event EventHandler? QuitRequested;
 
     public SettingsViewModel Settings { get; }
+
+    public FirstRunPresenter FirstRun { get; } = new();
+
+    public ShellChrome Chrome { get; } = new();
+
+    public ShellMotion Motion { get; } = new();
 
     public IReadOnlyList<string> HistoryFiles => _historyDays.Select(static day => day.Date).ToArray();
 
@@ -128,37 +135,9 @@ public sealed class ShellViewModel : Bindable
     public bool ShowHistory => _navIndex == 10;
     public bool ShowAbout => _navIndex == 11;
 
-    public string PageTitle => _navIndex switch
-    {
-        0 => "输入",
-        1 => "音频",
-        2 => "整理",
-        3 => "输出",
-        4 => "播报",
-        5 => "热词",
-        6 => "提醒",
-        7 => "界面",
-        8 => "系统",
-        9 => "运行环境",
-        10 => "历史",
-        _ => "关于",
-    };
+    public string PageTitle => ShellPages.Title(_navIndex);
 
-    public string PageHint => _navIndex switch
-    {
-        0 => "inputMode、ptt.*、wake.*、audio.inputDevice",
-        1 => "audio.vadThreshold、audio.silenceSeconds、audio.maxSegmentSeconds",
-        2 => "polish.enabled、polish.mode、polish.minConfidence",
-        3 => "output.simplified、output.paste、output.autoEnter",
-        4 => "ttsEnabled、speech.enabled、speech.backend、speech.rate",
-        5 => "hotwords.staticFile、hotwords.screenEnabled、hotwords.biasMaxTerms",
-        6 => "reminder.idleSeconds",
-        7 => "ui.overlayEnabled、ui.overlaySizePx、ui.panelEnabled",
-        8 => "autostart、asr.backend、asr.engine",
-        9 => "启动自检结果，缺件时相关功能降级",
-        10 => "history/typed-YYYY-MM-DD.jsonl",
-        _ => "本地语音转写，整理后填入当前输入框",
-    };
+    public string PageHint => ShellPages.Hint(_navIndex);
 
     public bool IsDark
     {
@@ -166,11 +145,11 @@ public sealed class ShellViewModel : Bindable
         private set => SetField(ref _dark, value);
     }
 
-    public string ThemeLabel => IsDark ? "深色" : "浅色";
+    public string ThemeLabel => ShellPages.Theme(IsDark);
 
-    public string PanelStatus => IsTranscribing ? "正在整理…" : HasPanelContent ? "缓冲" : "";
+    public string PanelStatus => ShellPages.Panel(IsTranscribing, HasPanelContent);
 
-    public string StatusTip => TrayGlyph.Tip(Status, IsSpeaking, Settings.Draft.InputModeIndex == 1 ? "语音唤醒" : "按住说话");
+    public string StatusTip => TrayGlyph.Tip(Status, IsSpeaking, ShellPages.InputMode(Settings.Draft.InputModeIndex == 1));
 
     public RelayCommand OpenMainCommand { get; }
 
@@ -259,17 +238,17 @@ public sealed class ShellViewModel : Bindable
         SetIf(ref _warmupSeconds, snapshot.WarmupRemainingSeconds, nameof(WarmupSeconds));
         SetIf(ref _level, level, nameof(Level));
         SetIf(ref _runtime, snapshot.Runtime, nameof(Runtime));
-        if (_editing)
+        if (!_editing)
         {
-            return;
+            SetIf(ref _frozen, panel.Frozen, nameof(Frozen));
+            SetIf(ref _clean, panel.CleanText, nameof(CleanText));
+            SetIf(ref _raw, panel.RawPreview, nameof(RawPreview));
+            SetIf(ref _lowConfidence, panel.IsLowConfidence, nameof(IsLowConfidence));
+            OnPropertyChanged(nameof(HasPanelContent));
+            OnPropertyChanged(nameof(CharCount));
         }
 
-        SetIf(ref _frozen, panel.Frozen, nameof(Frozen));
-        SetIf(ref _clean, panel.CleanText, nameof(CleanText));
-        SetIf(ref _raw, panel.RawPreview, nameof(RawPreview));
-        SetIf(ref _lowConfidence, panel.IsLowConfidence, nameof(IsLowConfidence));
-        OnPropertyChanged(nameof(HasPanelContent));
-        OnPropertyChanged(nameof(CharCount));
+        Motion.Observe(_status, HasPanelContent, _editing, snapshot.Warning);
     }
 
     private void RequestSend()
@@ -378,6 +357,7 @@ public sealed class ShellViewModel : Bindable
     {
         IsDark = dark;
         OnPropertyChanged(nameof(ThemeLabel));
+        Chrome.Apply(dark, Settings.Ui);
     }
 
     private void ToggleTheme()

@@ -1,5 +1,6 @@
+using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Platform.Storage;
+using Netor.Sayinput.Desktop.Controls;
 using Netor.Sayinput.Desktop.Shell;
 using Netor.Sayinput.Desktop.ViewModels;
 using TKCode.Arc;
@@ -26,32 +27,19 @@ public partial class MainWindow : ArcWindow
 
     private void Nav_Click(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is ShellViewModel viewModel && sender is Avalonia.Controls.Control control && control.Tag is string text && int.TryParse(text, out var index))
+        if (DataContext is ShellViewModel viewModel && sender is Control control && control.Tag is string text && int.TryParse(text, out var index))
         {
             viewModel.NavIndex = index;
+            MarkNav(index);
         }
     }
-    private async void BrowseHotword_Click(object? sender, RoutedEventArgs e)
+
+    private void MarkNav(int index)
     {
-        if (DataContext is not ShellViewModel viewModel)
+        ChoiceChip[] chips = [Nav0, Nav1, Nav2, Nav3, Nav4, Nav5, Nav6, Nav7, Nav8, Nav9, Nav10, Nav11];
+        for (var i = 0; i < chips.Length; i++)
         {
-            return;
-        }
-
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            AllowMultiple = false,
-            Title = "选择术语表",
-        });
-        if (files.Count == 0)
-        {
-            return;
-        }
-
-        var local = files[0].TryGetLocalPath();
-        if (!string.IsNullOrWhiteSpace(local))
-        {
-            viewModel.Settings.Draft.StaticFile = local;
+            chips[i].IsChosen = i == index;
         }
     }
 }

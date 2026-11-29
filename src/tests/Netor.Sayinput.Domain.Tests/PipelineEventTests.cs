@@ -74,4 +74,15 @@ public sealed class PipelineEventTests
 
         Assert.AreSame(RuntimeReport.Ready, updated.Runtime);
     }
+
+    [TestMethod]
+    public void PttEvents_ToggleSpeaking()
+    {
+        var pressed = new PttPressedEvent().Apply(new AppStateSnapshot());
+        Assert.IsTrue(pressed.IsSpeaking);
+
+        var released = new PttReleasedEvent(0.4).Apply(pressed);
+        Assert.IsFalse(released.IsSpeaking);
+    }
+
 }

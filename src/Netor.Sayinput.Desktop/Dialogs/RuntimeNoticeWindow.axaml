@@ -1,0 +1,36 @@
+<arc:ArcWindow xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+        xmlns:models="using:Netor.Sayinput.Domain.Models"
+        x:Class="Netor.Sayinput.Desktop.Dialogs.RuntimeNoticeWindow"
+        Title="运行环境"
+        Width="460"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterScreen">
+  <Border Margin="16" Padding="20" CornerRadius="16" BorderThickness="1">
+    <StackPanel Spacing="12">
+      <TextBlock Text="模型不完整" FontSize="18" FontWeight="SemiBold" />
+      <TextBlock Text="相关功能会降级。补齐下列文件后重新打开。" TextWrapping="Wrap" FontSize="13" Opacity="0.75" />
+
+      <ItemsControl x:Name="List">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="models:MissingAsset">
+            <Grid ColumnDefinitions="*,Auto" Margin="0,6">
+              <StackPanel Spacing="2">
+                <TextBlock Text="{Binding Label}" FontSize="13" />
+                <TextBlock Text="{Binding Hint}" FontSize="12" Opacity="0.65" />
+              </StackPanel>
+              <Border Grid.Column="1" VerticalAlignment="Center" BorderThickness="1" CornerRadius="999" Padding="8,2">
+                <TextBlock Text="缺件" FontSize="12" Foreground="#DC3535" />
+              </Border>
+
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <arc:Button HorizontalAlignment="Right" Content="知道了" Variant="Primary" Click="Close_Click" />
+    </StackPanel>
+  </Border>
+</arc:ArcWindow>
+

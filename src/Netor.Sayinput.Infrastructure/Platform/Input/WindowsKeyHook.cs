@@ -59,8 +59,35 @@ internal sealed partial class WindowsKeyHook : KeyEdgeSourceBase
             return null;
         }
 
-        return (Native.GetAsyncKeyState(virtualKey.Value) & 0x8000) != 0;
+        if (IsPressed(virtualKey.Value))
+        {
+            return true;
+        }
+
+        if (canonicalKey is not ("left alt" or "left shift" or "left ctrl"))
+        {
+            return false;
+        }
+
+        var generic = canonicalKey switch
+        {
+            "left alt" => 0x12,
+            "left shift" => 0x10,
+            "left ctrl" => 0x11,
+            _ => 0,
+        };
+        var opposite = canonicalKey switch
+        {
+            "left alt" => 0xA5,
+            "left shift" => 0xA1,
+            "left ctrl" => 0xA3,
+            _ => 0,
+        };
+        return IsPressed(generic) && !IsPressed(opposite);
     }
+
+    private static bool IsPressed(int virtualKey) => (Native.GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+
 
     private unsafe void Run()
     {
@@ -94,11 +121,25 @@ internal sealed partial class WindowsKeyHook : KeyEdgeSourceBase
                 return;
             }
 
-            while (Native.GetMessageW(out var message, 0, 0, 0) > 0)
+            while (true)
             {
+                var read = Native.GetMessageW(out var message, 0, 0, 0);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                if (read < 0)
+                {
+                    Availability = HotkeyAvailability.Failed;
+                    UnavailableReason = "热键消息循环退出，错误码 " + Marshal.GetLastWin32Error();
+                    break;
+                }
+
                 _ = Native.TranslateMessage(ref message);
                 _ = Native.DispatchMessageW(ref message);
             }
+
         }
         catch (Exception error)
         {
@@ -130,12 +171,13 @@ internal sealed partial class WindowsKeyHook : KeyEdgeSourceBase
         if (current is not null && code >= 0 && lParam != 0)
         {
             var info = *(KeyboardHookStruct*)lParam;
-            var name = WindowsKeyMap.ToCanonical(info.VkCode);
+            var name = info.VkCode is 0x10 or 0x11 or 0x12 ? null : WindowsKeyMap.ToCanonical(info.VkCode);
             if (name is not null)
             {
                 var down = (info.Flags & 0x80) == 0;
                 _ = current.Publish(new KeyEdge(name, down, DateTimeOffset.UtcNow));
             }
+
 
             swallow = info.VkCode switch
             {

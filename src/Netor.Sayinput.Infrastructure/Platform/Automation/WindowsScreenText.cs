@@ -235,7 +235,10 @@ internal static class WindowsScreenText
         }
     }
 
-    [StructLayout(LayoutKind.Explicit, Size = 16)]
+    /// <summary>
+    /// x64 上原生 VARIANT 是 24 字节。16 字节时 UiaGetPropertyValue 会写穿调用栈，进程以访问冲突退出。
+    /// </summary>
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
     private struct Variant
     {
         [FieldOffset(0)]
@@ -250,6 +253,7 @@ internal static class WindowsScreenText
         [FieldOffset(8)]
         public int Int32;
     }
+    internal static int NativeVariantBytes => Marshal.SizeOf<Variant>();
 
     [DllImport("UIAutomationCore.dll")]
     private static extern int UiaNodeFromFocus(nint request, out nint node, nint requestedData);
