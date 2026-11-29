@@ -7,6 +7,8 @@ namespace Netor.Sayinput.Infrastructure.Platform.Injection;
 /// <summary>macOS 用 Command+V 粘贴。事件已投递仍不能确认控件写入。</summary>
 public sealed partial class MacTextInjector : ITextInjector
 {
+    public bool RequiresClipboardForDeferredPaste => true;
+
     private const ushort Command = 0x37;
     private const ushort KeyV = 0x09;
     private const ushort Return = 0x24;

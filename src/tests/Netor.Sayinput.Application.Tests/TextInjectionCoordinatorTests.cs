@@ -54,10 +54,11 @@ public sealed class TextInjectionCoordinatorTests
             Snapshot = new(ClipboardSnapshotKind.RestorableText, "old", "1"),
             WriteResult = new(ClipboardWriteState.Written, new("op", "2", false)),
         };
-        var injector = new FakeInjector { Result = InjectResult.PasteDispatched };
+        var injector = new FakeInjector { RequiresClipboardForDeferredPaste = true, Result = InjectResult.PasteDispatched };
         var execution = await new TextInjectionCoordinator(clipboard, injector).ExecuteAsync("new", new(), true, CancellationToken.None);
 
         Assert.IsTrue(execution.Result.IsSuccess);
+        Assert.AreEqual(0, clipboard.CaptureCalls);
         Assert.AreEqual(1, clipboard.WriteCalls);
         Assert.AreEqual(0, clipboard.RestoreCalls);
     }
@@ -286,6 +287,7 @@ public sealed class TextInjectionCoordinatorTests
 
     private sealed class FakeInjector : ITextInjector
     {
+        public bool RequiresClipboardForDeferredPaste { get; init; }
         public InjectResult Result { get; init; } = InjectResult.NotDispatched(InjectOutcome.TargetNotFound);
         public int Calls { get; private set; }
 

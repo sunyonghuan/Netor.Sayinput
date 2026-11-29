@@ -9,7 +9,7 @@ public sealed partial class DesktopSession
     private TrayIcon BuildTray()
     {
         var menu = new NativeMenu();
-        menu.Add(Item("打开主界面", () => Shell.OpenMainCommand.Execute(null)));
+        menu.Add(Item("设置", () => Shell.OpenMainCommand.Execute(null)));
         menu.Add(Item("切换输入模式", ToggleInputMode));
         menu.Add(Item("立即休眠", () => Shell.SleepCommand.Execute(null)));
         menu.Add(Item("暂停或开启播报", () => Shell.ToggleSpeechCommand.Execute(null)));
@@ -18,7 +18,6 @@ public sealed partial class DesktopSession
         {
             Icon = TrayGlyph.Create(AppState.Sleeping, false),
             ToolTipText = Shell.StatusTip,
-            Menu = menu,
             Command = Shell.OpenMainCommand,
         };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -33,6 +32,7 @@ public sealed partial class DesktopSession
         if (Avalonia.Application.Current is not null)
         {
             TrayIcon.SetIcons(Avalonia.Application.Current, new TrayIcons { icon });
+            icon.Menu = menu;
         }
 
         return icon;

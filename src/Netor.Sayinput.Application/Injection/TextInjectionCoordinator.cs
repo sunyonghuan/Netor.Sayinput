@@ -43,7 +43,7 @@ public sealed class TextInjectionCoordinator
                 return new(requestId, await CopyAsync(text, ct).ConfigureAwait(false), warnings, CopyOnly: true);
 
             // 自动粘贴前由 Application 捕获可恢复快照并写入目标文本，取得本次 receipt。
-            var snapshot = options.RestoreClipboardAfterSuccessfulInjection
+            var snapshot = options.RestoreClipboardAfterSuccessfulInjection && !_injector.RequiresClipboardForDeferredPaste
                 ? await _clipboard.CaptureAsync(ct).ConfigureAwait(false)
                 : null;
 

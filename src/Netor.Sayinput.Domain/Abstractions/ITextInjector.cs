@@ -4,6 +4,8 @@ namespace Netor.Sayinput.Domain.Abstractions;
 
 public interface ITextInjector
 {
+    bool RequiresClipboardForDeferredPaste => false;
+
     /// <summary>将已由 Application 准备好的文本投递到当前焦点输入框。</summary>
     Task<InjectResult> InjectAsync(
         string text,

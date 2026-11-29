@@ -7,6 +7,8 @@ namespace Netor.Sayinput.Infrastructure.Platform.Injection;
 /// <summary>X11 用 XTest 发送 Ctrl+V。Wayland 没有显示连接时返回未派发，交给复制降级。</summary>
 public sealed partial class LinuxTextInjector : ITextInjector
 {
+    public bool RequiresClipboardForDeferredPaste => true;
+
     public Task<InjectResult> InjectAsync(
         string text,
         ClipboardWriteReceipt? clipboardReceipt,

@@ -100,11 +100,7 @@ public partial class OverlayWindow : Window
 
         var after = Position;
         var moved = Math.Abs(after.X - before.X) + Math.Abs(after.Y - before.Y) >= 4;
-        if (!moved && DataContext is ShellViewModel viewModel)
-        {
-            viewModel.OpenMainCommand.Execute(null);
-        }
-        else if (moved)
+        if (moved)
         {
             DragFinished?.Invoke(this, EventArgs.Empty);
         }

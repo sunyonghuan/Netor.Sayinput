@@ -6,8 +6,7 @@ using Netor.Sayinput.Domain.Models;
 namespace Netor.Sayinput.Infrastructure.Platform.Injection;
 
 /// <summary>
-/// Windows 注入。先确认前台窗口，再发送 Ctrl+V。
-/// 仅在同一原生编辑框中读回预期的完整文本变化时确认投递。
+/// Windows sends one complete Ctrl+V chord to the foreground window.
 /// </summary>
 public sealed class WindowsTextInjector : ITextInjector
 {
@@ -18,13 +17,16 @@ public sealed class WindowsTextInjector : ITextInjector
     private const uint Keyboard = 1;
     private const uint KeyUp = 2;
 
-    public async Task<InjectResult> InjectAsync(
+    public bool RequiresClipboardForDeferredPaste => true;
+
+    public Task<InjectResult> InjectAsync(
         string text,
         ClipboardWriteReceipt? clipboardReceipt,
         InjectOptions options,
-        CancellationToken ct)
+        CancellationToken ct) => Task.FromResult(DispatchPaste(options, ct));
+
+    private static InjectResult DispatchPaste(InjectOptions options, CancellationToken ct)
     {
-        _ = clipboardReceipt;
         ct.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows())
         {
@@ -46,41 +48,26 @@ public sealed class WindowsTextInjector : ITextInjector
             return InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "前台窗口与目标不一致。");
         }
 
-        var expected = target.ExpectedAfterPaste(text);
-        target.CanRead(out var password);
-        if (password || !target.IsCurrent || target.Focus == 0 || target.Process == 0)
+        if (target.IsKnownPassword() || target.Process == 0 || !target.IsCurrent)
             return InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "目标不可用。");
 
         ct.ThrowIfCancellationRequested();
         INPUT[] paste = [Key(Control, false), Key(V, false), Key(V, true), Key(Control, true)];
         var sent = SendInput((uint)paste.Length, paste, Marshal.SizeOf<INPUT>());
-        if (sent == 0)
-            return InjectResult.NotDispatched(InjectOutcome.SendInputFailed,
-                $"SendInput failed (Win32 {Marshal.GetLastWin32Error()}).");
-
-        if (sent < paste.Length)
+        if (sent is > 0 and < 4)
         {
             if (sent == 2) SendKey(V, true);
             SendKey(Control, true);
         }
-        else if (expected != null)
-        {
-            return await VerifyAsync(expected, target.ReadText, ct).ConfigureAwait(false);
-        }
-        return InjectResult.Unknown($"SendInput accepted {sent} of {paste.Length} paste events.");
+        return PasteResult(sent);
     }
 
-    internal static async Task<InjectResult> VerifyAsync(string expected, Func<string?> read, CancellationToken ct)
+    internal static InjectResult PasteResult(uint sent) => sent switch
     {
-        for (int attempt = 0; attempt < 5 && !ct.IsCancellationRequested; attempt++)
-        {
-            var actual = read();
-            if (actual == null || ct.IsCancellationRequested) break;
-            if (actual == expected) return InjectResult.Success;
-            if (attempt < 4) await Task.Delay(20).ConfigureAwait(false);
-        }
-        return InjectResult.Unknown();
-    }
+        4 => InjectResult.PasteDispatched,
+        0 => InjectResult.NotDispatched(InjectOutcome.SendInputFailed),
+        _ => InjectResult.Unknown($"SendInput accepted {sent} of 4 paste events."),
+    };
 
     public Task<bool> SendEnterAsync(CancellationToken ct)
     {
