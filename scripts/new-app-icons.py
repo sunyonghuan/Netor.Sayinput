@@ -410,13 +410,17 @@ def main() -> int:
         chosen = known[args.promote]
         ico_path = icon_dir / "app.ico"
         png_path = icon_dir / "app.png"
+        icns_path = icon_dir / "app.icns"
         chosen.resize((256, 256), Image.LANCZOS).save(
             ico_path, "ICO", sizes=[(size, size) for size in ICO_SIZES]
         )
         chosen.save(png_path, "PNG", optimize=True)
+        # macOS 需要 .icns（ic07~ic14）。Pillow 会按需缩放，源图必须是 1024 主稿。
+        chosen.save(icns_path, "ICNS")
         print(f"\nOK  已选定 {args.promote}")
         print(f"    {relative(ico_path, root)}  PE 图标（Windows 任务栏 / 资源管理器）")
         print(f"    {relative(png_path, root)}  窗口图标（Avalonia 运行时，三平台）")
+        print(f"    {relative(icns_path, root)}  macOS 图标（.app bundle）")
     else:
         print("\n选定后执行（把图标接入构建）：")
         print("  python scripts/new-app-icons.py --promote <name>")

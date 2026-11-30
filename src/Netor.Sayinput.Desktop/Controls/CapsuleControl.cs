@@ -163,9 +163,14 @@ public sealed class CapsuleControl : Control
         {
             DrawDots(context, center, color);
         }
+        else if (IsBrandState(state))
+        {
+            // 品牌图形与项目图标同源。0.8×半径 让图形占圆环直径约四成，与旧符号视觉重量接近。
+            BrandGlyph.Draw(context, center, radius * 0.8, color);
+        }
         else
         {
-            DrawIcon(context, IconOf(state, vm), center, color);
+            DrawIcon(context, IconOf(state), center, color);
         }
 
         if (vm?.IsWarming == true)
@@ -284,22 +289,11 @@ public sealed class CapsuleControl : Control
         };
     }
 
-    private static Geometry? IconOf(AppState state, ShellViewModel? vm)
-    {
-        if (state == AppState.Warming)
-        {
-            return ArcIcons.LoaderCircle;
-        }
+    /// <summary>就绪与说话态用品牌图形；说话态靠颜色与波形区分，不再另换符号。</summary>
+    private static bool IsBrandState(AppState state) =>
+        state is not (AppState.Warming or AppState.Degraded or AppState.Faulted);
 
-        if (vm?.IsSpeaking == true)
-        {
-            return ArcIcons.Activity;
-        }
-
-        return state switch
-        {
-            AppState.Degraded or AppState.Faulted => ArcIcons.TriangleAlert,
-            _ => ArcIcons.Mic,
-        };
-    }
+    /// <summary>非品牌态的状态符号：预热用加载环、异常用告警。</summary>
+    private static Geometry IconOf(AppState state) =>
+        state == AppState.Warming ? ArcIcons.LoaderCircle : ArcIcons.TriangleAlert;
 }

@@ -27,8 +27,9 @@
 | --- | --- | --- | --- | --- |
 | `kws/pinyin-table.bin` | 45457 B | 汉字→声母+带调韵母读音表，供唤醒词转 KWS 音素串。格式 v1，覆盖 U+4E00–U+9FFF 共 20992 字，1379 个音节 | `python scripts/new-pinyin-table.py`（pypinyin 0.55.0 导出） | `04-模块详细设计.md` §2.2.1、`语音唤醒/策划/01-唤醒词关键词生成规范.md` §10 |
 | `images/wechat.jpg` | 108737 B | 作者微信二维码，README「关于作者」引用 | 从 Netor.Madorin 的 `Res/images/wechat.jpg` 拷贝（作者自有） | `README.md` |
-| `icons/app.ico` | 35617 B | 应用图标（PE 资源）：Windows 资源管理器与任务栏 | `python scripts/new-app-icons.py --promote <候选名>` | `05-界面与交互设计.md` §6、`发布/策划/发布流程.md` §5 |
+| `icons/app.ico` | 35617 B | 应用图标（PE 资源）：Windows 资源管理器与任务栏 | `python scripts/new-app-icons.py --promote A-mic-caret` | `05-界面与交互设计.md` §6.1、`发布/策划/发布流程.md` §5 |
 | `icons/app.png` | 61654 B | 应用图标（窗口）：Avalonia 运行时，三平台 | 同上 | 同上 |
+| `icons/app.icns` | 140507 B | 应用图标（macOS）：`.app` bundle 的 `Contents/Resources` | 同上 | 同上 |
 
 `kws/pinyin-table.bin` 细节：
 
@@ -43,19 +44,22 @@
 | --- | --- | --- |
 | 提示音 | 唤醒应答、错误提示、催办开始等短音效 | `05-界面与交互设计.md`、`04-模块详细设计.md` |
 | 主题与动效参数 | 颜色、圆角、时长等可调的视觉参数 | `05-界面与交互设计.md` |
-唯一可执行命令是重生读音表（在仓库根执行）：
+
+## 生成命令
+
+读音表重生（在仓库根执行）：
 
 - `python scripts/new-pinyin-table.py` —— 生成并自检，覆盖写入 `res/kws/pinyin-table.bin`
 - `python scripts/new-pinyin-table.py --check` —— 只校验现有表与当前 pypinyin 是否一致，不写文件
 
-图标候选（在仓库根执行，需 Pillow）：
+图标（在仓库根执行，需 Pillow）：
 
 - `python scripts/new-app-icons.py` —— 生成 6 个候选到 `resources/icons/candidates/`，含对比板
-- `python scripts/new-app-icons.py --promote <候选名>` —— 把选定候选写入 `res/icons/app.ico` 与 `res/icons/app.png`
-唯一可执行命令是重生读音表（在仓库根执行）：
+- `python scripts/new-app-icons.py --promote <候选名>` —— 把选定候选写入 `res/icons/app.ico`、`app.png`、`app.icns`
 
-- `python scripts/new-pinyin-table.py` —— 生成并自检，覆盖写入 `res/kws/pinyin-table.bin`
-- `python scripts/new-pinyin-table.py --check` —— 只校验现有表与当前 pypinyin 是否一致，不写文件
+**已选定 `A-mic-caret`**（麦克风 + 金色文字光标）。同一图形的矢量版本在
+`src/Netor.Sayinput.Desktop/Shell/BrandGlyph.cs`，供悬浮胶囊与托盘现画；改图标时必须同步改那里，
+否则任务栏、窗口、胶囊、托盘会变成两套图案。`AppIdentityTests` 会检查胶囊与托盘确实用了 `BrandGlyph`。
 
 其余资源落地后须在 `src/` 工程中配置为 `EmbeddedResource` / `Resource` 或 `Content` 并说明是否参与 AOT 发布；界面加载路径写进 `05-界面与交互设计.md`。
 

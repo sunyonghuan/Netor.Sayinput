@@ -43,7 +43,8 @@ public sealed class AppPackagingTests
     public void Icon_FilesAreCommitted()
     {
         var iconDir = Path.Combine(RepoLayout.ResDirectory, "icons");
-        foreach (var name in new[] { "app.png", "app.ico" })
+        // ico = Windows PE 资源，png = 三平台窗口图标，icns = macOS .app bundle。
+        foreach (var name in new[] { "app.png", "app.ico", "app.icns" })
         {
             var path = Path.Combine(iconDir, name);
             Assert.IsTrue(File.Exists(path), $"缺少 {Path.Combine("res", "icons", name)}");
@@ -55,6 +56,13 @@ public sealed class AppPackagingTests
             new byte[] { 0x89, 0x50, 0x4E, 0x47 },
             png[..4],
             "res/icons/app.png 不是 PNG。");
+
+        // ICNS 魔数：与 PNG / ICO 区分，防止误把 png 改后缀交上来。
+        var icns = File.ReadAllBytes(Path.Combine(iconDir, "app.icns"));
+        CollectionAssert.AreEqual(
+            new byte[] { 0x69, 0x63, 0x6E, 0x73 },
+            icns[..4],
+            "res/icons/app.icns 不是 ICNS。");
     }
 
     [TestMethod]

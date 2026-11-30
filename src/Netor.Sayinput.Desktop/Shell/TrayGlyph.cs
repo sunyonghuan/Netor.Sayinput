@@ -7,18 +7,30 @@ using TKCode.Arc;
 
 namespace Netor.Sayinput.Desktop.Shell;
 
-/// <summary>托盘四态描边图标：就绪、说话中、加载中、降级。每帧现画，不用 GIF。</summary>
+/// <summary>
+/// 托盘四态描边图标：就绪、说话中、加载中、降级。每帧现画，不用 GIF。
+///
+/// 就绪态画品牌图形 <see cref="BrandGlyph"/>（麦克风 + 插入符），与窗口图标和
+/// <c>res/icons/app.ico</c> 同源；加载、转写、降级保留 Arc 语义符号（加载环、活动、
+/// 告警），让「正在做什么」一眼可辨，而不是所有状态都长成静默的品牌标。
+/// </summary>
 public static class TrayGlyph
 {
     public static WindowIcon Create(AppState state, bool speaking)
     {
         var color = ColorOf(state, speaking);
-        var icon = IconOf(state, speaking);
         var bitmap = new RenderTargetBitmap(new PixelSize(32, 32), new Vector(96, 96));
         using (var context = bitmap.CreateDrawingContext())
         {
             context.DrawEllipse(null, new Pen(new SolidColorBrush(color), 1.6, null, PenLineCap.Round, PenLineJoin.Round, 10), new Point(16, 16), 13, 13);
-            Draw(context, icon, new Point(16, 16), color);
+            if (UsesBrandMark(state, speaking))
+            {
+                BrandGlyph.Draw(context, new Point(16, 16), 14, color);
+            }
+            else
+            {
+                DrawGlyph(context, SymbolOf(state), new Point(16, 16), color);
+            }
         }
 
         return new WindowIcon(bitmap);
@@ -35,11 +47,33 @@ public static class TrayGlyph
                 AppState.Degraded or AppState.Faulted => "降级",
                 _ => "就绪",
             };
-        return "Sayinput · " + name + " · " + mode;
+        return WindowTitles.Product + " · " + name + " · " + mode;
     }
 
-    private static void Draw(DrawingContext context, Geometry icon, Point center, Color color)
+    /// <summary>
+    /// 就绪与说话态用品牌图形（说话态的差异由颜色表达）；其余状态换成语义符号。
+    /// 判定集中在这一个方法，避免「图标」与「提示气泡文案」两处各自维护状态名单。
+    /// </summary>
+    private static bool UsesBrandMark(AppState state, bool speaking) =>
+        speaking || SymbolOf(state) is null;
+
+    /// <summary>非就绪状态的符号；就绪返回 <c>null</c>（此时画品牌图形）。</summary>
+    private static Geometry? SymbolOf(AppState state) =>
+        state switch
+        {
+            AppState.Warming => ArcIcons.LoaderCircle,
+            AppState.Transcribing or AppState.Polishing or AppState.Injecting => ArcIcons.Activity,
+            AppState.Degraded or AppState.Faulted => ArcIcons.TriangleAlert,
+            _ => null,
+        };
+
+    private static void DrawGlyph(DrawingContext context, Geometry? icon, Point center, Color color)
     {
+        if (icon is null)
+        {
+            return;
+        }
+
         var bounds = icon.Bounds;
         var scale = 14 / Math.Max(bounds.Width, bounds.Height);
         using (context.PushTransform(Matrix.CreateTranslation(-bounds.Center.X, -bounds.Center.Y)
@@ -63,21 +97,6 @@ public static class TrayGlyph
             AppState.Warming => Color.Parse("#C4A35A"),
             AppState.Transcribing or AppState.Polishing or AppState.Injecting => Color.Parse("#3D6B99"),
             _ => Color.Parse("#1F6B4A"),
-        };
-    }
-
-    private static Geometry IconOf(AppState state, bool speaking)
-    {
-        if (speaking)
-        {
-            return ArcIcons.Activity;
-        }
-
-        return state switch
-        {
-            AppState.Warming => ArcIcons.LoaderCircle,
-            AppState.Degraded or AppState.Faulted => ArcIcons.TriangleAlert,
-            _ => ArcIcons.Mic,
         };
     }
 }

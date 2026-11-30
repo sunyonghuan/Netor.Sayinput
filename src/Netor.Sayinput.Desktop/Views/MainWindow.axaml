@@ -6,6 +6,7 @@
         xmlns:history="using:Netor.Sayinput.Desktop.History"
         xmlns:dialogs="using:Netor.Sayinput.Desktop.Dialogs"
         xmlns:local="using:Netor.Sayinput.Desktop.Views"
+        xmlns:shell="using:Netor.Sayinput.Desktop.Shell"
         x:Class="Netor.Sayinput.Desktop.Views.MainWindow"
         x:DataType="vm:ShellViewModel"
         Width="1080"
@@ -13,7 +14,8 @@
         MinWidth="880"
         MinHeight="560"
         Background="{Binding Chrome.PageBrush}"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        Title="{x:Static shell:WindowTitles.Main}">
   <Panel>
     <Grid ColumnDefinitions="196,*">
       <Border Background="{Binding Chrome.NavBrush}" BorderBrush="{Binding Chrome.LineBrush}" BorderThickness="0,0,1,0" Padding="8,16,8,12">
