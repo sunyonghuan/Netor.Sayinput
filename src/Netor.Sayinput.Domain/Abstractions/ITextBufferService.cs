@@ -22,6 +22,9 @@ public interface ITextBufferService
     /// <summary>弹出最后一句。没有内容时返回 null。</summary>
     UndoResult? Undo();
 
+    /// <summary>删除末尾一个 Unicode 文本元素。</summary>
+    bool DeleteLastCharacter();
+
     void Clear();
 
     void ReplaceAll(string text);

@@ -1,4 +1,5 @@
 using Netor.Sayinput.Domain.Abstractions;
+using System.Globalization;
 using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Application.Services;
@@ -151,6 +152,52 @@ public sealed class TextBufferService : ITextBufferService
             _clean = string.Empty;
             return new UndoResult(clean, clean.Length);
         }
+    }
+
+    public bool DeleteLastCharacter()
+    {
+        lock (_gate)
+        {
+            if (_editing)
+            {
+                return false;
+            }
+
+            if (_raw.Count > 0)
+            {
+                var last = _raw[^1];
+                var length = LastTextElementLength(last);
+                _raw[^1] = last[..^length];
+                if (_raw[^1].Length == 0)
+                {
+                    _raw.RemoveAt(_raw.Count - 1);
+                }
+
+                return true;
+            }
+
+            if (_clean.Length > 0)
+            {
+                _clean = _clean[..^LastTextElementLength(_clean)];
+                return true;
+            }
+
+            if (_frozen.Length > 0)
+            {
+                _frozen = _frozen[..^LastTextElementLength(_frozen)];
+                _confidence = null;
+                _lowConfidence = false;
+                return true;
+            }
+
+            return false;
+        }
+    }
+
+    private static int LastTextElementLength(string text)
+    {
+        var start = StringInfo.ParseCombiningCharacters(text)[^1];
+        return text.Length - start;
     }
 
     public void Clear()
