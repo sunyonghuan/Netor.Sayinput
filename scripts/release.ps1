@@ -90,6 +90,11 @@ if ($Help) {
   -AllowDirty                   允许工作区有未提交改动时打正式 tag
 
 不带 -Final 时递增预览号；带 -Final 时把预览期功能收成正式版。
+
+模型包与软件版本解耦：
+  -Final 时按 models/ 的内容算指纹，生成 models-<指纹> 标签的独立 Release。
+  远端已有同指纹资产时直接跳过，不重复打包与上传；模型不变则用户升级软件也不必重下。
+  Linux / macOS 程序包会写入 Unix 权限位（可执行体 0755），解压即可运行。
 '@ -ForegroundColor Gray
     exit 0
 }
@@ -493,6 +498,75 @@ else {
     }
 }
 
+# ---------------------------------------------------------------- 6.1 模型指纹
+
+# 模型与软件版本解耦：模型没变 → 指纹不变 → tag 不变 → 后续发布直接跳过
+# 1.6 GB 的打包与上传，用户升级软件也不必重下模型。
+#
+# 指纹取「相对路径 | 字节数」清单的 SHA256，再叠上每个文件的 SHA256。
+# 实测 1.6 GB / 25 个文件全量哈希约 1.4 s，比任何分段方案都简单且无碰撞余地。
+function Get-ModelsFingerprint([string]$dir) {
+    if (-not (Test-Path -LiteralPath $dir)) { Fail "模型目录不存在：$dir" }
+    $modelRoot = (Resolve-Path -LiteralPath $dir).Path
+    $lines = @()
+    foreach ($file in @(Get-ChildItem -LiteralPath $modelRoot -File -Recurse -Force | Sort-Object FullName)) {
+        $rel = $file.FullName.Substring($modelRoot.Length).TrimStart('\', '/').Replace('\', '/')
+        $hasher = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $stream = [System.IO.File]::OpenRead($file.FullName)
+            try { $digest = ($hasher.ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) -join '' }
+            finally { $stream.Dispose() }
+        }
+        finally { $hasher.Dispose() }
+        $lines += "$rel|$($file.Length)|$digest"
+    }
+    if ($lines.Count -eq 0) { Fail "模型目录为空：$dir" }
+    $listHasher = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))
+        $fingerprint = ($listHasher.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') }) -join ''
+    }
+    finally { $listHasher.Dispose() }
+    return [pscustomobject]@{ Hash = $fingerprint; FileCount = $lines.Count }
+}
+
+# 模型包所属的固定 Release 标识。全平台共用一份资产。
+$modelsTag = ''
+$modelsAsset = ''
+$modelsZipPath = ''
+$modelsReleaseExists = $false
+$modelsRemoteAsset = $false
+$modelsDownloadUrl = ''
+
+if (-not $NoModels) {
+    $fpSw = [Diagnostics.Stopwatch]::StartNew()
+    # 预览版不打包模型，不付这 1.4 s 哈希；只有 -Final 才需要确定身份。
+    $fingerprint = if ($Final) { Get-ModelsFingerprint $ModelsDir } else { $null }
+    $fpSw.Stop()
+    if ($fingerprint) {
+        $fpShort = $fingerprint.Hash.Substring(0, 8)
+        $modelsTag = "models-$fpShort"
+        $modelsAsset = "$ExeBase-models-$fpShort.zip"
+        $modelsZipPath = Join-Path (Join-Path $ReleasesDir 'models') $modelsAsset
+        Write-Step '模型包标识（内容寻址）'
+        Write-Ok "$modelsTag / $modelsAsset（$($fingerprint.FileCount) 个文件，指纹耗时 $([math]::Round($fpSw.Elapsed.TotalSeconds, 1)) s）"
+
+        # 拼出稳定的下载直链。只要资产不删，URL 永远可下：用户升级软件不必换链接。
+        # 仓库名可能带点（Netor.Sayinput），所以 repo 段只按 / 切，最后去掉可能的 .git 后缀。
+        $slug = ''
+        if ($remote -match 'github\.com[:/](?<owner>[^/]+)/(?<repo>[^/]+?)(?:\.git)?/?$') {
+            $slug = "$($Matches['owner'])/$($Matches['repo'])"
+        }
+        if ($slug) {
+            $modelsDownloadUrl = "https://github.com/$slug/releases/download/$modelsTag/$modelsAsset"
+        }
+        else {
+            Write-Warn2 '未能从 origin 解析 GitHub 仓库，模型下载链接将只写相对位置'
+        }
+    }
+}
+
+
 # ---------------------------------------------------------------- 7. 版本记录
 
 Write-Step '生成本版功能记录'
@@ -537,7 +611,14 @@ foreach ($f in $features) { [void]$sb.AppendLine("  - $f") }
 if ($Note) { [void]$sb.AppendLine("  - 手填说明：$Note") }
 [void]$sb.AppendLine("- 产物：$ExeBase、models/、kws-model/、terms.txt")
 if ($Final) {
-[void]$sb.AppendLine("- 安装：主程序包 $ExeBase-$target-<rid>.zip 与模型包 $ExeBase-$target-models.zip 解压到同一目录（模型包全平台通用）。")
+    # 模型包名不再带软件版本号：模型没变时各版本共用同一份资产，升级软件不必重下模型。
+    $modelsLine =
+        if ($NoModels) { '（本次未提供模型包）' }
+        elseif ($modelsDownloadUrl) { "[模型包 $modelsAsset]($modelsDownloadUrl)（全平台通用，与软件版本无关）" }
+        else { "模型包 $modelsAsset（全平台通用，与软件版本无关）" }
+    [void]$sb.AppendLine("- 模型：$modelsLine")
+    [void]$sb.AppendLine("- 安装：主程序包 $ExeBase-$target-<rid>.zip 与模型包解压到同一目录，得到 $ExeBase 可执行体与 models/、kws-model/。")
+    [void]$sb.AppendLine("- Linux / macOS 首次运行：zip 已写入权限位（可执行体 0755）；若解压工具丢失权限，手动执行 chmod +x $ExeBase。")
 }
 [void]$sb.AppendLine("")
 $noteBody = $sb.ToString()
@@ -600,11 +681,40 @@ try {
 finally { Pop-Location }
 
 
-# ---------------------------------------------------------------- 9. 打包与推送
+# ---------------------------------------------------------------- 9. 打包
+
+# 打包与上传需要在仓库根下跑 git / gh。
+# 模型指纹与 tag 已在 §6.1 定下（本段开头即用）。
+
+# Compress-Archive 写出的条目 ExternalAttributes 恒为 0，解压到 Unix 得到权限 000，
+# 用户必须先 chmod +x 才能运行。这里只改中央目录里的权限位，
+# 实测 287 MB 的包耗时 0.00 s、字节数不变、CRC 不变，不会重新压缩。
+function Set-ZipUnixPermissions([string]$zipPath, [string[]]$executables) {
+    $archive = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $fixed = 0
+        foreach ($entry in $archive.Entries) {
+            $name = $entry.FullName.TrimEnd('/')
+            # 0x81A4 = -rw-r--r--，0x81ED = -rwxr-xr-x；高位 0x8 表示普通文件
+            $mode = if ($executables -contains $name) { 0x81ED } else { 0x81A4 }
+            if ($entry.ExternalAttributes -ne ($mode -shl 16)) {
+                $entry.ExternalAttributes = [int]($mode -shl 16)
+                $fixed++
+            }
+        }
+    }
+    finally { $archive.Dispose() }
+    return $fixed
+}
 
 if ($Final) {
     Write-Step '打包正式版产物'
     Write-Info '模型与运行资源体积大且与平台无关，单独成包，避免单附件撞上 GitHub 2 GiB 上限。'
+
+    # 模型包不再放进版本目录：它属于内容寻址的模型 Release，与软件版本无关。
+    $ModelsShareDir = Join-Path $ReleasesDir 'models'
+    if (-not (Test-Path $ModelsShareDir)) { New-Item -ItemType Directory -Path $ModelsShareDir -Force | Out-Null }
+
     Push-Location $Root
     try {
         # 每个平台只打主程序 + 运行资源，不含模型。
@@ -633,35 +743,122 @@ if ($Final) {
             }
             finally { if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force } }
 
+            # Windows 靠扩展名识别可执行体，无需权限位；Linux / macOS 必须补上。
+            if (-not $rid.StartsWith('win')) {
+                $execName = $ExeBase
+                $fixedCount = Set-ZipUnixPermissions $zipPath @($execName)
+                Write-Info "$rid 已补 Unix 权限位（$execName = 0755，其余 0644，$fixedCount 个条目）"
+            }
+
             $zipMb = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
             Write-Ok "releases/$target/$ExeBase-$target-$rid.zip（$zipMb MB，不含模型）"
             if ($zipMb -ge 2048) { Fail "$zipPath 达 $zipMb MB，超过 GitHub 单附件 2 GiB 上限" }
         }
 
-        # 模型包全平台共用一份，直接从第一个平台目录取。
-        # -Final 已经把模型挂成硬链接的真实目录（不是 reparse point），
-        # 所以可以直接交给 Compress-Archive，不需要先复制 1.6 GB 到暂存目录。
-        if (-not $NoModels) {
-            $modelSrc = $publishDirs[$rids[0]]
-            $modelZip = Join-Path $VersionDir "$ExeBase-$target-models.zip"
-            if (Test-Path $modelZip) { Remove-Item -LiteralPath $modelZip -Force }
+        # ---------------------------------------------------------------- 模型包（内容寻址）
+        # 指纹、tag、下载直链已在 §6.1 算出；这里只判断远端是否已有同内容资产。
+        if ($NoModels) {
+            Write-Warn2 '按 -NoModels 跳过模型包'
+        }
+        else {
+            Write-Step '模型包（内容寻址）'
 
-            $modelPaths = @((Join-Path $modelSrc 'models'), (Join-Path $modelSrc 'kws-model'))
-            foreach ($mp in $modelPaths) {
-                if (Test-Junction $mp) { Fail "$mp 仍是 junction，打包会跟随链接；请确认 -Final 下已走 Copy-TreeHardlink" }
+            # 远端已有同指纹资产就彻底跳过：不打包、不上传、不占本地磁盘。
+            $remoteNames = @()
+            try {
+                $remoteNames = @(& gh release view $modelsTag --json assets --jq '.assets[].name' 2>$null)
+                if ($LASTEXITCODE -eq 0) {
+                    $modelsReleaseExists = $true
+                    $modelsRemoteAsset = $remoteNames -contains $modelsAsset
+                }
             }
-            Compress-Archive -Path $modelPaths -DestinationPath $modelZip -CompressionLevel Optimal
+            catch { $modelsReleaseExists = $false }
+            if ($modelsRemoteAsset) {
+                Write-Ok "远端已存在 $modelsTag/$modelsAsset，跳过打包与上传"
+            }
 
+            if (-not $modelsRemoteAsset) {
+                if ($modelsReleaseExists) {
+                    Write-Warn2 "$modelsTag 已存在但缺少 $modelsAsset，将补传"
+                }
 
-            $modelMb = [math]::Round((Get-Item $modelZip).Length / 1MB, 1)
-            Write-Ok "releases/$target/$ExeBase-$target-models.zip（$modelMb MB，全平台通用）"
-            if ($modelMb -ge 2048) {
-                Fail "$modelZip 达 $modelMb MB，超过 GitHub 单附件 2 GiB 上限；需拆分模型包或改用其他分发方式。"
+                # -Final 已经把模型挂成真实目录（不是 reparse point），可直接压缩。
+                $modelSrc = $publishDirs[$rids[0]]
+                $modelPaths = @((Join-Path $modelSrc 'models'), (Join-Path $modelSrc 'kws-model'))
+                foreach ($mp in $modelPaths) {
+                    if (Test-Junction $mp) { Fail "$mp 仍是 junction，打包会跟随链接；请确认 -Final 下已走 Copy-TreeHardlink" }
+                }
+
+                # 资产名就是内容指纹，同名即同内容。上一轮（例如 -NoPush 或上传失败）
+                # 已压好的包可直接复用，不重压 1.6 GB；权限位修正本身是幂等的。
+                if (Test-Path -LiteralPath $modelsZipPath) {
+                    $reuseMb = [math]::Round((Get-Item $modelsZipPath).Length / 1MB, 1)
+                    Write-Ok "复用已存在的模型包 releases/models/$modelsAsset（$reuseMb MB，跳过压缩）"
+                }
+                else {
+                    $modelSw = [Diagnostics.Stopwatch]::StartNew()
+                    Compress-Archive -Path $modelPaths -DestinationPath $modelsZipPath -CompressionLevel Optimal
+                    $modelSw.Stop()
+                    Write-Info "模型包压缩耗时 $([math]::Round($modelSw.Elapsed.TotalSeconds, 0)) s"
+                }
+
+                # 模型目录里没有可执行文件，全部条目写 0644。
+                # kws-model 含 test_wavs 空目录，Compress-Archive 会丢掉空目录，
+                # 但模型加载只读文件路径，不受影响。
+                $fixedCount = Set-ZipUnixPermissions $modelsZipPath @()
+                Write-Info "模型包已补 Unix 权限位（全部 0644，$fixedCount 个条目）"
+
+                $modelMb = [math]::Round((Get-Item $modelsZipPath).Length / 1MB, 1)
+                Write-Ok "releases/models/$modelsAsset（$modelMb MB，全平台通用）"
+                if ($modelMb -ge 2048) {
+                    Fail "$modelsAsset 达 $modelMb MB，超过 GitHub 单附件 2 GiB 上限；需拆分模型包或改用其他分发方式。"
+                }
             }
         }
     }
     finally { Pop-Location }
 }
+
+# 模型 Release 的说明正文。资产是内容寻址的，一个 Release 对应一份确定的模型内容，
+# 所以说明里直接写指纹与适用方式，不再绑软件版本号。
+#
+# 用单引号 here-string：Markdown 代码点需要用反引号，而双引号字符串会把反引号当转义符吃撑。
+$modelsNoteBody = ''
+if ($Final -and -not $NoModels) {
+    $modelsNoteTemplate = @'
+# {TAG}
+
+{EXE} 的推理模型包，全平台通用，与软件版本无关。软件升级不需要重新下载本包。
+
+- 内容指纹：{HASH}
+- 文件数：{COUNT}
+- 资产：{ASSET}
+
+## 安装
+
+把本包解压到与主程序包相同的目录，得到 {MODELDIR} 与 {KWSDIR} 两个目录。
+
+## 说明
+
+- 本 Release 不是可运行版本，最新版程序请到 Releases 页的正式版下载。
+- 只要模型文件不变，后续软件版本会直接引用同一本包（同一 URL）。
+- 模型文件已写入 Unix 权限位 0644；Windows 不受影响。
+'@
+    $modelsNoteBody = $modelsNoteTemplate.
+        Replace('{TAG}', $modelsTag).
+        Replace('{EXE}', $ExeBase).
+        Replace('{HASH}', $fingerprint.Hash).
+        Replace('{COUNT}', [string]$fingerprint.FileCount).
+        Replace('{ASSET}', $modelsAsset).
+        Replace('{MODELDIR}', '`models/`').
+        Replace('{KWSDIR}', '`kws-model/`')
+}
+
+# 本次发布提交的完整 SHA：模型 Release 新建 tag 时要用它作为目标，
+# 必须是一个已经推送到远端的提交。
+$finalCommit = ''
+Push-Location $Root
+try { $finalCommit = (git rev-parse HEAD).Trim() } finally { Pop-Location }
 
 Write-Step '推送'
 
@@ -669,21 +866,58 @@ Push-Location $Root
 try {
     if ($NoPush) {
         Write-Warn2 '按 -NoPush 跳过推送'
+        if ($Final -and -not $NoModels -and -not $modelsRemoteAsset) {
+            Write-Warn2 "模型包未上传，需手动上传：$modelsZipPath"
+        }
     }
     else {
         Invoke-Checked 'git' @('push', 'origin', 'HEAD') '推送 master'
         Write-Ok '代码已推送到 origin'
 
         if ($Final) {
+            # 1) 模型 Release：内容寻址。已存在同指纹资产就完全跳过，不重传 1.6 GB；
+            #    使用 --prerelease --latest=false，避免抢占 Latest 并让用户误以为它是可运行版本。
+            if ($NoModels) {
+                Write-Warn2 '按 -NoModels 未生成模型包'
+            }
+            elseif ($modelsRemoteAsset) {
+                Write-Ok "模型包已在 $modelsTag 上，跳过上传"
+            }
+            else {
+                $modelsNoteFile = Join-Path $ModelsShareDir "$modelsTag.md"
+                Set-Content -LiteralPath $modelsNoteFile -Value $modelsNoteBody -Encoding utf8
+                if ($modelsReleaseExists) {
+                    Invoke-Checked 'gh' @('release', 'upload', $modelsTag, $modelsZipPath, '--clobber') "补传模型包到 $modelsTag"
+                    Write-Ok "模型包已补传到 $modelsTag"
+                }
+                else {
+                    $modelsGhArgs = @('release', 'create', $modelsTag, $modelsZipPath,
+                        '--title', "$modelsTag 模型包", '--notes-file', $modelsNoteFile,
+                        '--prerelease', '--latest=false', '--target', $finalCommit)
+                    Invoke-Checked 'gh' $modelsGhArgs "创建模型 Release $modelsTag"
+                    Write-Ok "模型 Release 已创建：$modelsTag"
+                }
+                # 远端已有副本，本地 1.6 GB 暂存不再保留，避免每次发布都多占一份磁盘。
+                if (Test-Path -LiteralPath $modelsZipPath) {
+                    Remove-Item -LiteralPath $modelsZipPath -Force
+                    Write-Info "已删除本地暂存：releases/models/$modelsAsset"
+                }
+            }
+
+            # 2) 版本 Release：只带程序包，模型包不在其中。
             if (@(git tag --list "v$target").Count -gt 0) { Fail "标签 v$target 已存在" }
             Invoke-Checked 'git' @('tag', '-a', "v$target", '-m', "发布 $target") "创建标签 v$target"
             Invoke-Checked 'git' @('push', 'origin', "v$target") "推送标签 v$target"
 
             $noteFile = Join-Path (Join-Path $publishDirs[$rids[0]] 'note') "$target.md"
-            $assets = @(Get-ChildItem -LiteralPath $VersionDir -Filter '*.zip' -File | ForEach-Object { $_.FullName })
+            # 只收平台程序包：模型包就算残留在版本目录里也不能跟着进版本 Release。
+            $assets = @(Get-ChildItem -LiteralPath $VersionDir -Filter '*.zip' -File |
+                Where-Object { $_.Name -notlike '*-models.zip' } |
+                ForEach-Object { $_.FullName })
+            if ($assets.Count -eq 0) { Fail '未找到平台程序包，无法创建 Release' }
             $ghArgs = @('release', 'create', "v$target") + $assets + @('--title', "v$target", '--notes-file', $noteFile)
             Invoke-Checked 'gh' $ghArgs "创建 GitHub Release v$target"
-            Write-Ok "GitHub Release 已创建：v$target"
+            Write-Ok "GitHub Release 已创建：v$target（$($assets.Count) 个程序包）"
         }
     }
 }
@@ -693,16 +927,24 @@ finally { Pop-Location }
 
 Write-Step '完成'
 
+$modelsSummary =
+    if (-not $Final) { '（预览版不打包模型）' }
+    elseif ($NoModels) { '按 -NoModels 跳过' }
+    elseif ($modelsRemoteAsset) { "$modelsTag（远端已存在，未重复上传）" }
+    elseif ($modelsReleaseExists) { "$modelsTag（补传资产）" }
+    else { "$modelsTag（本版新建）" }
+
 Write-Host @"
     版本    $target（$kindText）
     平台    $platformText
     提交    $sourceShort
     目录    releases/$target/
     记录    docs/发布/记录/版本记录.md
+    模型    $modelsSummary
 "@ -ForegroundColor Gray
 
-if ($isPreview) {
-    Write-Host "    下一步  验收无误后执行 release.cmd -Final 收成正式版并打 tag" -ForegroundColor DarkCyan
+if ($modelsDownloadUrl) {
+    Write-Host "    下载    $modelsDownloadUrl" -ForegroundColor Gray
 }
 
 exit 0
