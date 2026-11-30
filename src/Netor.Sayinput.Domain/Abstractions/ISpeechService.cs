@@ -12,6 +12,9 @@ public interface ISpeechService
     /// <summary>播报并等待这一条结束。被挤出队列或被打断时也结束，不抛异常。</summary>
     Task SpeakAsync(string text, CancellationToken cancellationToken);
 
+    /// <summary>后台合成并放入内存缓存，但不播放。</summary>
+    Task PreloadAsync(IEnumerable<string> texts, CancellationToken cancellationToken);
+
     /// <summary>立即停止当前播放并清空等待队列。</summary>
     void CancelAll();
 

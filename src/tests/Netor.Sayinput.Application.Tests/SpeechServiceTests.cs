@@ -21,6 +21,19 @@ public sealed class SpeechServiceTests
     }
 
     [TestMethod]
+    public async Task PreloadedWakeCues_AreReusedOnFirstPlayback()
+    {
+        var synth = new GateSynth();
+        await using var service = Create(synth, new GatePlayer(), new RecordingEcho());
+        string[] cues = ["我来了", "我在"];
+        await service.PreloadAsync(cues, CancellationToken.None);
+        Assert.AreEqual(2, synth.Calls);
+        foreach (var cue in cues)
+            await service.SpeakAsync(cue, CancellationToken.None);
+        Assert.AreEqual(2, synth.Calls);
+    }
+
+    [TestMethod]
     public async Task SameText_UsesCache()
     {
         var synth = new GateSynth();
@@ -267,6 +280,8 @@ public sealed class SpeechServiceTests
             Items.Add((text, priority));
 
         public Task SpeakAsync(string text, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task PreloadAsync(IEnumerable<string> texts, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public void CancelAll()
         {

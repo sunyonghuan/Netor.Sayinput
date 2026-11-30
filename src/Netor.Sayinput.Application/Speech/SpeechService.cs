@@ -74,6 +74,25 @@ public sealed partial class SpeechService : ISpeechService, IAsyncDisposable
         return utterance?.Done ?? Task.CompletedTask;
     }
 
+    public async Task PreloadAsync(IEnumerable<string> texts, CancellationToken cancellationToken)
+    {
+        foreach (var text in texts ?? Array.Empty<string>())
+        {
+            if (string.IsNullOrWhiteSpace(text) || !IsEnabled)
+                continue;
+
+            var item = new Utterance(text.Trim(), CuePriority.Low, Interlocked.Increment(ref _sequence), cancellationToken);
+            try
+            {
+                _ = await GetAudioAsync(item, Volatile.Read(ref _generation)).ConfigureAwait(false);
+            }
+            finally
+            {
+                item.Finish();
+            }
+        }
+    }
+
     public void CancelAll()
     {
         List<Utterance> pending;
