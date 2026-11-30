@@ -3,13 +3,18 @@
                xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
                x:Class="Netor.Sayinput.Desktop.Dialogs.ConfirmWindow"
                Title="确认"
-               Width="420"
-               SizeToContent="Height"
+               SizeToContent="WidthAndHeight"
+               MinWidth="320"
+               MinHeight="0"
+               MaxWidth="460"
                WindowStartupLocation="CenterOwner"
                CanResize="False">
-  <StackPanel Margin="20" Spacing="16">
-    <TextBlock x:Name="MessageText" TextWrapping="Wrap" AutomationProperties.Name="确认说明" />
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+  <StackPanel Margin="18,16" Spacing="12">
+    <TextBlock x:Name="MessageText"
+               TextWrapping="Wrap"
+               MaxWidth="424"
+               AutomationProperties.Name="确认说明" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
       <arc:Button Content="取消" Click="Cancel_Click" AutomationProperties.Name="取消" />
       <arc:Button Content="确认" Click="Confirm_Click" AutomationProperties.Name="确认" />
     </StackPanel>
