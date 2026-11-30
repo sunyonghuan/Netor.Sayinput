@@ -223,7 +223,7 @@ public sealed partial class DesktopSession : IDisposable
         }
 
         var screen = _overlay.Screens.ScreenFromWindow(_overlay) ?? _overlay.Screens.Primary;
-        if (screen is null || _panel.Bounds.Width < 1 || _overlay.Bounds.Width < 1)
+        if (screen is null || _panel.Bounds.Width < 1)
         {
             return;
         }
@@ -235,8 +235,8 @@ public sealed partial class DesktopSession : IDisposable
             span,
             _overlay.Position.X,
             _overlay.Position.Y,
-            OverlayGeometry.Physical((int)Math.Round(_overlay.Bounds.Width), scale),
-            OverlayGeometry.Physical((int)Math.Round(_overlay.Bounds.Height), scale),
+            OverlayGeometry.Physical((int)Math.Round(_overlay.Width), scale),
+            OverlayGeometry.Physical((int)Math.Round(_overlay.Height), scale),
             OverlayGeometry.Physical((int)Math.Round(_panel.Bounds.Width), scale),
             OverlayGeometry.Physical((int)Math.Round(_panel.Bounds.Height), scale),
             scale);

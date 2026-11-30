@@ -43,7 +43,7 @@ public partial class OverlayWindow : Window
             var reduce = MotionPreference.Reduce(viewModel.Settings.Ui.ReduceMotion, viewModel.Settings.Draft.PanelFontPx);
             Capsule.Apply(viewModel, reduce);
             Capsule.Advance(seconds);
-            IsVisible = viewModel.Settings.Draft.OverlayEnabled;
+            IsVisible = viewModel.Settings.Draft.OverlayEnabled && !(viewModel.Settings.Draft.PanelEnabled && viewModel.HasPanelContent);
             FitWidth();
             FrameAdvanced?.Invoke(this, seconds);
         }

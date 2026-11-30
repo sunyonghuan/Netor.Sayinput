@@ -1,9 +1,6 @@
 namespace Netor.Sayinput.Desktop.Shell;
 
-/// <summary>
-/// 面板默认在胶囊左侧展开，右缘对齐胶囊左缘。
-/// 左侧放不下时改贴工作区左缘（05 §3.1）。坐标都是物理像素。
-/// </summary>
+/// <summary>面板玻璃卡片中心与胶囊中心重合，透明阴影区域也计入工作区限位。</summary>
 public static class PanelGeometry
 {
     public static (int X, int Y, bool PinnedLeft) Place(
@@ -16,33 +13,12 @@ public static class PanelGeometry
         int panelHeight,
         double scale)
     {
-        var gap = OverlayGeometry.Physical(8, scale);
-        var edge = OverlayGeometry.Physical(12, scale);
-        var x = capsuleX - gap - panelWidth;
-        var pinnedLeft = x < area.X + edge;
-        if (pinnedLeft)
-        {
-            x = area.X + edge;
-        }
-
-        var maxX = area.Right - edge - panelWidth;
-        if (x > maxX)
-        {
-            x = Math.Max(area.X + edge, maxX);
-        }
-
-        var y = capsuleY - gap - panelHeight;
-        var maxY = area.Bottom - edge - panelHeight;
-        if (y > maxY)
-        {
-            y = maxY;
-        }
-
-        if (y < area.Y + edge)
-        {
-            y = area.Y + edge;
-        }
-
-        return (x, y, pinnedLeft);
+        // PanelWindow.Glass 的留白不对称，窗口坐标需要修正才能让玻璃中心对准胶囊中心。
+        var topInset = OverlayGeometry.Physical(18, scale);
+        var bottomInset = OverlayGeometry.Physical(32, scale);
+        var x = capsuleX + (capsuleWidth - panelWidth) / 2;
+        var y = capsuleY + (capsuleHeight - panelHeight) / 2 + (bottomInset - topInset) / 2;
+        return (Math.Clamp(x, area.X, Math.Max(area.X, area.Right - panelWidth)),
+            Math.Clamp(y, area.Y, Math.Max(area.Y, area.Bottom - panelHeight)), x < area.X);
     }
 }
