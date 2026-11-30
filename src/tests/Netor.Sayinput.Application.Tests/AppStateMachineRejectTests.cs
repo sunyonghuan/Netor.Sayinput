@@ -169,8 +169,8 @@ public sealed class AppStateMachineRejectTests
         hot.Transition(new WarmupFailedEvent(1, "retry"));
         var second = hot.Transition(new WakeWordDetectedEvent("小月", true));
 
-        Assert.AreEqual("我来了", Assert.IsInstanceOfType<SpeakEffect>(first.Effects[1]).Text);
-        Assert.AreEqual("我在", Assert.IsInstanceOfType<SpeakEffect>(second.Effects[1]).Text);
+        Assert.IsTrue(AppStateMachine.HotWakeCues.Contains(Assert.IsInstanceOfType<SpeakEffect>(first.Effects[1]).Text));
+        Assert.IsTrue(AppStateMachine.HotWakeCues.Contains(Assert.IsInstanceOfType<SpeakEffect>(second.Effects[1]).Text));
     }
 
     [TestMethod]

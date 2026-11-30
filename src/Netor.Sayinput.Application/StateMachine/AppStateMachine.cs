@@ -13,10 +13,9 @@ public sealed class AppStateMachine
     public const string WarmupFailedCue = "模型加载失败，请检查运行环境。";
     public const string EnterReminderCue = "提醒模式，请说";
 
-    private static readonly string[] HotWakeCues = ["我来了", "我在"];
+    public static IReadOnlyList<string> HotWakeCues { get; } = Array.AsReadOnly(new[] { "我来了", "我在" });
 
     private AppStateSnapshot _current = new();
-    private int _hotCueIndex;
 
     public AppStateSnapshot Current => _current;
 
@@ -37,6 +36,10 @@ public sealed class AppStateMachine
     public long? WarmupToken { get; private set; }
 
     internal WarmupSource WarmupSourceKind { get; private set; } = WarmupSource.None;
+
+    /// <summary>模型加载已确认失败且已播报过失败提示，之后不再重复播报同一句。</summary>
+    private bool _warmupFailureAnnounced;
+
 
 
     public bool PttGate { get; private set; }
@@ -60,9 +63,16 @@ public sealed class AppStateMachine
         var nextSnapshot = evt.Apply(_current) with { Status = next };
         var effects = rule.Effects?.Invoke(this, evt, nextSnapshot) ?? [];
         if (evt is WarmupCompletedEvent)
+        {
             nextSnapshot = nextSnapshot with { IsModelLoaded = true };
+            _warmupFailureAnnounced = false;
+        }
+
         if (evt is WarmupFailedEvent || effects.Any(effect => effect is UnloadModelEffect))
+        {
             nextSnapshot = nextSnapshot with { IsModelLoaded = false };
+        }
+
         ApplyEpisode(next);
         _current = nextSnapshot;
         return new TransitionResult(true, previous, next, effects, rule.Terminate);
@@ -104,6 +114,18 @@ public sealed class AppStateMachine
 
     internal void MarkWarmupSource(WarmupSource source) => WarmupSourceKind = source;
 
+    /// <summary>首次失败返回 true 并记下已播报，之后连续失败返回 false，避免重复播报。</summary>
+    internal bool TakeWarmupFailureAnnouncement()
+    {
+        if (_warmupFailureAnnounced)
+        {
+            return false;
+        }
+
+        _warmupFailureAnnounced = true;
+        return true;
+    }
+
 
 
     internal string NextWakeCue(bool modelLoaded)
@@ -111,9 +133,7 @@ public sealed class AppStateMachine
         if (!modelLoaded)
             return ColdWakeCue;
 
-        var cue = HotWakeCues[_hotCueIndex];
-        _hotCueIndex ^= 1;
-        return cue;
+        return HotWakeCues[Random.Shared.Next(HotWakeCues.Count)];
     }
 
     internal PipelineEffect[] InjectionEffects() =>

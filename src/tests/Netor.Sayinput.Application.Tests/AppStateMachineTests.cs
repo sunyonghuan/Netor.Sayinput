@@ -161,7 +161,7 @@ public sealed class AppStateMachineTests
     }
 
     [TestMethod]
-    public void WarmupCompleted_WakeSource_SpeaksAndListens()
+    public void WarmupCompleted_WakeSource_OpensGateAndListens()
     {
         var machine = new AppStateMachine();
         machine.Transition(new RuntimeCheckPassedEvent());
@@ -170,9 +170,10 @@ public sealed class AppStateMachineTests
         var result = machine.Transition(new WarmupCompletedEvent(7, 12));
 
         Assert.IsTrue(result.Accepted);
-        Assert.IsTrue(result.Accepted);
         Assert.AreEqual(AppState.Listening, result.Next);
-        AssertEffectNames(result.Effects, "Speak", "WarmupCompleted-Wake");
+        // 唤醒路径已经在 WakeWordDetectedEvent 中播报「我来了/我在」，预热完成不再叠一句
+        // 「模型加载完成」，只开闸放行后续语音。
+        AssertEffectNames(result.Effects, "StartAudioCapture+OpenPttGate", "WarmupCompleted-Wake");
     }
 
     [TestMethod]
@@ -221,6 +222,65 @@ public sealed class AppStateMachineTests
 
 
 
+
+    [TestMethod]
+    [DataRow(AppState.Transcribing)]
+    [DataRow(AppState.Polishing)]
+    [DataRow(AppState.Injecting)]
+    public void IdleTimeout_InterruptsActiveWork(AppState state)
+    {
+        var machine = StateMachineSamples.Reach(state);
+        var result = machine.Transition(new IdleTimeoutEvent("test"));
+        Assert.IsTrue(result.Accepted);
+        Assert.AreEqual(AppState.Sleeping, result.Next);
+        Assert.IsTrue(result.Effects.Any(effect => effect is ClearBufferEffect));
+        Assert.IsTrue(result.Effects.Any(effect => effect is OpenPttGateEffect(false)));
+    }
+
+    [TestMethod]
+    [DataRow(AppState.Listening)]
+    [DataRow(AppState.Transcribing)]
+    [DataRow(AppState.Polishing)]
+    [DataRow(AppState.Injecting)]
+    public void CancelSession_ClearsDraftAndClosesCapture(AppState state)
+    {
+        var machine = StateMachineSamples.Reach(state);
+        var result = machine.Transition(new SessionCancelledEvent("test"));
+        Assert.IsTrue(result.Accepted);
+        Assert.AreEqual(AppState.Sleeping, result.Next);
+        Assert.IsTrue(result.Effects.Any(effect => effect is ClearBufferEffect));
+        Assert.IsTrue(result.Effects.Any(effect => effect is OpenPttGateEffect(false)));
+    }
+    [TestMethod]
+    public void WarmupFailed_FirstFailureSpeaks_ThenDeduplicates()
+    {
+        // 模型加载确认失败后只播报一次“模型加载失败”，之后连续失败不再重复播报，
+        // 直到模型成功加载（WarmupCompleted）重置后下次失败才再次播报。
+        var machine = new AppStateMachine();
+        machine.Transition(new RuntimeCheckPassedEvent());
+
+        machine.Transition(new WarmupRequestedEvent());
+        var first = machine.Transition(new WarmupFailedEvent(1, "fail"));
+        Assert.IsTrue(first.Accepted);
+        Assert.AreEqual(AppState.Sleeping, first.Next);
+        AssertEffectNames(first.Effects, "Speak", "first-failure");
+
+        machine.Transition(new WarmupRequestedEvent());
+        var second = machine.Transition(new WarmupFailedEvent(2, "fail"));
+        Assert.IsTrue(second.Accepted);
+        Assert.AreEqual(AppState.Sleeping, second.Next);
+        Assert.HasCount(0, second.Effects);
+
+        // 成功加载后重置去重状态。
+        machine.Transition(new WarmupRequestedEvent());
+        var completed = machine.Transition(new WarmupCompletedEvent(3, 5));
+        Assert.AreEqual(AppState.Sleeping, completed.Next);
+
+        machine.Transition(new WarmupRequestedEvent());
+        var afterSuccess = machine.Transition(new WarmupFailedEvent(4, "fail"));
+        Assert.IsTrue(afterSuccess.Accepted);
+        AssertEffectNames(afterSuccess.Effects, "Speak", "failure-after-success");
+    }
 
     private static void AssertEffectNames(IReadOnlyList<PipelineEffect> actual, string expected, string id)
     {
