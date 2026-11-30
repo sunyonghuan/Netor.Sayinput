@@ -278,9 +278,14 @@ function Assert-TargetBinary([string]$exePath, [string]$rid) {
     if ($read -lt 32) { Fail "$rid 可执行体过小，无法判定格式" }
 
     $want = if ($rid.StartsWith('linux')) { 'ELF' } elseif ($rid.StartsWith('osx')) { 'MachO' } else { 'PE' }
-    $isElf   = $buf[0] -eq 0x7F -and $buf[1] -eq 0x45 -and $buf[2] -eq 0x4C -and $buf[3] -eq 0x46
-    $isMachO = ([BitConverter]::ToUInt32($buf, 0) -eq 0xFEEDFACF) -or ([BitConverter]::ToUInt32($buf, 0) -eq 0xFEEDFACE)
-    $isPE    = $buf[0] -eq 0x4D -and $buf[1] -eq 0x5A
+
+    # 一律按字节判定，不碰大十六进制字面量：PowerShell 的 0x 字面量超过 Int32.MaxValue 会变成负数
+    # （0xFEEDFACF 实为 -17958193），与 ToUInt32 的无符号结果相减永远不等，实测踩过这个坑。
+    $isElf = $buf[0] -eq 0x7F -and $buf[1] -eq 0x45 -and $buf[2] -eq 0x4C -and $buf[3] -eq 0x46
+    # CF FA ED FE = Mach-O 64 位小端；CA FE BA BE = Mach-O 通用二进制(fat)。
+    $isMachO = ($buf[0] -eq 0xCF -and $buf[1] -eq 0xFA -and $buf[2] -eq 0xED -and $buf[3] -eq 0xFE) -or
+               ($buf[0] -eq 0xCA -and $buf[1] -eq 0xFE -and $buf[2] -eq 0xBA -and $buf[3] -eq 0xBE)
+    $isPE = $buf[0] -eq 0x4D -and $buf[1] -eq 0x5A
 
     switch ($want) {
         'ELF' {
@@ -292,7 +297,10 @@ function Assert-TargetBinary([string]$exePath, [string]$rid) {
             return "ELF $arch"
         }
         'MachO' {
-            if (-not $isMachO) { Fail "$rid 产物不是 Mach-O" }
+            if (-not $isMachO) {
+                Fail "$rid 产物不是 Mach-O（实际文件头 $((($buf[0..3]) | ForEach-Object { $_.ToString('X2') }) -join ' ')）"
+            }
+            # cpuType 取值都小于 Int32.MaxValue（arm64=0x0100000C、x86_64=0x01000007），可直接比较。
             $cpu = [BitConverter]::ToUInt32($buf, 4)
             $arch = if ($cpu -eq 0x0100000C) { 'arm64' } elseif ($cpu -eq 0x01000007) { 'x86_64' } else { "cpu=0x$($cpu.ToString('X8'))" }
             $expectArch = if ($rid -eq 'osx-arm64') { 'arm64' } else { 'x86_64' }
