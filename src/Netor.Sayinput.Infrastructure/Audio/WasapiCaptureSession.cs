@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Netor.Sayinput.Domain.Models;
 
@@ -193,6 +194,15 @@ internal sealed class WasapiCaptureSession : IDisposable
         return guid == new Guid("00000003-0000-0010-8000-00aa00389b71");
     }
 
+    // AOT 裁剪下 COM 接口成员无法由调用图推断，用 DynamicDependency 显式保留后，
+    // 调用点不再存在真实的裁剪风险，因此抑制 IL2050（BuiltInComInteropSupport 已开启）。
+    [UnconditionalSuppressMessage("Trimming", "IL2050", Justification = "BuiltInComInteropSupport 已开启，COM 接口成员已由 DynamicDependency 保留。")]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IMMDeviceEnumerator))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IMMDeviceCollection))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IMMDevice))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IAudioClient))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IAudioCaptureClient))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IPropertyStore))]
     private static IMMDeviceEnumerator CreateEnumerator()
     {
         var clsid = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
@@ -206,6 +216,9 @@ internal sealed class WasapiCaptureSession : IDisposable
         return enumerator;
     }
 
+    // AOT 裁剪下 COM 接口类型由 CreateEnumerator 上的 DynamicDependency 保留，
+    // 这里只需抑制 P/Invoke 签名本身的 IL2050（BuiltInComInteropSupport 已开启）。
+    [UnconditionalSuppressMessage("Trimming", "IL2050", Justification = "BuiltInComInteropSupport 已开启，COM 接口成员由 CreateEnumerator 上的 DynamicDependency 保留。")]
     [DllImport("ole32.dll")]
     private static extern int CoCreateInstance(ref Guid clsid, nint outer, uint context, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IMMDeviceEnumerator enumerator);
 
