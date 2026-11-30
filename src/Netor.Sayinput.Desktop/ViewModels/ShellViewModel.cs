@@ -52,7 +52,7 @@ public sealed partial class ShellViewModel : Bindable
         _historyDays = HistoryIndex.Load(historyDirectory, "");
         OpenMainCommand = new RelayCommand(() => OpenMainRequested?.Invoke(this, EventArgs.Empty));
         SendCommand = new RelayCommand(RequestSend);
-        PolishCommand = new RelayCommand(RequestPolish);
+        PolishCommand = new AsyncRelayCommand(RequestPolishAsync);
         ClearCommand = new RelayCommand(Clear);
         CopyCommand = new AsyncRelayCommand(CopyAsync);
         BeginEditCommand = new RelayCommand(BeginEdit);
@@ -147,15 +147,13 @@ public sealed partial class ShellViewModel : Bindable
 
     public string ThemeLabel => ShellPages.Theme(IsDark);
 
-    public string PanelStatus => IsCapturing ? ShellPages.SpeakingPanelStatus : ShellPages.Panel(IsTranscribing, HasPanelContent);
-
     public string StatusTip => TrayGlyph.Tip(Status, IsSpeaking, ShellPages.InputMode(Settings.Draft.InputModeIndex == 1));
 
     public RelayCommand OpenMainCommand { get; }
 
     public RelayCommand SendCommand { get; }
 
-    public RelayCommand PolishCommand { get; }
+    public AsyncRelayCommand PolishCommand { get; }
 
     public RelayCommand ClearCommand { get; }
 
@@ -186,7 +184,11 @@ public sealed partial class ShellViewModel : Bindable
 
     public bool IsTranscribing => _status is AppState.Transcribing or AppState.Polishing or AppState.Injecting;
 
-    public bool IsCapturing => _speaking || _status is AppState.Listening or AppState.Transcribing;
+    public bool IsWorking => _status is AppState.Listening or AppState.Transcribing or AppState.Polishing or AppState.Injecting;
+
+    public bool IsCapturing => _speaking
+        || _status == AppState.Transcribing
+        || IsVoiceWakeListening;
 
 
     public bool IsDegraded => _status is AppState.Degraded or AppState.Faulted;
@@ -205,6 +207,9 @@ public sealed partial class ShellViewModel : Bindable
 
     public bool HasPanelContent =>
         !string.IsNullOrWhiteSpace(_frozen) || !string.IsNullOrWhiteSpace(_clean) || !string.IsNullOrWhiteSpace(_raw) || IsCapturing;
+
+    private bool IsVoiceWakeListening =>
+        _status == AppState.Listening && Settings.Current.InputMode == InputMode.VoiceWake;
 
     public int CharCount => (_frozen + _clean + _raw).Length;
 
@@ -234,6 +239,8 @@ public sealed partial class ShellViewModel : Bindable
             OnPropertyChanged(nameof(IsIdle));
             OnPropertyChanged(nameof(IsWarming));
             OnPropertyChanged(nameof(IsTranscribing));
+            OnPropertyChanged(nameof(IsWorking));
+            OnPropertyChanged(nameof(PanelTextBrush));
             OnPropertyChanged(nameof(IsDegraded));
             OnPropertyChanged(nameof(IsCapturing));
             OnPropertyChanged(nameof(PanelStatus));
@@ -264,18 +271,18 @@ public sealed partial class ShellViewModel : Bindable
         _ingress.TryPost(new SendRequestedEvent(enter, SendSource.PanelButton, Guid.NewGuid().ToString("N")));
     }
 
-    private void RequestPolish()
+    private async Task RequestPolishAsync()
     {
         if (!Enum.TryParse<PolishMode>(Settings.Draft.PolishMode, out var mode))
         {
             mode = PolishMode.Light;
         }
 
-        _ = PolishCoreAsync(mode);
-    }
+        if (_editing || _machine.Current.Status is AppState.Transcribing or AppState.Polishing or AppState.Injecting)
+        {
+            return;
+        }
 
-    private async Task PolishCoreAsync(PolishMode mode)
-    {
         try
         {
             await _buffer.PolishAsync(mode, CancellationToken.None).ConfigureAwait(true);
@@ -330,14 +337,29 @@ public sealed partial class ShellViewModel : Bindable
 
     private void CancelEdit() => CommitEdit(false);
 
-    private void RequestSleep() => _ingress.TryPost(new IdleTimeoutEvent("tray"));
-
-    private void ToggleSpeech()
+    private void RequestSleep()
     {
-        _speechPaused = !_speechPaused;
-        OnPropertyChanged(nameof(SpeechPaused));
+        if (_machine.Current.Status == AppState.Listening)
+        {
+            _ingress.TryPost(new IdleTimeoutEvent("tray"));
+        }
     }
 
+    private async void ToggleSpeech()
+    {
+        var current = Settings.Current;
+        var next = current with { TtsEnabled = !current.TtsEnabled };
+        try
+        {
+            await Settings.SaveOptionsAsync(next, CancellationToken.None).ConfigureAwait(true);
+            _speechPaused = !next.TtsEnabled;
+            OnPropertyChanged(nameof(SpeechPaused));
+        }
+        catch (Exception)
+        {
+            // 保存失败时保持现状。
+        }
+    }
     private void RefreshHistory()
     {
         _historyDays = HistoryIndex.Load(_historyDirectory, _historyQuery);
@@ -350,6 +372,7 @@ public sealed partial class ShellViewModel : Bindable
         IsDark = dark;
         OnPropertyChanged(nameof(ThemeLabel));
         Chrome.Apply(dark, Settings.Ui);
+        OnPropertyChanged(nameof(PanelTextBrush));
     }
 
     private void ToggleTheme()
