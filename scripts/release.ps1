@@ -530,7 +530,10 @@ $sb = [System.Text.StringBuilder]::new()
 [void]$sb.AppendLine("- 本版功能与改动：")
 foreach ($f in $features) { [void]$sb.AppendLine("  - $f") }
 if ($Note) { [void]$sb.AppendLine("  - 手填说明：$Note") }
-[void]$sb.AppendLine("- 产物：Netor.Sayinput.Desktop$(if ($isPreview -or $Final) { '' })、models/、kws-model/、terms.txt")
+[void]$sb.AppendLine("- 产物：Netor.Sayinput.Desktop、models/、kws-model/、terms.txt")
+if ($Final) {
+    [void]$sb.AppendLine("- 安装：主程序包 Netor.Sayinput-$target-<rid>.zip 与模型包 Netor.Sayinput-$target-models.zip 解压到同一目录（模型包全平台通用）。")
+}
 [void]$sb.AppendLine("")
 $noteBody = $sb.ToString()
 
