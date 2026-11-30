@@ -10,6 +10,8 @@ public sealed record AsrOptions
     public int MaxConcurrency { get; init; } = 1;
     public ComputeBackend Backend { get; init; } = ComputeBackend.Auto;
     public int GpuLayers { get; init; } = 99;
+    public string? DeviceId { get; init; }
+    public int CpuThreads { get; init; } = 0;
     public double MinConfidence { get; init; } = 0.6;
     public bool ChineseEnglishOnly { get; init; } = true;
     public string Language { get; init; } = "Chinese";
