@@ -218,6 +218,37 @@ Write-Step "发布到 releases/$target"
 
 # ---------------------------------------------------------------- 5. 逐平台 AOT 发布
 
+function Trim-PublishDir([string]$outDir, [string]$rid) {
+    # LLamaSharp / sherpa 把全部平台的原生库都放进 runtimes/，且 PDB 不受 DebugType=none 控制。
+    # 发布目录只保留目标平台，否则 win-x64 单包会多背 600MB+ 无用资产。
+    $before = (Get-ChildItem -LiteralPath $outDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
+
+    $runtimes = Join-Path $outDir 'runtimes'
+    if (Test-Path $runtimes) {
+        # linux 目标同时需要 glibc 与 musl 变体；其余只留同名 RID。
+        $keep = @($rid)
+        if ($rid.StartsWith('linux-', [StringComparison]::Ordinal)) {
+            $keep += ($rid -replace '^linux-', 'linux-musl-')
+        }
+
+        Get-ChildItem -LiteralPath $runtimes -Directory | Where-Object { $keep -notcontains $_.Name } | ForEach-Object {
+            Remove-Item -LiteralPath $_.FullName -Recurse -Force
+        }
+        Write-Info "runtimes/ 保留：$($keep -join ', ')"
+    }
+
+    # PDB 只是调试符号，运行不需要；第三方包会随内容目录带进来。
+    $pdbs = Get-ChildItem -LiteralPath $outDir -Recurse -File -Filter '*.pdb' -ErrorAction SilentlyContinue
+    if ($pdbs) {
+        $pdbs | Remove-Item -Force
+        Write-Info "移除 PDB $($pdbs.Count) 个"
+    }
+
+    $after = (Get-ChildItem -LiteralPath $outDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
+    $saved = [math]::Round(($before - $after) / 1MB, 1)
+    Write-Ok "$rid 已裁剪非目标平台资产与 PDB，节省 $saved MB，现 $([math]::Round($after / 1MB, 1)) MB"
+}
+
 function Publish-Rid([string]$rid) {
     $outDir = Join-Path $VersionDir $rid
     if (Test-Path $outDir) { Remove-Item -LiteralPath $outDir -Recurse -Force }
@@ -251,7 +282,9 @@ function Publish-Rid([string]$rid) {
     if ($aotMarkers.Count -gt 0) {
         Fail "$rid 产物含托管运行时/程序集（$($aotMarkers.Name -join ', ')），不是真正的 Native AOT 输出"
     }
+
     Write-Ok "$rid 已产出 AOT 可执行体（$([math]::Round((Get-Item $exePath).Length / 1MB, 1)) MB）"
+    Trim-PublishDir $outDir $rid
     return $outDir
 }
 

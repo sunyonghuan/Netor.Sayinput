@@ -5,25 +5,34 @@ namespace Netor.Sayinput.Infrastructure.Audio;
 /// <summary>从 WASAPI 属性库读取端点友好名。枚举本身只有 ID。</summary>
 internal static class WasapiDeviceName
 {
-    public static string Read(IMMDevice device)
+    public static string Read(nint device)
     {
         try
         {
-            device.OpenPropertyStore(0, out var store);
-            var key = FriendlyName;
-            if (store.GetValue(ref key, out var value) >= 0)
+            if (WasapiInterop.Device.OpenPropertyStore(device, 0, out var store) >= 0)
             {
                 try
                 {
-                    var name = value.ReadString();
-                    if (!string.IsNullOrWhiteSpace(name))
+                    var key = FriendlyName;
+                    if (WasapiInterop.Properties.GetValue(store, key, out var value) >= 0)
                     {
-                        return name;
+                        try
+                        {
+                            var name = value.ReadString();
+                            if (!string.IsNullOrWhiteSpace(name))
+                            {
+                                return name;
+                            }
+                        }
+                        finally
+                        {
+                            WasapiInterop.ClearVariant(ref value);
+                        }
                     }
                 }
                 finally
                 {
-                    PropVariantClear(ref value);
+                    WasapiInterop.Release(store);
                 }
             }
         }
@@ -33,7 +42,7 @@ internal static class WasapiDeviceName
 
         try
         {
-            return device.GetId();
+            return WasapiInterop.Device.GetId(device) ?? "";
         }
         catch (Exception)
         {
@@ -43,12 +52,9 @@ internal static class WasapiDeviceName
 
     private static PropertyKey FriendlyName => new()
     {
-        FormatId = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),
-        PropertyId = 14,
+        FormatId = WasapiInterop.PkeyFriendlyNameFormatId,
+        PropertyId = WasapiInterop.PkeyFriendlyNameId,
     };
-
-    [DllImport("ole32.dll")]
-    private static extern int PropVariantClear(ref PropVariant value);
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -67,19 +73,4 @@ internal struct PropVariant
     public string? ReadString() => VariantType is 31 or 8 && Pointer != 0
         ? Marshal.PtrToStringUni(Pointer)
         : null;
-}
-
-[ComImport]
-[Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
-[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IPropertyStore
-{
-    void GetCount(out uint count);
-    void GetAt(uint index, out PropertyKey key);
-
-    [PreserveSig]
-    int GetValue(ref PropertyKey key, out PropVariant value);
-
-    void SetValue(ref PropertyKey key, ref PropVariant value);
-    void Commit();
 }

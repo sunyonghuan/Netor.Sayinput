@@ -1,15 +1,13 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Infrastructure.Audio;
 
-internal sealed class WasapiCaptureSession : IDisposable
+/// <summary>Windows 共享模式 WASAPI 采集会话，通过手工 vtable 调用（<see cref="WasapiInterop"/>）。</summary>
+internal sealed unsafe class WasapiCaptureSession : IDisposable
 {
-    private const int Shared = 0;
-    private const int BufferHns = 200_000;
-    private readonly IAudioClient _client;
-    private readonly IAudioCaptureClient _capture;
+    private readonly nint _client;
+    private readonly nint _capture;
     private readonly int _channels;
     private readonly int _bits;
     private readonly bool _floating;
@@ -19,13 +17,7 @@ internal sealed class WasapiCaptureSession : IDisposable
 
     public int SampleRate => _targetRate;
 
-    private WasapiCaptureSession(
-        IAudioClient client,
-        IAudioCaptureClient capture,
-        int channels,
-        int bits,
-        bool floating,
-        int sourceRate)
+    private WasapiCaptureSession(nint client, nint capture, int channels, int bits, bool floating, int sourceRate)
     {
         _client = client;
         _capture = capture;
@@ -34,56 +26,121 @@ internal sealed class WasapiCaptureSession : IDisposable
         _floating = floating;
         _targetRate = 16000;
         _sourceRate = sourceRate < 1 ? _targetRate : sourceRate;
-        _client.Start();
+        WasapiInterop.ThrowOnFailure(WasapiInterop.AudioClient.Start(_client));
     }
+
+    private nint Client => _client;
 
     public static WasapiCaptureSession Open(string? deviceId)
     {
-        var enumerator = CreateEnumerator();
-        var device = string.IsNullOrWhiteSpace(deviceId)
-            ? enumerator.GetDefaultAudioEndpoint(1, 0)
-            : enumerator.GetDevice(deviceId);
-        device.Activate(typeof(IAudioClient).GUID, 1, 0, out var client);
-        client.GetMixFormat(out var formatPtr);
+        var enumerator = WasapiInterop.CreateDeviceEnumerator();
+        nint device = 0;
+        nint client = 0;
+        nint capture = 0;
+        nint formatPtr = 0;
         try
         {
-            var format = Marshal.PtrToStructure<WAVEFORMATEX>(formatPtr);
-            var hr = client.Initialize(Shared, 0, BufferHns, 0, formatPtr, Guid.Empty);
-            if (hr < 0)
-            {
-                Marshal.ThrowExceptionForHR(hr);
-            }
+            WasapiInterop.ThrowOnFailure(string.IsNullOrWhiteSpace(deviceId)
+                ? WasapiInterop.Enumerator.GetDefaultAudioEndpoint(enumerator, WasapiInterop.DataFlowCapture, WasapiInterop.RoleConsole, out device)
+                : WasapiInterop.Enumerator.GetDevice(enumerator, deviceId, out device));
 
-            client.GetCaptureService(typeof(IAudioCaptureClient).GUID, out var capture);
+            WasapiInterop.ThrowOnFailure(WasapiInterop.Device.Activate(device, WasapiInterop.IidAudioClient, WasapiInterop.ClsCtxInProcServer, out client));
+            WasapiInterop.ThrowOnFailure(WasapiInterop.AudioClient.GetMixFormat(client, out formatPtr));
+            var format = *(WAVEFORMATEX*)formatPtr;
+            WasapiInterop.ThrowOnFailure(WasapiInterop.AudioClient.Initialize(
+                client,
+                WasapiInterop.ShareModeShared,
+                0,
+                WasapiInterop.BufferDurationHns,
+                 0,
+                 formatPtr,
+                 Guid.Empty));
+             WasapiInterop.ThrowOnFailure(WasapiInterop.AudioClient.GetServiceForCapture(client, WasapiInterop.IidAudioCaptureClient, out capture));
+
             var floating = format.wFormatTag == 3 || IsFloatExtensible(formatPtr, format);
-            return new WasapiCaptureSession(client, capture, format.nChannels, format.wBitsPerSample, floating, (int)format.nSamplesPerSec);
+            var session = new WasapiCaptureSession(client, capture, format.nChannels, format.wBitsPerSample, floating, (int)format.nSamplesPerSec);
+            client = 0;
+            capture = 0;
+            return session;
         }
         finally
         {
-            Marshal.FreeCoTaskMem(formatPtr);
+            WasapiInterop.Release(capture);
+            WasapiInterop.Release(client);
+            WasapiInterop.Release(device);
+            WasapiInterop.Release(enumerator);
+            if (formatPtr != 0)
+            {
+                Marshal.FreeCoTaskMem(formatPtr);
+            }
         }
     }
 
     public static IReadOnlyList<AudioDevice> Enumerate()
     {
-        var enumerator = CreateEnumerator();
-        string? defaultId = null;
+        var enumerator = WasapiInterop.CreateDeviceEnumerator();
+        var list = new List<AudioDevice>();
         try
         {
-            defaultId = enumerator.GetDefaultAudioEndpoint(1, 0).GetId();
-        }
-        catch (COMException)
-        {
-        }
+            string? defaultId = null;
+            if (WasapiInterop.Enumerator.GetDefaultAudioEndpoint(enumerator, WasapiInterop.DataFlowCapture, WasapiInterop.RoleConsole, out var defaultDevice) >= 0)
+            {
+                try
+                {
+                    defaultId = WasapiInterop.Device.GetId(defaultDevice);
+                }
+                finally
+                {
+                    WasapiInterop.Release(defaultDevice);
+                }
+            }
 
-        enumerator.EnumAudioEndpoints(1, 1, out var collection);
-        collection.GetCount(out var count);
-        var list = new List<AudioDevice>((int)count);
-        for (uint i = 0; i < count; i++)
+            if (WasapiInterop.Enumerator.EnumAudioEndpoints(enumerator, WasapiInterop.DataFlowCapture, WasapiInterop.DeviceStateActive, out var collection) < 0)
+            {
+                return list;
+            }
+
+            try
+            {
+                if (WasapiInterop.Collection.GetCount(collection, out var count) < 0)
+                {
+                    return list;
+                }
+
+                for (uint i = 0; i < count; i++)
+                {
+                    if (WasapiInterop.Collection.Item(collection, i, out var device) < 0)
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        var id = WasapiInterop.Device.GetId(device);
+                        if (string.IsNullOrEmpty(id))
+                        {
+                            continue;
+                        }
+
+                        list.Add(new AudioDevice(
+                            id,
+                            WasapiDeviceName.Read(device),
+                            string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase)));
+                    }
+                    finally
+                    {
+                        WasapiInterop.Release(device);
+                    }
+                }
+            }
+            finally
+            {
+                WasapiInterop.Release(collection);
+            }
+        }
+        finally
         {
-            collection.Item(i, out var device);
-            var id = device.GetId();
-            list.Add(new AudioDevice(id, WasapiDeviceName.Read(device), string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase)));
+            WasapiInterop.Release(enumerator);
         }
 
         return list;
@@ -93,17 +150,17 @@ internal sealed class WasapiCaptureSession : IDisposable
     {
         while (_pending.Count < block.Length && !stop.IsCancellationRequested)
         {
-            _capture.GetNextPacketSize(out var packet);
+            WasapiInterop.ThrowOnFailure(WasapiInterop.CaptureClient.GetNextPacketSize(_capture, out var packet));
             if (packet == 0)
             {
                 Thread.Sleep(5);
                 continue;
             }
 
-            _capture.GetBuffer(out var data, out var frames, out var flags, out _, out _);
+            WasapiInterop.ThrowOnFailure(WasapiInterop.CaptureClient.GetBuffer(_capture, out var data, out var frames, out var flags, out _, out _));
             try
             {
-                if (frames > 0 && (flags & 2) == 0 && data != 0)
+                if (frames > 0 && (flags & WasapiInterop.BufferFlagsSilent) == 0 && data != 0)
                 {
                     Append(data, frames);
                 }
@@ -117,7 +174,7 @@ internal sealed class WasapiCaptureSession : IDisposable
             }
             finally
             {
-                _capture.ReleaseBuffer(frames);
+                WasapiInterop.CaptureClient.ReleaseBuffer(_capture, frames);
             }
         }
 
@@ -136,10 +193,15 @@ internal sealed class WasapiCaptureSession : IDisposable
     {
         try
         {
-            _client.Stop();
+            WasapiInterop.AudioClient.Stop(Client);
         }
         catch (COMException)
         {
+        }
+        finally
+        {
+            WasapiInterop.Release(_capture);
+            WasapiInterop.Release(_client);
         }
     }
 
@@ -166,17 +228,17 @@ internal sealed class WasapiCaptureSession : IDisposable
     {
         if (_floating && _bits == 32)
         {
-            return Math.Clamp(Marshal.PtrToStructure<float>(address), -1f, 1f);
+            return Math.Clamp(*(float*)address, -1f, 1f);
         }
 
         if (_bits == 16)
         {
-            return Marshal.PtrToStructure<short>(address) / 32768f;
+            return *(short*)address / 32768f;
         }
 
         if (_bits == 32)
         {
-            return Marshal.PtrToStructure<int>(address) / 2147483648f;
+            return *(int*)address / 2147483648f;
         }
 
         return 0;
@@ -189,38 +251,9 @@ internal sealed class WasapiCaptureSession : IDisposable
             return false;
         }
 
-        var sub = formatPtr + 24;
-        var guid = Marshal.PtrToStructure<Guid>(sub);
-        return guid == new Guid("00000003-0000-0010-8000-00aa00389b71");
+        var sub = *(Guid*)(formatPtr + 24);
+        return sub == new Guid("00000003-0000-0010-8000-00aa00389b71");
     }
-
-    // AOT 裁剪下 COM 接口成员无法由调用图推断，用 DynamicDependency 显式保留后，
-    // 调用点不再存在真实的裁剪风险，因此抑制 IL2050（BuiltInComInteropSupport 已开启）。
-    [UnconditionalSuppressMessage("Trimming", "IL2050", Justification = "BuiltInComInteropSupport 已开启，COM 接口成员已由 DynamicDependency 保留。")]
-    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IMMDeviceEnumerator))]
-    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IMMDeviceCollection))]
-    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IMMDevice))]
-    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IAudioClient))]
-    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IAudioCaptureClient))]
-    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IPropertyStore))]
-    private static IMMDeviceEnumerator CreateEnumerator()
-    {
-        var clsid = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
-        var iid = typeof(IMMDeviceEnumerator).GUID;
-        var hr = CoCreateInstance(ref clsid, 0, 1, ref iid, out var enumerator);
-        if (hr < 0)
-        {
-            Marshal.ThrowExceptionForHR(hr);
-        }
-
-        return enumerator;
-    }
-
-    // AOT 裁剪下 COM 接口类型由 CreateEnumerator 上的 DynamicDependency 保留，
-    // 这里只需抑制 P/Invoke 签名本身的 IL2050（BuiltInComInteropSupport 已开启）。
-    [UnconditionalSuppressMessage("Trimming", "IL2050", Justification = "BuiltInComInteropSupport 已开启，COM 接口成员由 CreateEnumerator 上的 DynamicDependency 保留。")]
-    [DllImport("ole32.dll")]
-    private static extern int CoCreateInstance(ref Guid clsid, nint outer, uint context, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IMMDeviceEnumerator enumerator);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WAVEFORMATEX
@@ -233,67 +266,4 @@ internal sealed class WasapiCaptureSession : IDisposable
         public ushort wBitsPerSample;
         public ushort cbSize;
     }
-}
-
-[ComImport]
-[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]
-[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IMMDeviceEnumerator
-{
-    void EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
-    IMMDevice GetDefaultAudioEndpoint(int dataFlow, int role);
-    IMMDevice GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id);
-    void RegisterEndpointNotificationCallback(nint client);
-    void UnregisterEndpointNotificationCallback(nint client);
-}
-
-[ComImport]
-[Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E")]
-[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IMMDeviceCollection
-{
-    void GetCount(out uint count);
-    void Item(uint index, out IMMDevice device);
-}
-
-[ComImport]
-[Guid("D666063F-1587-4E43-81F1-B948E807363F")]
-[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IMMDevice
-{
-    void Activate(Guid iid, int clsCtx, nint activation, [MarshalAs(UnmanagedType.Interface)] out IAudioClient client);
-    void OpenPropertyStore(int access, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
-    [return: MarshalAs(UnmanagedType.LPWStr)]
-    string GetId();
-    int GetState();
-}
-
-[ComImport]
-[Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2")]
-[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IAudioClient
-{
-    int Initialize(int shareMode, uint flags, long bufferDuration, long periodicity, nint format, Guid session);
-    int GetBufferSize(out uint frames);
-    int GetStreamLatency(out long latency);
-    int GetCurrentPadding(out uint padding);
-    int IsFormatSupported(int shareMode, nint format, out nint closest);
-    int GetMixFormat(out nint format);
-    int GetDevicePeriod(out long device, out long engine);
-    int Start();
-    int Stop();
-    int Reset();
-    int SetEventHandle(nint handle);
-    // COM 按 vtable 槽位绑定，成员名可自定义。避免命名成 GetService 以免被 AT-06 的 Service Locator 扫描误判。
-    int GetCaptureService(Guid iid, [MarshalAs(UnmanagedType.Interface)] out IAudioCaptureClient service);
-}
-
-[ComImport]
-[Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317")]
-[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-internal interface IAudioCaptureClient
-{
-    void GetBuffer(out nint data, out uint frames, out uint flags, out ulong position, out ulong qpc);
-    void ReleaseBuffer(uint frames);
-    void GetNextPacketSize(out uint frames);
 }
