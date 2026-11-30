@@ -34,6 +34,7 @@ public static class InfrastructureServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(userDataDirectory);
 
         services.AddSingleton(_ => new PathResolver(installDirectory, userDataDirectory));
+        services.AddSingleton<IComputeDeviceProbe, ComputeDeviceProbe>();
         services.AddSingleton<IConfigMigrator, V1ToV2ConfigMigrator>();
         services.AddSingleton<IAppSettings>(sp => new JsonAppSettings(
             Path.Combine(userDataDirectory, "config.json"),
@@ -135,7 +136,7 @@ public static class InfrastructureServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
-        services.AddSingleton<IAudioSource>(_ => PlatformAudioSource.Create());
+        services.AddSingleton<IAudioSource>(sp => PlatformAudioSource.Create(sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton(_ => new EchoGuard(options.Audio.EchoTailSeconds));
         services.AddSingleton<IEchoGuard>(sp => sp.GetRequiredService<EchoGuard>());
         services.AddSingleton(_ => new PrerollRingBuffer(
@@ -158,7 +159,11 @@ public static class InfrastructureServiceCollectionExtensions
             options.Ptt,
             sp.GetRequiredService<PathResolver>().ResolveInstall(Path.Combine("models", "silero_vad.onnx")),
             sp.GetRequiredService<ILoggerFactory>().CreateLogger("Silero")));
-        services.AddSingleton<AudioPump>();
+        services.AddSingleton(sp => new AudioPump(
+            sp.GetRequiredService<AudioCapture>(),
+            sp.GetRequiredService<ISpeechSegmenter>(),
+            sp.GetRequiredService<IPipelineEventIngress>(),
+            sp.GetRequiredService<ILogger<AudioPump>>()));
         services.AddSingleton<IScreenTextSource>(_ => PlatformScreenTextSource.Create());
         services.AddSingleton<IHotwordProvider>(sp => new FileHotwordProvider(
             sp.GetRequiredService<IAppSettings>(),
@@ -167,6 +172,10 @@ public static class InfrastructureServiceCollectionExtensions
             sp.GetRequiredService<IScreenTextSource>(),
             sp.GetService<IPolishEngine>(),
             logger: sp.GetService<ILogger<FileHotwordProvider>>()));
+        services.AddSingleton<IStaticTermStore>(sp => new StaticTermStore(
+            sp.GetRequiredService<IAppSettings>(),
+            sp.GetRequiredService<PathResolver>(),
+            logger: sp.GetService<ILogger<StaticTermStore>>()));
         services.AddSingleton<IBiasComposer, BiasComposer>();
         return services;
     }
