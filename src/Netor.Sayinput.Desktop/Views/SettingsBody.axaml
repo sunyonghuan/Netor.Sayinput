@@ -235,7 +235,7 @@
           <controls:SettingRow Title="播报后端" Key="speech.enabled">
             <controls:SettingRow.Accessory><controls:BrandSwitch IsChecked="{Binding Settings.Draft.SpeechEnabled, Mode=TwoWay}" /></controls:SettingRow.Accessory>
           </controls:SettingRow>
-          <controls:SettingRow Title="合成后端" Hint="自动 / 跨平台 / SAPI 降级" Key="speech.backend">
+          <controls:SettingRow Title="合成后端" Hint="自动 / 跨平台 / 在线直连 / SAPI 降级" Key="speech.backend">
             <controls:SettingRow.Accessory>
               <arc:Combobox x:Name="SpeechBox" Width="180" MaxHeight="36" ItemsSource="{Binding Settings.SpeechBackends}" SelectedItem="{Binding Settings.Draft.SpeechBackend, Mode=TwoWay}" Placeholder="选择后端" EmptyText="没有匹配项" />
             </controls:SettingRow.Accessory>

@@ -170,7 +170,7 @@ public sealed class SpeechSynthesizerTests
     public async Task Player_StopAll_CancelsCurrentPlayback()
     {
         var playback = new BlockingPlayback();
-        var player = new PlatformAudioPlayer(playback);
+        var player = new PlatformAudioPlayer(new NullTranscoder(), playback);
         var playing = player.PlayAsync(SampleWav(), CancellationToken.None);
         await playback.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
@@ -189,14 +189,17 @@ public sealed class SpeechSynthesizerTests
         Assert.IsFalse(player.IsPlaying);
     }
 
+    /// <summary>Windows 上没有转码结果时，MP3 不得进入波形设备。</summary>
     [TestMethod]
-    public async Task Player_RejectsNonWav()
+    public async Task Player_SkipsMp3_WhenTranscodeFails()
     {
         var playback = new BlockingPlayback();
-        var player = new PlatformAudioPlayer(playback);
+        var player = new PlatformAudioPlayer(new NullTranscoder(), playback);
 
         await player.PlayAsync(new SynthesizedAudio(new byte[] { 1, 2, 3, 4 }, AudioFormat.Mp3), CancellationToken.None);
-        Assert.AreEqual(0, playback.Calls);
+
+        // 非 Windows 平台把 MP3 直接交给系统播放器，这里只校验 Windows 的跳过行为。
+        Assert.AreEqual(OperatingSystem.IsWindows() ? 0 : 1, playback.Calls);
         Assert.IsFalse(player.IsPlaying);
     }
 
@@ -270,6 +273,13 @@ public sealed class SpeechSynthesizerTests
             Started.TrySetResult();
             return Task.Delay(Timeout.Infinite, cancellationToken);
         }
+    }
+
+    /// <summary>测试用转码器：永远失败，用于校验降级路径。</summary>
+    private sealed class NullTranscoder : IMp3ToWavTranscoder
+    {
+        public Task<byte[]?> TranscodeAsync(ReadOnlyMemory<byte> mp3, CancellationToken cancellationToken) =>
+            Task.FromResult<byte[]?>(null);
     }
 
     private sealed class StubHandler : HttpMessageHandler

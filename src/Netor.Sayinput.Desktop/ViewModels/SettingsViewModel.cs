@@ -52,7 +52,7 @@ public sealed class SettingsViewModel : Bindable
         _settings.Changed += (_, _) => Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(InferenceSaveMessage)));
         _ = RefreshInventoryAsync();
         PolishModes = ["Light", "Deep", "Mail", "GenZ", "Tech", "Spec", "Review"];
-        SpeechBackends = ["Auto", "CrossPlatform", "WindowsSapi"];
+        SpeechBackends = ["Auto", "CrossPlatform", "Edge", "WindowsSapi"];
 
         AsrEngines = Enum.GetValues<AsrEngineKind>();
         SaveCommand = new AsyncRelayCommand(SaveAsync);

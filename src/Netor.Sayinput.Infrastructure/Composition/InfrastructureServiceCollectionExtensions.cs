@@ -127,7 +127,9 @@ public static class InfrastructureServiceCollectionExtensions
                 () => SpeechBackend.Parse(settings.Current.Speech.Backend),
                 sp.GetRequiredService<ILogger<CachingSpeechSynthesizer>>());
         });
-        services.AddSingleton<IAudioPlayer, PlatformAudioPlayer>();
+        services.AddSingleton<IAudioPlayer>(sp => new PlatformAudioPlayer(
+            sp.GetRequiredService<IMp3ToWavTranscoder>(),
+            logger: sp.GetRequiredService<ILogger<PlatformAudioPlayer>>()));
         return services;
     }
 

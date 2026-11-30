@@ -5,7 +5,8 @@ using Netor.Sayinput.Domain.Models;
 namespace Netor.Sayinput.Infrastructure.Speech;
 
 /// <summary>
-/// 主合成失败后按指数退避重试，再交给当前平台的后备。两边都失败则静默（FR-TTS-03、FR-TTS-07、TTS-C4）。
+/// 按合成链逐个尝试（策划 01 §选择后端、FR-TTS-03、FR-TTS-07、FR-TTS-09）。
+/// 主后端按指数退避重试，之后依次交给在线直连与平台本地；全部失败则静默。
 /// 不播放，也不写提示音缓存。
 /// </summary>
 internal sealed class CompositeSpeechSynthesizer : ISpeechSynthesizer
@@ -49,41 +50,41 @@ internal sealed class CompositeSpeechSynthesizer : ISpeechSynthesizer
             string.IsNullOrWhiteSpace(options.VoiceName) ? speech.VoiceName : options.VoiceName,
             options.Rate > 0 ? options.Rate : speech.Rate);
         var kind = SpeechBackend.Parse(speech.Backend);
-        var primary = _factory.CreatePrimary(kind, speech);
-        var fallback = _factory.CreateFallback(kind, speech);
+        var chain = _factory.CreateChain(kind, speech);
         var retries = Math.Clamp(speech.RetryCount, 0, 2);
 
-        if (primary is not null)
+        for (var index = 0; index < chain.Count; index++)
         {
-            for (var attempt = 0; ; attempt++)
+            var synthesizer = chain[index];
+            // 只有主后端重试；后备后端失败就换下一个，避免整条链放大延迟。
+            var attempts = index == 0 ? retries + 1 : 1;
+            for (var attempt = 0; attempt < attempts; attempt++)
             {
-                var audio = await InvokeAsync(primary, text, merged, cancellationToken).ConfigureAwait(false);
+                var audio = await InvokeAsync(synthesizer, text, merged, cancellationToken).ConfigureAwait(false);
                 if (audio is not null)
                 {
-                    _active = primary.ActiveBackend;
+                    _active = synthesizer.ActiveBackend;
+                    if (index > 0)
+                    {
+                        _logger?.LogInformation(
+                            "[TTS] 已降级到 {Backend}（前序 {Count} 个后端未成功）。",
+                            synthesizer.ActiveBackend,
+                            index);
+                    }
+
                     return audio;
                 }
 
-                if (attempt >= retries)
+                if (attempt + 1 >= attempts)
                     break;
-                await _delay(TimeSpan.FromMilliseconds(200 * (1 << attempt)), cancellationToken).ConfigureAwait(false);
-            }
-        }
-
-        if (fallback is not null)
-        {
-            var audio = await InvokeAsync(fallback, text, merged, cancellationToken).ConfigureAwait(false);
-            if (audio is not null)
-            {
-                _active = fallback.ActiveBackend;
-                return audio;
+                await _delay(TimeSpan.FromMilliseconds(200 * (1 << attempt)), cancellationToken)
+                    .ConfigureAwait(false);
             }
         }
 
         _logger?.LogWarning(
-            "语音合成失败，已跳过。主后端 {Primary}，后备 {Fallback}。",
-            primary?.ActiveBackend ?? "None",
-            fallback?.ActiveBackend ?? "None");
+            "[TTS] 语音合成失败，已跳过。后端链 {Chain}。",
+            chain.Count == 0 ? "None" : string.Join(" → ", chain.Select(s => s.ActiveBackend)));
         return null;
     }
 
