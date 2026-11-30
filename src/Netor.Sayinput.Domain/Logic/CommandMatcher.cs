@@ -2,7 +2,7 @@ using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Domain.Logic;
 
-/// <summary>整句命令匹配。去空白和句末标点，不做包含匹配（03 §11.1）。</summary>
+/// <summary>整句精确匹配命令词，不做包含匹配。</summary>
 public static class CommandMatcher
 {
     private static readonly char[] TrailingPunctuation = ['。', '！', '？', '.', '!', '?', '…', '~'];
@@ -10,94 +10,27 @@ public static class CommandMatcher
     public static VoiceCommand Match(string? text, CommandOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var normalized = Normalize(text);
-        if (normalized.Length == 0)
-        {
-            return VoiceCommand.None;
-        }
-
-        if (Hits(normalized, options.Send))
-        {
-            return VoiceCommand.Send;
-        }
-
-        if (Hits(normalized, options.ConfirmDialog))
-        {
-            return VoiceCommand.ConfirmDialog;
-        }
-
-        if (Hits(normalized, options.Polish))
-        {
-            return VoiceCommand.Polish;
-        }
-
-        if (Hits(normalized, options.Sleep))
-        {
-            return VoiceCommand.Sleep;
-        }
-
-        if (Hits(normalized, options.Quit))
-        {
-            return VoiceCommand.Quit;
-        }
-
-        if (Hits(normalized, options.ToDictation))
-        {
-            return VoiceCommand.ToDictation;
-        }
-
-        if (Hits(normalized, options.Undo))
-        {
-            return VoiceCommand.Undo;
-        }
-
-        if (Hits(normalized, options.Clear))
-        {
-            return VoiceCommand.Clear;
-        }
-
+        var value = Normalize(text);
+        if (value.Length == 0) return VoiceCommand.None;
+        if (Hits(value, options.Send)) return VoiceCommand.Send;
+        if (Hits(value, options.ConfirmDialog)) return VoiceCommand.ConfirmDialog;
+        if (Hits(value, options.Polish)) return VoiceCommand.Polish;
+        if (Hits(value, options.Sleep)) return VoiceCommand.Sleep;
+        if (Hits(value, options.CancelSession)) return VoiceCommand.CancelSession;
+        if (Hits(value, options.Quit)) return VoiceCommand.Quit;
+        if (Hits(value, options.ToDictation)) return VoiceCommand.ToDictation;
+        if (Hits(value, options.Undo)) return VoiceCommand.Undo;
+        if (Hits(value, options.Backspace)) return VoiceCommand.Backspace;
+        if (Hits(value, options.Clear)) return VoiceCommand.Clear;
         return VoiceCommand.None;
     }
 
     public static string Normalize(string? text)
     {
         var value = (text ?? string.Empty).Trim();
-        while (value.Length > 0 && IsTrailing(value[^1]))
-        {
-            value = value[..^1].TrimEnd();
-        }
-
+        while (value.Length > 0 && Array.IndexOf(TrailingPunctuation, value[^1]) >= 0) value = value[..^1].TrimEnd();
         return value;
     }
 
-    private static bool Hits(string text, IReadOnlyList<string>? words)
-    {
-        if (words is null)
-        {
-            return false;
-        }
-
-        foreach (var word in words)
-        {
-            if (string.Equals(text, Normalize(word), StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool IsTrailing(char value)
-    {
-        foreach (var item in TrailingPunctuation)
-        {
-            if (item == value)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    private static bool Hits(string text, IReadOnlyList<string>? words) => words?.Any(word => string.Equals(text, Normalize(word), StringComparison.Ordinal)) == true;
 }
