@@ -66,7 +66,7 @@ public sealed class WakeKeywordFileProvider : IWakeKeywordFileProvider
             return Disabled(blocked);
         }
 
-        var modelDir = _paths.ResolveInstall(modelDirName);
+        var modelDir = _paths.ResolveWakeModel(modelDirName);
         var tokensPath = Path.Combine(modelDir, "tokens.txt");
         byte[] tokenBytes;
         try
@@ -139,7 +139,7 @@ public sealed class WakeKeywordFileProvider : IWakeKeywordFileProvider
             return null;
         }
 
-        var path = Path.Combine(_paths.ResolveInstall(wake.ModelDir), "en.phone");
+        var path = Path.Combine(_paths.ResolveWakeModel(wake.ModelDir), "en.phone");
         if (!string.Equals(_phonePath, path, StringComparison.Ordinal))
         {
             _phonePath = path;

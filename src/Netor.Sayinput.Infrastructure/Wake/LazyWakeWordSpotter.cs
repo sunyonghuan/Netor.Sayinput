@@ -40,7 +40,7 @@ public sealed class LazyWakeWordSpotter : IWakeWordSpotter, IWakeActivator
         try
         {
             var keywords = await _files.EnsureAsync(ct).ConfigureAwait(false);
-            var directory = _paths.ResolveInstall(_options.Wake.ModelDir);
+            var directory = _paths.ResolveWakeModel(_options.Wake.ModelDir);
             var spotter = SherpaWakeWordSpotter.TryCreate(
                 directory,
                 keywords.Path,

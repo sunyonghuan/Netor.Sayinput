@@ -22,6 +22,19 @@ public sealed class PathResolver
     /// <summary>相对用户数据目录解析（reminders、history、audio、logs）。</summary>
     public string ResolveUserData(string path) => Resolve(path, _userDataDirectory);
 
+    /// <summary>解析唤醒模型目录，兼容发布包中的 models/kws-model 布局。</summary>
+    public string ResolveWakeModel(string path)
+    {
+        var configured = ResolveInstall(path);
+        if (Directory.Exists(configured) || Path.IsPathRooted(Environment.ExpandEnvironmentVariables(path)))
+        {
+            return configured;
+        }
+
+        var packaged = ResolveInstall(Path.Combine("models", path));
+        return Directory.Exists(packaged) ? packaged : configured;
+    }
+
     private static string Resolve(string path, string baseDirectory)
     {
         var expanded = Environment.ExpandEnvironmentVariables(path);

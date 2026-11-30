@@ -49,4 +49,23 @@ public sealed class PathResolverTests
             Environment.SetEnvironmentVariable("SAYINPUT_TEST_DIR", null);
         }
     }
+    [TestMethod]
+    public void ResolveWakeModel_ShouldFallbackToModelsDirectory()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "sayinput-paths-" + Guid.NewGuid().ToString("N"));
+        var modelDirectory = Path.Combine(root, "models", "kws-model");
+        Directory.CreateDirectory(modelDirectory);
+
+        try
+        {
+            var resolver = new PathResolver(root, Path.Combine(root, "data"));
+
+            Assert.AreEqual(modelDirectory, resolver.ResolveWakeModel("kws-model"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
 }
