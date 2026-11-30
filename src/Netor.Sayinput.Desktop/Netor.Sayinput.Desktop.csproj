@@ -3,8 +3,19 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <RootNamespace>Netor.Sayinput.Desktop</RootNamespace>
-    <AssemblyName>Netor.Sayinput.Desktop</AssemblyName>
+    <!-- 对外产品名就是可执行文件名：Sayinput.exe / Sayinput。命名空间保持 Netor.Sayinput.* 不动。 -->
+    <AssemblyName>Sayinput</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 图标只在 res/icons/app.ico 存在时接入：候选图标由 scripts/new-app-icons.py 生成，
+         选定后用 promote 写入 res/icons，缺失时构建不报错。 -->
+    <_AppIconPath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\res\icons\app.ico'))</_AppIconPath>
+    <_AppIconPngPath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\res\icons\app.png'))</_AppIconPngPath>
+    <!-- Windows 资源管理器与任务栏图标来自 PE 的 Win32 资源。是否注入按目标平台判定：
+         有 RID 时看 RID（非 Windows 宿主交叉编译 win-* 也能带上图标），无 RID 时看宿主 OS。 -->
+    <_IsWindowsTarget Condition="'$(RuntimeIdentifier)' == ''">$([MSBuild]::IsOSPlatform('Windows'))</_IsWindowsTarget>
+    <_IsWindowsTarget Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier.StartsWith('win-'))</_IsWindowsTarget>
+    <ApplicationIcon Condition="'$(_IsWindowsTarget)' == 'True' and Exists('$(_AppIconPath)')">$(_AppIconPath)</ApplicationIcon>
+    <AvaloniaIncludeApplicationIconAsWindowIcon>false</AvaloniaIncludeApplicationIconAsWindowIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -25,10 +36,15 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="TKCode.Arc" />
   </ItemGroup>
-
   <ItemGroup>
     <Content Include="terms.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- 窗口图标（Avalonia 层面，三平台通用）。Link 决定 avares 逻辑路径，故 AppIcon 用 /Assets/app.png 引用。
+         PE 资源只用 ico，窗口用 png，两路不互相依赖。图标文件不存在时整个 Item 不加入，构建照常。 -->
+    <AvaloniaResource Include="$(_AppIconPngPath)" Condition="Exists('$(_AppIconPngPath)')">
+      <Link>Assets\app.png</Link>
+    </AvaloniaResource>
   </ItemGroup>
+
 
 
   <Target Name="LinkLocalModels" AfterTargets="Build">

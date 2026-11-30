@@ -26,6 +26,7 @@ public partial class PanelWindow : Window
     public PanelWindow()
     {
         InitializeComponent();
+        AppIcon.Apply(this);
         Glass.RenderTransform = _glassScale;
         Opened += (_, _) => WindowChrome.ApplyFloating(this);
         ReadOnlyText.DoubleTapped += (_, _) =>

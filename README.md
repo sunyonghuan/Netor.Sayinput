@@ -86,7 +86,7 @@ docs/
 2. 模型资产：按 `docs/项目总纲/策划/06-推理引擎方案.md` §7 的清单放入 `models/`，含 ASR 主模型、mmproj、整理 LoRA 与提示词、Silero VAD、KWS 唤醒模型。
 3. 构建（在 `src/` 执行）：`dotnet build Netor.Sayinput.slnx`，已在 T1.1 骨架落地时实测通过（0 警告 0 错误）。
 4. 测试（在 `src/` 执行）：`dotnet test Netor.Sayinput.slnx`。
-5. 启动：`Netor.Sayinput.Desktop` 已接入 Avalonia 界面（悬浮胶囊、玻璃面板、设置页、历史页、托盘），构建后直接运行生成的 Desktop 可执行程序；`Netor.Sayinput.Cli` 提供无界面冒烟命令，见下表。
+5. 启动：`Sayinput` 是桌面主程序（Avalonia 界面：悬浮胶囊、玻璃面板、设置页、历史页、托盘），构建后在 `src/Netor.Sayinput.Desktop/bin/<配置>/net10.0/` 生成 `Sayinput.exe`（Windows）或 `Sayinput`；项目目录与命名空间仍为 `Netor.Sayinput.Desktop`。`Netor.Sayinput.Cli` 提供无界面冒烟命令，见下表。
 6. 发布：仓库根提供 `release.cmd`（Windows）/ `release.sh`（macOS、Linux），实现在 `scripts/release.ps1`。首个正式版 0.1.0（win-x64）已发布，为 Self-Contained + Native AOT；其余目标 RID 须在对应原生系统上执行同一命令验证。
 
 ## 常用命令

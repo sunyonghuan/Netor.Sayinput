@@ -42,6 +42,11 @@ $SupportedRids = [ordered]@{
 $Root        = Split-Path -Parent $PSScriptRoot
 $PropsPath   = Join-Path $Root 'src/Directory.Build.props'
 $ProjectPath = Join-Path $Root 'src/Netor.Sayinput.Desktop/Netor.Sayinput.Desktop.csproj'
+# 对外可执行体名称由 Desktop.csproj 的 AssemblyName 决定（Sayinput.exe / Sayinput）。
+# 这里不写死，直接从工程文件读，避免改名后脚本与产线不一致。
+$ExeBase     = (Select-String -LiteralPath $ProjectPath -Pattern '<AssemblyName>\s*([^<]+?)\s*</AssemblyName>' |
+                Select-Object -First 1).Matches.Groups[1].Value
+if (-not $ExeBase) { throw "发布中止：未能从 $ProjectPath 读取 AssemblyName" }
 $ModelsDir   = Join-Path $Root 'models'
 $KwsDir      = Join-Path $Root 'models/kws-model'
 $ReleasesDir = Join-Path $Root 'releases'
@@ -378,12 +383,12 @@ function Publish-Rid([string]$rid) {
 
 
     # AOT 断言
-    $exeName = if ($rid.StartsWith('win')) { 'Netor.Sayinput.Desktop.exe' } else { 'Netor.Sayinput.Desktop' }
+    $exeName = if ($rid.StartsWith('win')) { "$ExeBase.exe" } else { $ExeBase }
     $exePath = Join-Path $outDir $exeName
     if (-not (Test-Path $exePath)) { Fail "$rid 未产出可执行体 $exeName" }
     # AOT 宿主的托管运行时标记。Linux/macOS 上是 .so/.dylib，不能只查 .dll。
     $aotMarkers = @()
-    foreach ($pattern in 'hostfxr.*', 'coreclr.*', 'libhostfxr.*', 'libcoreclr.*', 'Netor.Sayinput.Desktop.dll') {
+    foreach ($pattern in 'hostfxr.*', 'coreclr.*', 'libhostfxr.*', 'libcoreclr.*', "$ExeBase.dll") {
         $aotMarkers += @(Get-ChildItem -LiteralPath $outDir -File -Filter $pattern -ErrorAction SilentlyContinue)
     }
     if ($aotMarkers.Count -gt 0) {
@@ -530,9 +535,9 @@ $sb = [System.Text.StringBuilder]::new()
 [void]$sb.AppendLine("- 本版功能与改动：")
 foreach ($f in $features) { [void]$sb.AppendLine("  - $f") }
 if ($Note) { [void]$sb.AppendLine("  - 手填说明：$Note") }
-[void]$sb.AppendLine("- 产物：Netor.Sayinput.Desktop、models/、kws-model/、terms.txt")
+[void]$sb.AppendLine("- 产物：$ExeBase、models/、kws-model/、terms.txt")
 if ($Final) {
-    [void]$sb.AppendLine("- 安装：主程序包 Netor.Sayinput-$target-<rid>.zip 与模型包 Netor.Sayinput-$target-models.zip 解压到同一目录（模型包全平台通用）。")
+[void]$sb.AppendLine("- 安装：主程序包 $ExeBase-$target-<rid>.zip 与模型包 $ExeBase-$target-models.zip 解压到同一目录（模型包全平台通用）。")
 }
 [void]$sb.AppendLine("")
 $noteBody = $sb.ToString()
@@ -605,7 +610,7 @@ if ($Final) {
         # 每个平台只打主程序 + 运行资源，不含模型。
         foreach ($rid in $publishDirs.Keys) {
             $outDir = $publishDirs[$rid]
-            $zipPath = Join-Path $VersionDir "Netor.Sayinput-$target-$rid.zip"
+            $zipPath = Join-Path $VersionDir "$ExeBase-$target-$rid.zip"
             if (Test-Path $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 
             # Compress-Archive 没有排除参数，先把主程序侧硬链接到暂存目录再压（不复制字节，零额外占用），
@@ -629,7 +634,7 @@ if ($Final) {
             finally { if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force } }
 
             $zipMb = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
-            Write-Ok "releases/$target/Netor.Sayinput-$target-$rid.zip（$zipMb MB，不含模型）"
+            Write-Ok "releases/$target/$ExeBase-$target-$rid.zip（$zipMb MB，不含模型）"
             if ($zipMb -ge 2048) { Fail "$zipPath 达 $zipMb MB，超过 GitHub 单附件 2 GiB 上限" }
         }
 
@@ -638,7 +643,7 @@ if ($Final) {
         # 所以可以直接交给 Compress-Archive，不需要先复制 1.6 GB 到暂存目录。
         if (-not $NoModels) {
             $modelSrc = $publishDirs[$rids[0]]
-            $modelZip = Join-Path $VersionDir "Netor.Sayinput-$target-models.zip"
+            $modelZip = Join-Path $VersionDir "$ExeBase-$target-models.zip"
             if (Test-Path $modelZip) { Remove-Item -LiteralPath $modelZip -Force }
 
             $modelPaths = @((Join-Path $modelSrc 'models'), (Join-Path $modelSrc 'kws-model'))
@@ -649,7 +654,7 @@ if ($Final) {
 
 
             $modelMb = [math]::Round((Get-Item $modelZip).Length / 1MB, 1)
-            Write-Ok "releases/$target/Netor.Sayinput-$target-models.zip（$modelMb MB，全平台通用）"
+            Write-Ok "releases/$target/$ExeBase-$target-models.zip（$modelMb MB，全平台通用）"
             if ($modelMb -ge 2048) {
                 Fail "$modelZip 达 $modelMb MB，超过 GitHub 单附件 2 GiB 上限；需拆分模型包或改用其他分发方式。"
             }

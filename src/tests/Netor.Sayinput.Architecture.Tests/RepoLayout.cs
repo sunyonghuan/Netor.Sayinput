@@ -18,6 +18,24 @@ internal static class RepoLayout
     public static string InfrastructureProject => Path.Combine(SrcDirectory, "Netor.Sayinput.Infrastructure");
     public static string DesktopProject => Path.Combine(SrcDirectory, "Netor.Sayinput.Desktop");
 
+    /// <summary>
+    /// Desktop 程序集名不等于项目名：对外产品名是 Sayinput（可执行体 Sayinput.exe / Sayinput），
+    /// 命名空间仍是 Netor.Sayinput.Desktop.*。敏感处只能从工程文件取真值，不写死。
+    /// </summary>
+    public static string DesktopAssemblyName =>
+        ReadAssemblyName(Path.Combine(DesktopProject, "Netor.Sayinput.Desktop.csproj"));
+
+    /// <summary>从工程文件读 AssemblyName；未声明时按 MSBuild 默认值返回项目文件名。</summary>
+    private static string ReadAssemblyName(string csprojPath)
+    {
+        var text = File.ReadAllText(csprojPath);
+        var match = System.Text.RegularExpressions.Regex.Match(
+            text,
+            @"<AssemblyName>\s*([^<]+?)\s*</AssemblyName>");
+
+        return match.Success ? match.Groups[1].Value : Path.GetFileNameWithoutExtension(csprojPath);
+    }
+
     public static IReadOnlyList<string> ProductionProjects =>
         [DomainProject, ApplicationProject, InfrastructureProject, DesktopProject];
 

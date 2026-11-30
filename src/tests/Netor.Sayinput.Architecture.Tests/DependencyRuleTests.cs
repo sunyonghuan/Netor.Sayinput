@@ -55,7 +55,7 @@ public sealed class DependencyRuleTests
     [TestMethod]
     public void Desktop_ShouldNotReferenceWebView()
     {
-        var desktop = Assembly.Load("Netor.Sayinput.Desktop");
+        var desktop = Assembly.Load(RepoLayout.DesktopAssemblyName);
 
         var webViewReferences = desktop.GetReferencedAssemblies()
             .Where(r => (r.Name ?? string.Empty).Contains("WebView", StringComparison.OrdinalIgnoreCase))

@@ -38,7 +38,7 @@ internal static class AutostartDocuments
         builder.AppendLine("[Desktop Entry]");
         builder.AppendLine("Type=Application");
         builder.AppendLine("Version=1.0");
-        builder.AppendLine("Name=Netor Sayinput");
+        builder.AppendLine("Name=Sayinput");
         builder.Append("Exec=").AppendLine(QuoteExec(executable));
         builder.AppendLine("Terminal=false");
         builder.AppendLine("X-GNOME-Autostart-enabled=true");

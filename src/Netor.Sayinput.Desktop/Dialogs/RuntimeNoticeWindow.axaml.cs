@@ -1,5 +1,6 @@
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Netor.Sayinput.Desktop.Shell;
 using Netor.Sayinput.Domain.Models;
 using TKCode.Arc;
 
@@ -11,6 +12,7 @@ public partial class RuntimeNoticeWindow : ArcWindow
     public RuntimeNoticeWindow()
     {
         InitializeComponent();
+        AppIcon.Apply(this);
     }
 
     public RuntimeNoticeWindow(IReadOnlyList<MissingAsset> missing)

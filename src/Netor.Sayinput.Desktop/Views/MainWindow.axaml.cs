@@ -12,6 +12,7 @@ public partial class MainWindow : ArcWindow
     public MainWindow()
     {
         InitializeComponent();
+        AppIcon.Apply(this);
     }
 
     private void Theme_Requested(object? sender, ThemeSwitcherChangeRequestedEventArgs e)

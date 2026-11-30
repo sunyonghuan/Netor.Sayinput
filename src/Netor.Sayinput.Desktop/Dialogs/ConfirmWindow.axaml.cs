@@ -1,4 +1,5 @@
 using Avalonia.Interactivity;
+using Netor.Sayinput.Desktop.Shell;
 using TKCode.Arc;
 
 namespace Netor.Sayinput.Desktop.Dialogs;
@@ -8,6 +9,7 @@ public partial class ConfirmWindow : ArcWindow
     public ConfirmWindow()
     {
         InitializeComponent();
+        AppIcon.Apply(this);
     }
 
     public ConfirmWindow(string message)

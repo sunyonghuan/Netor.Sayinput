@@ -10,12 +10,28 @@
 
 ## 文件说明
 
-| `new-pinyin-table.py` | 生成并校验 `res/kws/pinyin-table.bin`（汉字读音表） | **已创建，已实测**，见下方专节 |
-| `release.ps1` | 发布权威实现：`list` / `all` / `<option>`，默认递增版本号，产物入 `releases/` | 待创建，须在具备发布流程后按《项目结构与命名规范》§2.3 编写 |
+| `new-pinyin-table.py` | 生成并校验 `res/kws/pinyin-table.bin`（汉字读音表） | 已创建，已实测 |
+| `new-app-icons.py` | 生成应用图标候选并落地选定的 `res/icons/app.ico` 与 `app.png` | 已创建，已实测 |
+| `release.ps1` | 发布实现：递增版本号、逐平台 AOT 发布、打包、推送 | 已创建，已实测（`0.1.0`–`0.1.1`） |
 | `run.ps1` | 启动调试，拉起本地运行环境 | 待创建，视项目启动入口而定 |
 | 其他 | 验证、初始化、模型校验等 | 按需新增 |
 
-当前仅有 `new-pinyin-table.py` 一个脚本；构建与发布脚本仍未创建。
+当前有 `new-pinyin-table.py`、`new-app-icons.py` 与 `release.ps1` 三个脚本。
+
+## `new-app-icons.py`
+
+以 Pillow 在 4 倍超采样画布上绘制应用图标候选，输出 PNG（1024 / 256）与多尺寸 ICO（16–256）。
+
+| 项 | 内容 |
+| --- | --- |
+| 前置条件 | Python 3.10+；`pip install pillow`（实测 12.2.0） |
+| 参数 | `--out <目录>`（默认 `resources/icons/candidates`，已忽略）；`--check` 只渲染不写文件；`--promote <候选名>` 额外把该候选写入 `res/icons/app.ico` 与 `res/icons/app.png` |
+| 执行目录 | 仓库根 |
+| 退出码 | 0 成功；1 渲染异常或 `--promote` 指定了不存在的候选 |
+| 副作用 | 写 `resources/icons/candidates/`；带 `--promote` 时覆盖 `res/icons/app.ico`、`res/icons/app.png` |
+| 幂等 | 是；同样输入产出同样字节 |
+
+候选清单见脚本输出与 `preview-board.png`（含 32/16 px 小尺寸实际渲染）。选中后由 csproj 自动接入：`app.ico` 作为 Windows PE 图标，`app.png` 作为 Avalonia 窗口图标；两文件缺失时构建照常，只是没有图标。
 
 ## `new-pinyin-table.py`
 
