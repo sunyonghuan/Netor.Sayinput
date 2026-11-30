@@ -26,6 +26,7 @@
 | 资源 | 大小 | 说明 | 生成方式 | 对应文档 |
 | --- | --- | --- | --- | --- |
 | `kws/pinyin-table.bin` | 45457 B | 汉字→声母+带调韵母读音表，供唤醒词转 KWS 音素串。格式 v1，覆盖 U+4E00–U+9FFF 共 20992 字，1379 个音节 | `python scripts/new-pinyin-table.py`（pypinyin 0.55.0 导出） | `04-模块详细设计.md` §2.2.1、`语音唤醒/策划/01-唤醒词关键词生成规范.md` §10 |
+| `images/wechat.jpg` | 108737 B | 作者微信二维码，README「关于作者」引用 | 从 Netor.Madorin 的 `Res/images/wechat.jpg` 拷贝（作者自有） | `README.md` |
 
 `kws/pinyin-table.bin` 细节：
 

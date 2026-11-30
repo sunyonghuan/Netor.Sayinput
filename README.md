@@ -1,5 +1,21 @@
 # Netor.Sayinput
 
+<div align="center">
+
+**输入法级的语音输入 —— 按住一个键，说一段话，松开就在光标处得到一段整理好的文字。**
+
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet)
+![Avalonia](https://img.shields.io/badge/Avalonia-8B44AC)
+![Native AOT](https://img.shields.io/badge/Native-AOT-00C853)
+![MIT License](https://img.shields.io/badge/License-MIT-blue)
+
+[主要能力](#主要能力) · [快速开始](#快速开始) · [文档导航](#文档导航)
+
+</div>
+
+---
+
+
 **把「说话」变成「已整理的文字」，并直接落进当前已激活的输入框。**
 
 完整链路：`按住热键说话 → 音频采集与 VAD 切句 → Qwen3-ASR 转写 → 本地 LoRA 整理成书面语 → 定位前台焦点输入框 → 粘贴回填（可选自动回车）`。
@@ -23,6 +39,9 @@ Sayinput 是语音输入工具 Saymore 的 C# 原生重写版：输入法级桌�
 | 语音反馈 | 唤醒应答、错误提示、催办播报；优先使用可用合成后端，Windows SAPI 仅作 Windows 平台后备 |
 | 提醒与催办 | 定时提醒、对话式创建、循环催办直到应答「知道了」 |
 | 热词偏置 | 静态术语、屏幕上下文提词、历史发送热词学习 |
+| 悬浮胶囊与托盘 | 常驻状态圆环（就绪/预热/说话/转写/降级），托盘菜单、单实例、开机自启 |
+| 设置页与历史页 | 唤醒词、热键、TTS、推理设备、人格等可视化配置；识别记录可浏览与导出 |
+| 语音播报缓存 | 合成结果转 wav 持久化落盘，相同播报直接读本地文件，避免重复调用接口 |
 
 ## 目录结构
 
@@ -30,7 +49,7 @@ Sayinput 是语音输入工具 Saymore 的 C# 原生重写版：输入法级桌�
 | --- | --- | --- |
 | `src/` | 生产源码与测试：Domain / Application / Infrastructure / Desktop / Cli + `tests/` | 跟踪 |
 | `docs/` | 项目总纲与 16 个功能文件夹（各含 `策划/执行/记录/备档`） | 跟踪 |
-| `scripts/` | 可重复的构建、发布、验证脚本（当前仅 README，脚本随发布流程补充） | 跟踪 |
+| `scripts/` | 可重复的构建、发布、验证脚本（`release.ps1`、`new-pinyin-table.py`） | 跟踪 |
 | `build/` | 构建脚本目录（脚本入库，`bin/`、`obj/` 忽略） | 跟踪脚本 |
 | `tools/` | 项目内辅助工具与小程序（当前仅 README） | 跟踪 |
 | `res/` | 需入库的小体积静态资源（图标、提示音源文件） | 跟踪 |
@@ -67,8 +86,8 @@ docs/
 2. 模型资产：按 `docs/项目总纲/策划/06-推理引擎方案.md` §7 的清单放入 `models/`，含 ASR 主模型、mmproj、整理 LoRA 与提示词、Silero VAD、KWS 唤醒模型。
 3. 构建（在 `src/` 执行）：`dotnet build Netor.Sayinput.slnx`，已在 T1.1 骨架落地时实测通过（0 警告 0 错误）。
 4. 测试（在 `src/` 执行）：`dotnet test Netor.Sayinput.slnx`。
-5. 启动：暂无图形界面入口（`Netor.Sayinput.Desktop` 仍为类库，Avalonia 接入后改为可执行宿主）。当前只提供 `Netor.Sayinput.Cli` 的无界面冒烟命令，见下表。
-6. 发布：尚未建立发布脚本。首批发布须为 Self-Contained + Native AOT，并逐 RID 在对应原生系统上验证；发布脚本在具备发布流程后按规范补充 `scripts/release.ps1` 与根目录薄入口。
+5. 启动：`Netor.Sayinput.Desktop` 已接入 Avalonia 界面（悬浮胶囊、玻璃面板、设置页、历史页、托盘），构建后直接运行生成的 Desktop 可执行程序；`Netor.Sayinput.Cli` 提供无界面冒烟命令，见下表。
+6. 发布：仓库根提供 `release.cmd`（Windows）/ `release.sh`（macOS、Linux），实现在 `scripts/release.ps1`。首个正式版 0.1.0（win-x64）已发布，为 Self-Contained + Native AOT；其余目标 RID 须在对应原生系统上执行同一命令验证。
 
 ## 常用命令
 
@@ -102,3 +121,45 @@ docs/
 - 源码、测试、文档、可分发资源与临时产物边界清晰，遵循《项目结构与命名规范》。
 - 模型与静态资源体积大，不入库，按文档说明从制品库或发行包获取。
 - 未验证的命令不写入本文件；变更目录结构时同步更新本文件、`docs/README.md` 与 `AGENTS.md`。
+
+## 开源协议
+
+本项目采用 [MIT License](./LICENSE)，版权所有 © 2026 白明（白三明）。
+
+## 致谢
+
+感谢以下开源项目：
+
+- [.NET](https://github.com/dotnet/runtime) - 运行时
+- [Avalonia](https://github.com/AvaloniaUI/Avalonia) - UI 框架
+- [LLamaSharp](https://github.com/SciSharp/LLamaSharp) - 进程内 GGUF 推理
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) - 流式唤醒词模型
+- [Silero VAD](https://github.com/snakers4/silero-vad) - 语音活动检测
+
+## 关于作者
+
+**白明**，道号白三明。
+
+正一·天师道·三山滴血派弟子，青城山天医派传承人，内丹术修习者，现隐居于福建。
+
+软件工程师、架构师、企业家、创业顾问。20 年从业经验，行业先驱，曾多次荣获国家级创新奖励。
+
+致力于修行与科技的融合探索，坚信科学修行、文明飞升的理念。业余时间投身于前沿科技研究，将道家智慧与现代技术相结合。
+
+**人生信条**：人只要还有一口气在，就应当自强不息。
+
+发扬道家文化，弘扬华夏精神。
+
+<div align="center">
+
+**微信联系**
+
+<img src="res/images/wechat.jpg" width="200" alt="微信二维码" />
+
+*扫码添加微信，交流技术与修行*
+
+</div>
+
+---
+
+Made with ❤️ by Netor.ai Team
