@@ -174,7 +174,10 @@ public sealed partial class LlamaInProcessHost
             _plan = null;
             _adapters = [];
             ActiveBackend = null;
+            ActiveDetail = "";
         }
+
+        BackendChanged?.Invoke(this, EventArgs.Empty);
 
         // LoRA 指针随主模型释放，这里不再单独 Unload，避免重复释放。
         context?.Dispose();

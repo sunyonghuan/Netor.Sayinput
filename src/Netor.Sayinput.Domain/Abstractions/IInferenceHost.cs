@@ -8,6 +8,13 @@ namespace Netor.Sayinput.Domain.Abstractions;
 /// </summary>
 public interface IInferenceHost : IAsyncDisposable
 {
+    ComputeBackend? ActiveBackend { get; }
+
+    /// <summary>实际生效的设备、显卡层数和线程数。未加载时为空。</summary>
+    string ActiveDetail { get; }
+
+    event EventHandler? BackendChanged;
+
     /// <summary>当前健康状态。</summary>
     EngineState State { get; }
 
@@ -35,7 +42,7 @@ public sealed record TextRequest(string Prompt, int MaxTokens, InferencePurpose 
 /// <summary>文本任务用途，对应三份 LoRA 的挂载顺序。</summary>
 public enum InferencePurpose
 {
-    /// <summary>四人格整理，LoRA id 为 multi。</summary>
+    /// <summary>多人格整理，LoRA id 为 multi，人格只切换 system 提示词。</summary>
     Polish,
 
     /// <summary>屏幕提词，LoRA id 为 extract。</summary>
