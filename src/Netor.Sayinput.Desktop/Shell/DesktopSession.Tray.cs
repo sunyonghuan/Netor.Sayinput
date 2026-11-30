@@ -39,11 +39,18 @@ public sealed partial class DesktopSession
     }
 
 
-    private void ToggleInputMode()
+    private async void ToggleInputMode()
     {
         var current = Settings.Current;
         var next = current.InputMode == InputMode.PushToTalk ? InputMode.VoiceWake : InputMode.PushToTalk;
-        _ = Settings.SaveAsync(current with { InputMode = next }, CancellationToken.None);
+        try
+        {
+            await Settings.SaveAsync(current with { InputMode = next }, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // 保存失败时不改变运行状态。
+        }
     }
 
     private static NativeMenuItem Item(string header, Action action)
