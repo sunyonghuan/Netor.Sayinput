@@ -76,7 +76,7 @@
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="12" Margin="0,12,0,0">
           <arc:Button Content="保存" Variant="Primary" Command="{Binding Settings.SaveCommand}" AutomationProperties.Name="保存设置" />
 
-          <TextBlock Text="已保存。引擎切换需重新启动。" IsVisible="{Binding Settings.Saved}" VerticalAlignment="Center" Foreground="{Binding Chrome.MutedBrush}" />
+          <TextBlock Text="{Binding Settings.InferenceSaveMessage}" IsVisible="{Binding Settings.Saved}" VerticalAlignment="Center" Foreground="{Binding Chrome.MutedBrush}" />
           <TextBlock Text="保存失败。" IsVisible="{Binding Settings.SaveFailed}" Foreground="{Binding Chrome.DangerBrush}" VerticalAlignment="Center" />
         </StackPanel>
         <ScrollViewer>
