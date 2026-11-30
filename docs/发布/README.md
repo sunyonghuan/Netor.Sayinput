@@ -13,6 +13,7 @@
 | [记录/2026-11-30-正式版0.1.0发布验证.md](记录/2026-11-30-正式版0.1.0发布验证.md) | 正式版 0.1.0 的压缩率、附件上传、实跑验证与附件上限风险 |
 | [记录/2026-11-30-NativeAOT交叉编译.md](记录/2026-11-30-NativeAOT交叉编译.md) | 取消跨系统限制：PublishAotCross.Tools 实测、三平台产物格式校验、linux-x64 实跑、模型拆包 |
 | [记录/2026-11-30-应用名与图标.md](记录/2026-11-30-应用名与图标.md) | 产物名改为 Sayinput、图标候选与接入方式、验证结果 |
+| [记录/2026-11-30-正式版0.1.2五平台发布.md](记录/2026-11-30-正式版0.1.2五平台发布.md) | 模型包内容寻址独立 Release、zip Unix 权限位修复的实测结果 |
 
 ## 一句话用法
 
@@ -21,7 +22,7 @@ release.cmd                      :: 递增预览号，出 win-x64/linux-x64/osx-
 release.cmd -Note "修复首字丢失"
 release.cmd -Platform win-x64    :: 只发一个平台
 release.cmd -Platform all        :: 全部五个 RID（win-x64 / linux-x64 / linux-arm64 / osx-x64 / osx-arm64）
-release.cmd -Final -Platform all -Version 0.1.1   :: 收成正式版，打 tag 并建 GitHub Release
+release.cmd -Final -Platform all -Version 0.1.2   :: 收成正式版，打 tag 并建 GitHub Release
 ```
 
 ## 维护约定
@@ -33,5 +34,8 @@ release.cmd -Final -Platform all -Version 0.1.1   :: 收成正式版，打 tag �
 
 ## 已知风险
 - GitHub 单个 Release 附件有 2 GiB 硬上限。`0.1.0` 的单包已占 93.4%，因此主程序与模型已拆成两类包：主程序包约 287～306 MB，模型包固定约 1626 MB（占上限 79.4%）。两者都不会超限，但模型再长到 2 GiB 时仍需换分发方式。
-- 交叉产物目前只对 `linux-x64` 做过真实运行验证；`linux-arm64`、`osx-x64`、`osx-arm64` 仅校验了文件格式与原生库清单。
-- **zip 不留 Unix 执行权限**：Linux 与 macOS 用户解压后须先 `chmod +x Sayinput`，否则无法运行。尚未在包内提示，也未改为 `tar.gz`。
+- 模型包按内容寻址独立成 Release（`models-<指纹>`），只有 `models/` 内容变化才重新上传；版本 Release 只装五个平台程序包。
+- 交叉产物目前只对 `linux-x64` 做过真实运行验证；`linux-arm64`、`osx-x64`、`osx-arm64` 仅校验了文件头格式与原生库清单。
+- Unix 执行权限已在打包流程内写入（`0.1.2` 起，见 `记录/2026-11-30-正式版0.1.2五平台发布.md` §5.1）；第三方解压工具丢权限时仍以包内 `chmod +x` 提示兜底。
+- `版本记录.md` 的 `last-release` 标记本轮未自动推进，靠手工修正；未修好前每次发布后须核对标记是否已前移。
+- 模型包下载地址带内容指纹，升级软件不重下模型；但用户必须同时持有一份新版主程序包与一份模型包，首次安装仍是约 1.9 GB 的下载量。
