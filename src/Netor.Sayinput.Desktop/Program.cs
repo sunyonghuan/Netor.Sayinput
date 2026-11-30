@@ -25,6 +25,8 @@ public static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (CompositionRoot.TryRunDeviceProbe(args)) return;
+
         var install = AppContext.BaseDirectory;
         UserDataDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

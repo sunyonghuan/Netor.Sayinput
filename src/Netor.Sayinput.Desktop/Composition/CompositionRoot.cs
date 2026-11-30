@@ -22,6 +22,13 @@ namespace Netor.Sayinput.Desktop.Composition;
 /// </summary>
 public static class CompositionRoot
 {
+    internal static bool TryRunDeviceProbe(string[] args)
+    {
+        if (args.Length != 2 || args[0] != Netor.Sayinput.Infrastructure.Inference.ComputeDeviceProbe.ProbeArgument) return false;
+        Environment.ExitCode = Netor.Sayinput.Infrastructure.Inference.ComputeDeviceProbe.RunWorker(args[1]);
+        return true;
+    }
+
     public static IServiceProvider Build(
         AppOptions options,
         string installDirectory,
@@ -69,7 +76,11 @@ public static class CompositionRoot
             sp.GetRequiredService<IAppSettings>(),
             sp.GetRequiredService<IAudioSource>(),
             sp.GetRequiredService<IGlobalHotkey>(),
-            sp.GetRequiredService<IAutostart>()));
+            sp.GetRequiredService<IAutostart>(),
+            sp.GetRequiredService<IComputeDeviceProbe>(),
+            options.Asr,
+            sp.GetService<IInferenceHost>(),
+            sp.GetRequiredService<IStaticTermStore>()));
         services.AddSingleton(sp => new ShellViewModel(
             sp.GetRequiredService<AppStateMachine>(),
             sp.GetRequiredService<ITextBufferService>(),
