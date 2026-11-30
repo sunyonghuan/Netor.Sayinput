@@ -5,9 +5,8 @@
         x:Class="Netor.Sayinput.Desktop.Views.PanelWindow"
         x:DataType="vm:ShellViewModel"
         Title="文本面板"
-        Width="320" FontSize="12"
+        Width="368" FontSize="12"
         SizeToContent="Height"
-        MaxHeight="{Binding Settings.Draft.PanelMaxHeight}"
         WindowDecorations="None"
         Background="Transparent"
         TransparencyLevelHint="Transparent"
@@ -15,12 +14,21 @@
         Topmost="True"
         ShowInTaskbar="False"
         CanResize="False">
-  <Border x:Name="Glass" Margin="2" Padding="6,3,6,1" CornerRadius="8"
+  <Border x:Name="Glass" Margin="24,18,24,32" MaxHeight="{Binding Settings.Draft.PanelMaxHeight}" Padding="6,3,6,1" CornerRadius="8"
           Background="{Binding Chrome.GlassBrush}" BorderBrush="{Binding Chrome.GlassBorder}" BorderThickness="1"
-          BoxShadow="0 8 16 0 #14000000" RenderTransformOrigin="0.5,0.5">
+          BoxShadow="0 8 20 0 #40000000" RenderTransformOrigin="0.5,0.5">
+    <Border.Styles>
+      <Style Selector="arc|Button:pointerover">
+        <Setter Property="Background" Value="{Binding Chrome.GlassBorder}" />
+      </Style>
+      <Style Selector="arc|Button:pressed">
+        <Setter Property="Background" Value="{Binding Chrome.BrandBrush}" />
+        <Setter Property="Opacity" Value="0.72" />
+      </Style>
+    </Border.Styles>
     <DockPanel>
       <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*,Auto">
-        <Ellipse Width="7" Height="7" Fill="{Binding Chrome.BrandBrush}" VerticalAlignment="Center" IsVisible="{Binding IsTranscribing}" />
+        <Ellipse Width="7" Height="7" Fill="{Binding Chrome.BrandBrush}" VerticalAlignment="Center" IsVisible="{Binding IsWorking}" />
 
         <TextBlock Grid.Column="1" Margin="3,0" VerticalAlignment="Center" FontSize="10" Text="{Binding PanelStatus}" Foreground="{Binding Chrome.HintBrush}" />
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
@@ -40,12 +48,12 @@
       </Grid>
       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MinHeight="16">
         <StackPanel Spacing="0">
-          <StackPanel IsVisible="{Binding !IsEditing}">
+          <StackPanel x:Name="ReadOnlyText" IsVisible="{Binding !IsEditing}">
             <Border x:Name="FrozenBox" IsVisible="{Binding !!Frozen.Length}" Padding="0" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent">
-              <TextBlock x:Name="FrozenText" Text="{Binding Frozen}" Foreground="{Binding Chrome.FrozenBrush}" TextWrapping="Wrap" LineHeight="16" />
+              <TextBlock x:Name="FrozenText" Text="{Binding Frozen}" Foreground="{Binding PanelTextBrush}" TextWrapping="Wrap" LineHeight="16" />
             </Border>
-            <TextBlock Text="{Binding CleanText}" IsVisible="{Binding !!CleanText.Length}" Foreground="{Binding Chrome.CleanBrush}" TextWrapping="Wrap" LineHeight="16" />
-            <TextBlock x:Name="RawText" Text="{Binding RawPreview}" IsVisible="{Binding !!RawPreview.Length}" Foreground="{Binding Chrome.RawBrush}" TextWrapping="Wrap" LineHeight="16" />
+            <TextBlock Text="{Binding CleanText}" IsVisible="{Binding !!CleanText.Length}" Foreground="{Binding PanelTextBrush}" TextWrapping="Wrap" LineHeight="16" />
+            <TextBlock x:Name="RawText" Text="{Binding RawPreview}" IsVisible="{Binding !!RawPreview.Length}" Foreground="{Binding PanelTextBrush}" TextWrapping="Wrap" LineHeight="16" />
           </StackPanel>
           <TextBlock Text="置信度偏低" Foreground="{Binding Chrome.LowConfBrush}" IsVisible="{Binding IsLowConfidence}" />
           <TextBlock Text="{Binding DeliveryHint}" IsVisible="{Binding !!DeliveryHint.Length}" Foreground="{Binding Chrome.LowConfBrush}" TextWrapping="Wrap" />

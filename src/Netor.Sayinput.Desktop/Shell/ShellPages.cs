@@ -19,6 +19,9 @@ public static class ShellPages
 
     public static string Theme(bool dark) => dark ? "深色" : "浅色";
     public const string SpeakingPanelStatus = "正在说话…";
+    public const string TranscribingPanelStatus = "正在转写…";
+    public const string InjectingPanelStatus = "正在回填…";
+    public const string PolishingPanelStatus = "正在整理…";
 
 
     public static string Panel(bool transcribing, bool hasContent) =>
@@ -46,7 +49,7 @@ public static class ShellPages
     {
         0 => "按住说话（PTT）与语音唤醒（Voice Wake）的输入设置",
         1 => "VAD 阈值与静音切句、单句最长",
-        2 => "四人格文本整理与置信度过滤",
+        2 => "七人格文本整理与置信度过滤",
         3 => "粘贴回填、自动回车与繁简转换",
         4 => "语音反馈与 TTS 降级",
         5 => "术语表、屏幕提词与偏置上限",

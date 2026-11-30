@@ -28,7 +28,7 @@ public partial class PanelWindow : Window
         InitializeComponent();
         Glass.RenderTransform = _glassScale;
         Opened += (_, _) => WindowChrome.ApplyFloating(this);
-        DoubleTapped += (_, _) =>
+        ReadOnlyText.DoubleTapped += (_, _) =>
         {
             if (DataContext is ShellViewModel viewModel)
             {
@@ -180,7 +180,8 @@ public partial class PanelWindow : Window
             return;
         }
 
-        var before = Position;
+        // 用户开始拖动后保留该位置，避免布局帧吸回锚点。
+        HasCustomPosition = true;
         _dragging = true;
         try
         {
@@ -191,12 +192,7 @@ public partial class PanelWindow : Window
             _dragging = false;
         }
 
-        if (Math.Abs(Position.X - before.X) + Math.Abs(Position.Y - before.Y) >= 4)
-        {
-            HasCustomPosition = true;
-        }
     }
-
 
     private static bool IsInteractive(object? source)
     {
