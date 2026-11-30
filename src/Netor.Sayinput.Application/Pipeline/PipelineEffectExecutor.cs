@@ -292,11 +292,11 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
         var success = (TranscriptionOutcome.Success)outcome;
         var text = success.Result.Text;
         _logger.LogInformation("[Executor] Transcription succeeded: '{Text}', conf={Conf}", text, success.Result.Confidence);
-        if (_options.InputMode == InputMode.VoiceWake
-            && CommandMatcher.Match(text, _options.Commands) is var command
+        if (CommandMatcher.Match(text, _options.Commands) is var command
             && command != VoiceCommand.None)
         {
-            Post(new TranscriptionSucceededEvent(success.Result, segment));
+            if (command != VoiceCommand.CancelSession)
+                Post(new TranscriptionSucceededEvent(success.Result, segment));
             await DispatchCommandAsync(command, ct).ConfigureAwait(false);
             return;
         }
@@ -325,10 +325,13 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
                 await _injector.ClickPermissionButtonAsync(null, ct).ConfigureAwait(false);
                 break;
             case VoiceCommand.Polish:
-                await _buffer.PolishAsync(ParseMode(_options.Polish.Mode), ct).ConfigureAwait(false);
+                Post(new SendRequestedEvent(false, SendSource.VoiceCommand, Guid.NewGuid().ToString("N")));
                 break;
             case VoiceCommand.Sleep:
                 Post(new IdleTimeoutEvent("命令词"));
+                break;
+            case VoiceCommand.CancelSession:
+                Post(new SessionCancelledEvent("命令词"));
                 break;
             case VoiceCommand.Quit:
                 Post(new QuitRequestedEvent(true));
@@ -338,6 +341,9 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
                 break;
             case VoiceCommand.Undo:
                 await UndoAsync(ct).ConfigureAwait(false);
+                break;
+            case VoiceCommand.Backspace:
+                _buffer.DeleteLastCharacter();
                 break;
             case VoiceCommand.Clear:
                 _buffer.Clear();

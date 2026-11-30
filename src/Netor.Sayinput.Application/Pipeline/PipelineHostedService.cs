@@ -6,11 +6,7 @@ using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Application.Pipeline;
 
-
-/// <summary>
-/// 唯一读取管道事件并唯一调用 Transition。
-/// 效果执行器缺省时只记录，不做采集、推理或注入。
-/// </summary>
+/// <summary>唯一读取管道事件并调用状态机的服务。</summary>
 public sealed class PipelineHostedService
 {
     private readonly PipelineChannel _channel;
@@ -22,7 +18,6 @@ public sealed class PipelineHostedService
     private readonly IPttSessionOrchestrator? _sessions;
     private readonly ILogger<PipelineHostedService> _logger;
 
-
     public PipelineHostedService(
         PipelineChannel channel,
         AppStateMachine machine,
@@ -32,7 +27,6 @@ public sealed class PipelineHostedService
         AppOptions? options = null,
         IPttSessionOrchestrator? sessions = null,
         ILogger<PipelineHostedService>? logger = null)
-
     {
         ArgumentNullException.ThrowIfNull(channel);
         ArgumentNullException.ThrowIfNull(machine);
@@ -45,7 +39,6 @@ public sealed class PipelineHostedService
         _sessions = sessions;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineHostedService>.Instance;
     }
-
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -69,12 +62,9 @@ public sealed class PipelineHostedService
         var eventType = pipelineEvent.GetType().Name;
         if (pipelineEvent is PttReleasedEvent && _sessions is { IsActive: true })
         {
-            // 03 §6.3：关闸 → 尾音 → 冲残余段 → 再投递松开，保证尾段先于松开进入主循环。
-            _logger.LogDebug("[Pipeline] {Event} with active session → StopAsync, repost after tail", eventType);
             await _sessions.StopAsync(cancellationToken).ConfigureAwait(false);
             return true;
         }
-
 
         TransitionResult result;
         try
@@ -95,7 +85,6 @@ public sealed class PipelineHostedService
             return true;
         }
 
-
         if (pipelineEvent is PttPressedEvent)
         {
             var started = _sessions?.TryStart() ?? false;
@@ -105,8 +94,6 @@ public sealed class PipelineHostedService
         {
             _logger.LogInformation("[Pipeline] {Event} Accepted: {Prev}→{Next}, effects={Count}", eventType, result.Previous, result.Next, result.Effects.Count);
         }
-
-
 
         try
         {
@@ -118,27 +105,34 @@ public sealed class PipelineHostedService
             _sink.RecordFailure(pipelineEvent, error);
         }
 
-
         RememberDeferred(pipelineEvent, result);
 
         if (_executor is not null)
         {
+            var operation = _channel.BeginOperation(cancellationToken);
             try
             {
-                await _executor.ExecuteAsync(pipelineEvent, result, cancellationToken).ConfigureAwait(false);
+                await _executor.ExecuteAsync(pipelineEvent, result, operation.Token).ConfigureAwait(false);
                 _logger.LogDebug("[Pipeline] {Event} ExecuteAsync completed", eventType);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
+            catch (OperationCanceledException) when (operation.IsCancellationRequested)
+            {
+                _logger.LogDebug("[Pipeline] {Event} cancelled by an urgent session event", eventType);
+            }
             catch (Exception error)
             {
-                _logger.LogError(error, "[Pipeline] {Event} ExecuteAsync threw", eventType);
+                _logger.LogError(error, "[Pipeline] {Event} ExecuteAsync threw exception", eventType);
                 _sink.RecordFailure(pipelineEvent, error);
             }
+            finally
+            {
+                _channel.EndOperation(operation);
+            }
         }
-
 
         return !result.Terminate;
     }
