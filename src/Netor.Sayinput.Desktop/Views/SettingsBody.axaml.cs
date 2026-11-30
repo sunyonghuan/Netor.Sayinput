@@ -1,7 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Platform.Storage;
 using Netor.Sayinput.Desktop.Settings;
 using Netor.Sayinput.Desktop.ViewModels;
 
@@ -15,7 +14,6 @@ public partial class SettingsBody : UserControl
         DeviceBox.TextSelector = SettingLabels.DeviceText;
         DeviceBox.ValueSelector = SettingLabels.DeviceValue;
         SpeechBox.TextSelector = SettingLabels.ChoiceText;
-        BackendBox.TextSelector = SettingLabels.ChoiceText;
         EngineBox.TextSelector = SettingLabels.ChoiceText;
         MotionBox.TextSelector = SettingLabels.ChoiceText;
         PttCapture.ListenRequested += (_, _) =>
@@ -52,33 +50,16 @@ public partial class SettingsBody : UserControl
         }
     }
 
-    private async void Browse_Click(object? sender, RoutedEventArgs e)
+    /// <summary>
+    /// 从文件重新载入热词，丢弃编辑框里的未保存改动。
+    /// 原来的「浏览」按钮会把 StaticFile 改成绝对路径，用户选到的往往是安装目录里的只读副本，
+    /// 寻址也容易定位错目录；改成直接编辑后不再需要选文件，只保留“重新读一次”动作。
+    /// </summary>
+    private void ReloadTerms_Click(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not ShellViewModel viewModel)
+        if (DataContext is ShellViewModel viewModel)
         {
-            return;
-        }
-
-        var top = TopLevel.GetTopLevel(this);
-        if (top is null)
-        {
-            return;
-        }
-
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            AllowMultiple = false,
-            Title = "选择术语表",
-        });
-        if (files.Count == 0)
-        {
-            return;
-        }
-
-        var local = files[0].TryGetLocalPath();
-        if (!string.IsNullOrWhiteSpace(local))
-        {
-            viewModel.Settings.Draft.StaticFile = local;
+            _ = viewModel.Settings.ReloadStaticTermsAsync();
         }
     }
 }

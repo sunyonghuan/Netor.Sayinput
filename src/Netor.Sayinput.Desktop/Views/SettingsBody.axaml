@@ -1,7 +1,9 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:conv="using:Avalonia.Data.Converters"
              xmlns:controls="using:Netor.Sayinput.Desktop.Controls"
+             xmlns:models="using:Netor.Sayinput.Domain.Models"
              xmlns:vm="using:Netor.Sayinput.Desktop.ViewModels"
              xmlns:settings="using:Netor.Sayinput.Desktop.Settings"
              x:Class="Netor.Sayinput.Desktop.Views.SettingsBody"
@@ -100,6 +102,18 @@
               <arc:Input Width="220" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.SendWordsText, Mode=TwoWay}" Placeholder="发送, 提交" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
+          <controls:SettingRow Title="清空重写词" Hint="整句命中后清空当前草稿，多词用逗号分隔" Key="commands.clear">
+            <controls:SettingRow.Accessory><arc:Input Width="220" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.ClearWordsText, Mode=TwoWay}" Placeholder="清空重写, 清空重来" /></controls:SettingRow.Accessory>
+          </controls:SettingRow>
+          <controls:SettingRow Title="退格词" Hint="删除当前草稿末尾一个字符，多词用逗号分隔" Key="commands.backspace">
+            <controls:SettingRow.Accessory><arc:Input Width="220" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.BackspaceWordsText, Mode=TwoWay}" Placeholder="退格, 删除一个字" /></controls:SettingRow.Accessory>
+          </controls:SettingRow>
+          <controls:SettingRow Title="中止口令" Hint="说出后立即终止本次转写并休眠，多词用逗号分隔" Key="commands.cancelSession">
+            <controls:SettingRow.Accessory><arc:Input Width="220" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.CancelSessionWordsText, Mode=TwoWay}" Placeholder="取消, 不说了, 退下" /></controls:SettingRow.Accessory>
+          </controls:SettingRow>
+          <controls:SettingRow Title="逐句回退词" Hint="回退最近识别的一句话，多词用逗号分隔" Key="commands.undo">
+            <controls:SettingRow.Accessory><arc:Input Width="220" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.UndoWordsText, Mode=TwoWay}" Placeholder="回退, 撤销" /></controls:SettingRow.Accessory>
+          </controls:SettingRow>
           <controls:SettingRow Title="唤醒阈值" Hint="KWS 置信阈值 0.05–0.5" Key="wake.threshold">
             <controls:SettingRow.Accessory>
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -158,13 +172,16 @@
               <controls:BrandSwitch IsChecked="{Binding Settings.Draft.PolishEnabled, Mode=TwoWay}" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
-          <controls:SettingRow Title="人格" Hint="四人格靠 system 提示词切换" Key="polish.mode">
+          <controls:SettingRow Title="人格" Hint="七人格靠 system 提示词切换" Key="polish.mode">
             <controls:SettingRow.Accessory>
-              <WrapPanel Orientation="Horizontal" MaxWidth="360">
+              <WrapPanel Orientation="Horizontal" MaxWidth="460">
                 <controls:ChoiceChip Kind="mode" Content="小范围 Light" Margin="0,0,8,8" IsChosen="{Binding Settings.Draft.IsPolishLight}" Tag="Light" Click="Polish_Click" HorizontalAlignment="Left" />
                 <controls:ChoiceChip Kind="mode" Content="深度 Deep" Margin="0,0,8,8" IsChosen="{Binding Settings.Draft.IsPolishDeep}" Tag="Deep" Click="Polish_Click" HorizontalAlignment="Left" />
                 <controls:ChoiceChip Kind="mode" Content="邮件 Mail" Margin="0,0,8,8" IsChosen="{Binding Settings.Draft.IsPolishMail}" Tag="Mail" Click="Polish_Click" HorizontalAlignment="Left" />
                 <controls:ChoiceChip Kind="mode" Content="00后 GenZ" Margin="0,0,8,8" IsChosen="{Binding Settings.Draft.IsPolishGenZ}" Tag="GenZ" Click="Polish_Click" HorizontalAlignment="Left" />
+                <controls:ChoiceChip Kind="mode" Content="软件工程师 Tech" Margin="0,0,8,8" IsChosen="{Binding Settings.Draft.IsPolishTech}" Tag="Tech" Click="Polish_Click" HorizontalAlignment="Left" />
+                <controls:ChoiceChip Kind="mode" Content="技术方案 Spec" Margin="0,0,8,8" IsChosen="{Binding Settings.Draft.IsPolishSpec}" Tag="Spec" Click="Polish_Click" HorizontalAlignment="Left" />
+                <controls:ChoiceChip Kind="mode" Content="代码评审 Review" Margin="0,0,8,8" IsChosen="{Binding Settings.Draft.IsPolishReview}" Tag="Review" Click="Polish_Click" HorizontalAlignment="Left" />
               </WrapPanel>
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
@@ -244,14 +261,26 @@
       <Border Background="{Binding Chrome.CardBrush}" BorderBrush="{Binding Chrome.LineBrush}" BorderThickness="1" CornerRadius="10" Padding="16,4">
         <StackPanel>
           <TextBlock Text="热词偏置" FontSize="14" FontWeight="SemiBold" Foreground="{Binding Chrome.InkBrush}" Margin="0,12,0,4" />
-          <controls:SettingRow Title="静态术语表" Hint="安装目录默认 terms.txt" Key="hotwords.staticFile">
-            <controls:SettingRow.Accessory>
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <arc:Input Width="180" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.StaticFile, Mode=TwoWay}" />
-                <controls:ChoiceChip Kind="mode" Content="浏览" Click="Browse_Click" HorizontalAlignment="Left" />
-              </StackPanel>
-            </controls:SettingRow.Accessory>
-          </controls:SettingRow>
+          <TextBlock Text="一行一个词。保存顶部「保存」后写入 terms.txt，下一次录音即生效；行内可用逗号分隔多个词。超过 hotwords.staticMaxTerms（默认 40）的部分不会进入偏置。"
+                     FontSize="12" Foreground="{Binding Chrome.FaintBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
+          <TextBox Text="{Binding Settings.Draft.StaticTermsText, Mode=TwoWay}"
+                   AcceptsReturn="True" IsReadOnly="{Binding !Settings.StaticTermsEditable}"
+                   MinHeight="180" MaxHeight="260" CornerRadius="8" Padding="10,8"
+                   TextWrapping="NoWrap" AcceptsTab="False"
+                   Background="{Binding Chrome.CardBrush}" BorderBrush="{Binding Chrome.LineBrush}"
+                   BorderThickness="1" Foreground="{Binding Chrome.InkBrush}"
+                   FontFamily="Consolas, Microsoft YaHei UI" FontSize="13"
+                    PlaceholderText="一行一个词，例如：幂等 埋点 反序列化" />
+          <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,8,0,4">
+            <controls:ChoiceChip Kind="mode" Content="从文件重新载入" Click="ReloadTerms_Click" HorizontalAlignment="Left"
+                                 IsVisible="{Binding Settings.StaticTermsEditable}" />
+            <TextBlock Text="{Binding Settings.StaticTermsMessage}" FontSize="12" TextWrapping="Wrap"
+                       VerticalAlignment="Center" MaxWidth="620" IsVisible="{Binding !Settings.StaticTermsFailed}"
+                       Foreground="{Binding Chrome.MutedBrush}" />
+            <TextBlock Text="{Binding Settings.StaticTermsMessage}" FontSize="12" TextWrapping="Wrap"
+                       VerticalAlignment="Center" MaxWidth="620" IsVisible="{Binding Settings.StaticTermsFailed}"
+                       Foreground="{Binding Chrome.DangerBrush}" />
+          </StackPanel>
           <controls:SettingRow Title="屏幕提词" Hint="读取前台窗口上下文，只读不落盘" Key="hotwords.screenEnabled">
             <controls:SettingRow.Accessory><controls:BrandSwitch IsChecked="{Binding Settings.Draft.ScreenEnabled, Mode=TwoWay}" /></controls:SettingRow.Accessory>
           </controls:SettingRow>
@@ -325,16 +354,63 @@
             <controls:SettingRow.Accessory><controls:BrandSwitch IsChecked="{Binding Settings.Draft.Autostart, Mode=TwoWay}" /></controls:SettingRow.Accessory>
           </controls:SettingRow>
           <TextBlock Text="{Binding Settings.AutostartMessage}" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Chrome.MutedBrush}" IsVisible="{Binding Settings.HasAutostartMessage}" Margin="0,0,0,8" />
-          <controls:SettingRow Title="推理后端" Hint="自动探测 CPU / Vulkan / CUDA" Key="asr.backend">
-            <controls:SettingRow.Accessory>
-              <arc:Combobox x:Name="BackendBox" Width="180" MaxHeight="36" ItemsSource="{Binding Settings.AsrBackends}" SelectedItem="{Binding Settings.Draft.AsrBackend, Mode=TwoWay}" Placeholder="选择后端" EmptyText="没有匹配项" />
-            </controls:SettingRow.Accessory>
-          </controls:SettingRow>
           <controls:SettingRow Title="推理引擎" Hint="进程内 / HTTP 降级" Key="asr.engine">
             <controls:SettingRow.Accessory>
               <arc:Combobox x:Name="EngineBox" Width="180" MaxHeight="36" ItemsSource="{Binding Settings.AsrEngines}" SelectedItem="{Binding Settings.Draft.AsrEngine, Mode=TwoWay}" Placeholder="选择引擎" EmptyText="没有匹配项" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
+          <controls:SettingRow Title="推理后端" Hint="保存后重启才切换" Key="asr.backend" IsVisible="{Binding Settings.Draft.IsInProcessInference}">
+            <controls:SettingRow.Accessory>
+              <ComboBox x:Name="BackendBox" Width="280" Height="36" MinHeight="36" MaxHeight="36" CornerRadius="8" Padding="10,0" Background="{Binding Chrome.CardBrush}" BorderBrush="{Binding Chrome.LineBrush}" BorderThickness="1" Foreground="{Binding Chrome.InkBrush}" ItemsSource="{Binding Settings.AsrBackendChoices}" SelectedValue="{Binding Settings.Draft.AsrBackend, Mode=TwoWay}" SelectedValueBinding="{Binding Value}" PlaceholderText="选择后端">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="settings:InferenceBackendChoice">
+                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+                <ComboBox.SelectionBoxItemTemplate>
+                  <DataTemplate x:DataType="settings:InferenceBackendChoice">
+                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.SelectionBoxItemTemplate>
+              </ComboBox>
+            </controls:SettingRow.Accessory>
+          </controls:SettingRow>
+          <StackPanel IsVisible="{Binding Settings.Draft.IsInProcessInference}">
+            <controls:SettingRow Title="CPU 线程数（0 为自动）" Hint="{Binding Settings.CpuCapacityText}" Key="asr.cpuThreads">
+              <controls:SettingRow.Accessory>
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <controls:NumberBox Number="{Binding Settings.Draft.AsrCpuThreads, Mode=TwoWay}" ToolTip.Tip="0 表示自动；只有把“推理后端”选为“仅使用 CPU（处理器）”时才会生效。" />
+                  <TextBlock Text="线程" FontSize="12" Foreground="{Binding Chrome.MutedBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+              </controls:SettingRow.Accessory>
+            </controls:SettingRow>
+            <TextBlock Text="把上面的“推理后端”选为“仅使用 CPU（处理器）”后，此线程数才会生效；保存并重启切换实际后端。" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Chrome.FaintBrush}" IsVisible="{Binding !Settings.Draft.IsCpuInference}" Margin="0,0,0,8" />
+            <controls:SettingRow Title="推理显卡" Key="asr.deviceId" IsVisible="{Binding Settings.Draft.IsGpuInference}">
+              <controls:SettingRow.Accessory>
+                <ComboBox x:Name="GpuDeviceBox" Width="280" Height="36" MinHeight="36" MaxHeight="36" CornerRadius="8" Padding="10,0" Background="{Binding Chrome.CardBrush}" BorderBrush="{Binding Chrome.LineBrush}" BorderThickness="1" Foreground="{Binding Chrome.InkBrush}" ItemsSource="{Binding Settings.GpuDevices}" SelectedValue="{Binding Settings.Draft.AsrDeviceId, Mode=TwoWay}" SelectedValueBinding="{Binding Id}" PlaceholderText="选择显卡">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="models:GpuDeviceInfo">
+                      <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DisplayName}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                  <ComboBox.SelectionBoxItemTemplate>
+                    <DataTemplate x:DataType="models:GpuDeviceInfo">
+                      <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DisplayName}" />
+                    </DataTemplate>
+                  </ComboBox.SelectionBoxItemTemplate>
+                </ComboBox>
+              </controls:SettingRow.Accessory>
+            </controls:SettingRow>
+            <TextBlock Text="{Binding Settings.GpuInventoryText}" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Chrome.MutedBrush}" Margin="0,0,0,8">
+              <TextBlock.IsVisible>
+                <MultiBinding Converter="{x:Static conv:BoolConverters.Or}">
+                  <Binding Path="Settings.Draft.IsGpuInference" />
+                  <Binding Path="Settings.Draft.IsAutoInference" />
+                </MultiBinding>
+              </TextBlock.IsVisible>
+            </TextBlock>
+          </StackPanel>
+          <TextBlock Text="{Binding Settings.ActiveInferenceText}" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Chrome.MutedBrush}" Margin="0,4,0,8" />
         </StackPanel>
       </Border>
     </StackPanel>
