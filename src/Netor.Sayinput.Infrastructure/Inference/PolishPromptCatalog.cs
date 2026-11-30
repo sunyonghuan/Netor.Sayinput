@@ -3,7 +3,7 @@ using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Infrastructure.Inference;
 
-/// <summary>读取四人格 system 提示词。缺失或空白时告警并失败，不串用另一套提示词（07 §5.2、§5.3）。</summary>
+/// <summary>读取各人格 system 提示词。缺失或空白时告警并失败，不串用另一套提示词（07 §5.2、§5.3）。</summary>
 internal sealed class PolishPromptCatalog
 {
     private readonly string _directory;
@@ -23,6 +23,9 @@ internal sealed class PolishPromptCatalog
             PolishMode.Deep => "deep_prompt.txt",
             PolishMode.Mail => "mail_prompt.txt",
             PolishMode.GenZ => "genz_prompt.txt",
+            PolishMode.Tech => "tech_prompt.txt",
+            PolishMode.Spec => "spec_prompt.txt",
+            PolishMode.Review => "review_prompt.txt",
             _ => throw new AsrInferenceException("未知的整理人格。"),
         };
         var path = Path.Combine(_directory, fileName);

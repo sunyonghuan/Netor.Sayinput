@@ -34,6 +34,9 @@ public static class ModelAssetCatalog
             Entry("prompt-deep", "深度整理提示词", Combine(polish, "deep_prompt.txt"), false, PromptMinBytes, manifest),
             Entry("prompt-mail", "邮件整理提示词", Combine(polish, "mail_prompt.txt"), false, PromptMinBytes, manifest),
             Entry("prompt-genz", "00后整理提示词", Combine(polish, "genz_prompt.txt"), false, PromptMinBytes, manifest),
+            Entry("prompt-tech", "软件工程师提示词", Combine(polish, "tech_prompt.txt"), false, PromptMinBytes, manifest),
+            Entry("prompt-spec", "技术方案提示词", Combine(polish, "spec_prompt.txt"), false, PromptMinBytes, manifest),
+            Entry("prompt-review", "代码评审提示词", Combine(polish, "review_prompt.txt"), false, PromptMinBytes, manifest),
         ];
     }
 
