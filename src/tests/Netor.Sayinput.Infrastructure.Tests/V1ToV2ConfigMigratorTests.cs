@@ -71,6 +71,34 @@ public sealed class V1ToV2ConfigMigratorTests
 
         Assert.AreEqual("Deep", result["polish"]!["mode"]!.GetValue<string>());
     }
+    [TestMethod]
+    public void Migrate_PolishModeGenZ_ShouldStillMapToGenZ()
+    {
+        var source = new JsonObject { ["polish_mode"] = "00后整理" };
+
+        var result = Migrator.Migrate(source, NullLogger.Instance);
+
+        Assert.AreEqual("GenZ", result["polish"]!["mode"]!.GetValue<string>());
+    }
+
+    [TestMethod]
+    [DataRow("技术整理", "Tech")]
+    [DataRow("软件工程师", "Tech")]
+    [DataRow("tech", "Tech")]
+    [DataRow("方案整理", "Spec")]
+    [DataRow("技术方案", "Spec")]
+    [DataRow("spec", "Spec")]
+    [DataRow("评审整理", "Review")]
+    [DataRow("代码评审", "Review")]
+    [DataRow("review", "Review")]
+    public void Migrate_NewPersonas_ShouldMapToEnglishEnum(string chinese, string expected)
+    {
+        var source = new JsonObject { ["polish_mode"] = chinese };
+
+        var result = Migrator.Migrate(source, NullLogger.Instance);
+
+        Assert.AreEqual(expected, result["polish"]!["mode"]!.GetValue<string>());
+    }
 
     [TestMethod]
     public void Migrate_ModelPathAndPort_ShouldMoveUnderAsr()

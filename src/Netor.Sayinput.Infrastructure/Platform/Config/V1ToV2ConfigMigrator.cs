@@ -123,6 +123,9 @@ public sealed class V1ToV2ConfigMigrator : IConfigMigrator
         "深度整理" or "deep" or "Deep" => "Deep",
         "邮件整理" or "mail" or "Mail" => "Mail",
         "00后整理" or "genz" or "GenZ" => "GenZ",
+        "技术整理" or "技术" or "tech" or "Tech" or "软件工程师" => "Tech",
+        "方案整理" or "方案" or "spec" or "Spec" or "技术方案" => "Spec",
+        "评审整理" or "评审" or "review" or "Review" or "代码评审" => "Review",
         _ => "Light",
     };
 }
