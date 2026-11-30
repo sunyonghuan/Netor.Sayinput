@@ -605,13 +605,21 @@ if ($Final) {
             $zipPath = Join-Path $VersionDir "Netor.Sayinput-$target-$rid.zip"
             if (Test-Path $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 
-            # Compress-Archive 没有排除参数，先建一个临时暂存目录，再压它。
+            # Compress-Archive 没有排除参数，先把主程序侧硬链接到暂存目录再压（不复制字节，零额外占用），
+            # 否则模型目录会被一起压进每个平台包。
             $stage = Join-Path $VersionDir ".stage-$rid"
             if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
             New-Item -ItemType Directory -Path $stage -Force | Out-Null
             try {
-                Get-ChildItem -LiteralPath $outDir -Force | Where-Object { $_.Name -notin @('models', 'kws-model') } | ForEach-Object {
-                    Copy-Item -LiteralPath $_.FullName -Destination $stage -Recurse -Force
+                foreach ($item in Get-ChildItem -LiteralPath $outDir -Force) {
+                    if ($item.Name -in @('models', 'kws-model')) { continue }
+                    if ($item.PSIsContainer) {
+                        if ($IsWindows) { Copy-TreeHardlink $item.FullName (Join-Path $stage $item.Name) }
+                        else { Copy-Item -LiteralPath $item.FullName -Destination $stage -Recurse -Force }
+                    }
+                    else {
+                        Copy-Item -LiteralPath $item.FullName -Destination $stage -Force
+                    }
                 }
                 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zipPath -CompressionLevel Optimal
             }
@@ -622,20 +630,20 @@ if ($Final) {
             if ($zipMb -ge 2048) { Fail "$zipPath 达 $zipMb MB，超过 GitHub 单附件 2 GiB 上限" }
         }
 
-        # 模型包全平台共用一份，从第一个平台目录取（-Final 下已是真实目录）。
+        # 模型包全平台共用一份，直接从第一个平台目录取。
+        # -Final 已经把模型挂成硬链接的真实目录（不是 reparse point），
+        # 所以可以直接交给 Compress-Archive，不需要先复制 1.6 GB 到暂存目录。
         if (-not $NoModels) {
             $modelSrc = $publishDirs[$rids[0]]
             $modelZip = Join-Path $VersionDir "Netor.Sayinput-$target-models.zip"
             if (Test-Path $modelZip) { Remove-Item -LiteralPath $modelZip -Force }
-            $stage = Join-Path $VersionDir '.stage-models'
-            if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-            New-Item -ItemType Directory -Path $stage -Force | Out-Null
-            try {
-                Copy-Item -LiteralPath (Join-Path $modelSrc 'models') -Destination (Join-Path $stage 'models') -Recurse -Force
-                Copy-Item -LiteralPath (Join-Path $modelSrc 'kws-model') -Destination (Join-Path $stage 'kws-model') -Recurse -Force
-                Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $modelZip -CompressionLevel Optimal
+
+            $modelPaths = @((Join-Path $modelSrc 'models'), (Join-Path $modelSrc 'kws-model'))
+            foreach ($mp in $modelPaths) {
+                if (Test-Junction $mp) { Fail "$mp 仍是 junction，打包会跟随链接；请确认 -Final 下已走 Copy-TreeHardlink" }
             }
-            finally { if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force } }
+            Compress-Archive -Path $modelPaths -DestinationPath $modelZip -CompressionLevel Optimal
+
 
             $modelMb = [math]::Round((Get-Item $modelZip).Length / 1MB, 1)
             Write-Ok "releases/$target/Netor.Sayinput-$target-models.zip（$modelMb MB，全平台通用）"
