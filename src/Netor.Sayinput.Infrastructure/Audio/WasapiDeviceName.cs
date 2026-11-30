@@ -64,7 +64,7 @@ internal struct PropertyKey
     public uint PropertyId;
 }
 
-[StructLayout(LayoutKind.Explicit)]
+[StructLayout(LayoutKind.Explicit, Size = 24)]
 internal struct PropVariant
 {
     [FieldOffset(0)] public ushort VariantType;
