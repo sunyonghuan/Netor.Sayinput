@@ -47,7 +47,7 @@ public sealed class CapsuleControl : Control
         }
         else if (recording)
         {
-            _targetWidth = 200;
+            _targetWidth = 48;
             _collapseAt = -1;
             _speaking = true;
         }
@@ -186,10 +186,7 @@ public sealed class CapsuleControl : Control
             context.FillRectangle(new SolidColorBrush(color), new Rect(left + i * 8, centerY - barHeight / 2, 4, barHeight), 2);
         }
 
-        if (vm is not null)
-        {
-            DrawText(context, vm.CharCount + " 字", new Point(left, centerY + 16), color);
-        }
+
     }
 
     private void DrawDots(DrawingContext context, Point center, Color color)
