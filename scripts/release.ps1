@@ -14,7 +14,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Platform = 'win-x64',
+    # 默认三平台与《09》目标平台一致。Native AOT 交叉编译由 PublishAotCross.Tools 承担，
+    # 因此单台机器即可产出全部平台；用 -Platform 指定单个 RID 可以只发一台。
+    [string]$Platform = 'win-x64,linux-x64,osx-arm64',
     [string]$Note = '',
     [string]$Version = '',
     [switch]$Final,
@@ -73,7 +75,8 @@ if ($Help) {
     Write-Host @'
 用法: release.cmd [选项]
 
-  -Platform win-x64,linux-x64   发布平台，逗号分隔，all 表示全部（默认 win-x64）
+  -Platform win-x64,linux-x64   发布平台，逗号分隔，all 表示全部
+                                默认 win-x64,linux-x64,osx-arm64
   -Note "文字"                   本版做了什么，写进版本记录
   -Final                        正式发布：去掉预览号、打 tag、建 GitHub Release
   -Version 0.2.0-preview.1      强制指定版本号
@@ -106,15 +109,20 @@ foreach ($rid in $rids) {
     }
 }
 
-$hostOs = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
-foreach ($rid in $rids) {
-    $ridOs = $rid.Split('-')[0]
-    $ridOs = if ($ridOs -eq 'osx') { 'macos' } elseif ($ridOs -eq 'win') { 'windows' } else { 'linux' }
-    if ($ridOs -ne $hostOs) {
-        Fail "当前系统是 $hostOs，无法构建 $rid 的 Native AOT 产物（跨系统原生编译不受支持）。请在对应系统上执行同一条命令。"
-    }
+# Native AOT 交叉编译由 PublishAotCross.Tools 提供（Zig + LLD + XWin + macOS SDK）。
+# 宿主 RID 走本机工具链，其余 RID 走包内工具链，因此一台 Windows 机器可以产出全部平台。
+# 注意：交叉产物无法在宿主上运行，只能校验格式与内容，运行验证必须在目标系统进行。
+$hostRid =
+    if ($IsWindows) { 'win-x64' }
+    elseif ($IsMacOS) { if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'osx-arm64' } else { 'osx-x64' } }
+    else { if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'linux-arm64' } else { 'linux-x64' } }
+
+$crossRids = @($rids | Where-Object { $_ -ne $hostRid })
+Write-Ok "宿主 $hostRid，目标：$($rids -join ', ')"
+if ($crossRids.Count -gt 0) {
+    Write-Info "交叉编译：$($crossRids -join ', ')"
+    Write-Warn2 "交叉产物无法在 $hostRid 上运行；脚本只校验文件格式，功能验证须在目标系统进行。"
 }
-Write-Ok "平台：$($rids -join ', ')"
 
 # ---------------------------------------------------------------- 2. 工作区与 git
 
@@ -258,6 +266,46 @@ function Trim-PublishDir([string]$outDir, [string]$rid) {
     Write-Ok "$rid 已裁剪非目标平台资产与 PDB，节省 $saved MB，现 $([math]::Round($after / 1MB, 1)) MB"
 }
 
+function Assert-TargetBinary([string]$exePath, [string]$rid) {
+    # AOT 产物必须是目标平台的原生可执行体。交叉编译最容易出的错是「编了半天还是宿主格式」，
+    # 所以这里直接读文件头判定 ELF / Mach-O / PE，而不相信退出码。
+    $fs = [System.IO.File]::OpenRead($exePath)
+    try {
+        $buf = [byte[]]::new(64)
+        $read = $fs.Read($buf, 0, 64)
+    }
+    finally { $fs.Dispose() }
+    if ($read -lt 32) { Fail "$rid 可执行体过小，无法判定格式" }
+
+    $want = if ($rid.StartsWith('linux')) { 'ELF' } elseif ($rid.StartsWith('osx')) { 'MachO' } else { 'PE' }
+    $isElf   = $buf[0] -eq 0x7F -and $buf[1] -eq 0x45 -and $buf[2] -eq 0x4C -and $buf[3] -eq 0x46
+    $isMachO = ([BitConverter]::ToUInt32($buf, 0) -eq 0xFEEDFACF) -or ([BitConverter]::ToUInt32($buf, 0) -eq 0xFEEDFACE)
+    $isPE    = $buf[0] -eq 0x4D -and $buf[1] -eq 0x5A
+
+    switch ($want) {
+        'ELF' {
+            if (-not $isElf) { Fail "$rid 产物不是 ELF（实际文件头 $((($buf[0..3]) | ForEach-Object { $_.ToString('X2') }) -join ' ')）" }
+            $machine = [BitConverter]::ToUInt16($buf, 0x12)
+            $arch = switch ($machine) { 0x003E { 'x86-64' } 0x00B7 { 'aarch64' } default { "machine=0x$($machine.ToString('X4'))" } }
+            $expectArch = if ($rid.EndsWith('arm64')) { 'aarch64' } else { 'x86-64' }
+            if ($arch -ne $expectArch) { Fail "$rid 产物 ELF 架构为 $arch，期望 $expectArch" }
+            return "ELF $arch"
+        }
+        'MachO' {
+            if (-not $isMachO) { Fail "$rid 产物不是 Mach-O" }
+            $cpu = [BitConverter]::ToUInt32($buf, 4)
+            $arch = if ($cpu -eq 0x0100000C) { 'arm64' } elseif ($cpu -eq 0x01000007) { 'x86_64' } else { "cpu=0x$($cpu.ToString('X8'))" }
+            $expectArch = if ($rid -eq 'osx-arm64') { 'arm64' } else { 'x86_64' }
+            if ($arch -ne $expectArch) { Fail "$rid 产物 Mach-O 架构为 $arch，期望 $expectArch" }
+            return "Mach-O $arch"
+        }
+        'PE' {
+            if (-not $isPE) { Fail "$rid 产物不是 PE" }
+            return 'PE'
+        }
+    }
+}
+
 function Assert-OwnWarnings([string]$rid) {
     # publish 已对 LLamaSharp 的 IL3000/IL2026/IL3050 放宽了 TreatWarningsAsErrors，
     # 否则第三方库会让整个 AOT 发布失败。这里把「本项目源码产生的警告」单独查出来，一条都不放过。
@@ -310,6 +358,12 @@ function Publish-Rid([string]$rid) {
         '-p:TrimmerSingleWarn=false',
         '-o', $outDir
     )
+    # 宿主的 RID 不引入交叉工具链，保持与既有发布路径完全一致；只有交叉 RID 才付这份代价。
+    if ($rid -ne $hostRid) {
+        $publishArgs += '-p:UsePublishAotCross=true'
+        $publishArgs += '-p:PublishAotCrossDebug=false'
+    }
+
     Invoke-Checked 'dotnet' $publishArgs "dotnet publish ($rid)"
 
     Assert-OwnWarnings $rid
@@ -319,15 +373,17 @@ function Publish-Rid([string]$rid) {
     $exeName = if ($rid.StartsWith('win')) { 'Netor.Sayinput.Desktop.exe' } else { 'Netor.Sayinput.Desktop' }
     $exePath = Join-Path $outDir $exeName
     if (-not (Test-Path $exePath)) { Fail "$rid 未产出可执行体 $exeName" }
-
-    $aotMarkers = @(Get-ChildItem -LiteralPath $outDir -File -Filter 'hostfxr.dll' -ErrorAction SilentlyContinue) +
-                  @(Get-ChildItem -LiteralPath $outDir -File -Filter 'coreclr.dll' -ErrorAction SilentlyContinue) +
-                  @(Get-ChildItem -LiteralPath $outDir -File -Filter 'Netor.Sayinput.Desktop.dll' -ErrorAction SilentlyContinue)
+    # AOT 宿主的托管运行时标记。Linux/macOS 上是 .so/.dylib，不能只查 .dll。
+    $aotMarkers = @()
+    foreach ($pattern in 'hostfxr.*', 'coreclr.*', 'libhostfxr.*', 'libcoreclr.*', 'Netor.Sayinput.Desktop.dll') {
+        $aotMarkers += @(Get-ChildItem -LiteralPath $outDir -File -Filter $pattern -ErrorAction SilentlyContinue)
+    }
     if ($aotMarkers.Count -gt 0) {
         Fail "$rid 产物含托管运行时/程序集（$($aotMarkers.Name -join ', ')），不是真正的 Native AOT 输出"
     }
 
-    Write-Ok "$rid 已产出 AOT 可执行体（$([math]::Round((Get-Item $exePath).Length / 1MB, 1)) MB）"
+    $binaryKind = Assert-TargetBinary $exePath $rid
+    Write-Ok "$rid 已产出 AOT 可执行体（$binaryKind，$([math]::Round((Get-Item $exePath).Length / 1MB, 1)) MB）"
     Trim-PublishDir $outDir $rid
     return $outDir
 }
@@ -359,6 +415,41 @@ function Copy-Tree([string]$source, [string]$dest) {
     }
 }
 
+function Copy-TreeHardlink([string]$source, [string]$dest) {
+    # -Final 需要「真实目录」（Compress-Archive 会跟随 junction，把整个模型目标再压一遍），
+    # 但逐字节拷贝 1.6 GB × 平台数毫无意义。硬链接下每个文件是独立目录项、
+    # 内容与源文件共享磁盘块：对打包、校验、运行完全等价，且不占额外空间。
+    # 跨卷或非 NTFS 时 CreateHardLink 会失败，自动退回真实拷贝。
+    New-Item -ItemType Directory -Path $dest -Force | Out-Null
+    $srcRoot = (Resolve-Path -LiteralPath $source).Path
+    $linked = 0
+    $copied = 0
+    foreach ($dir in Get-ChildItem -LiteralPath $srcRoot -Directory -Recurse -Force) {
+        $rel = $dir.FullName.Substring($srcRoot.Length).TrimStart('\', '/')
+        New-Item -ItemType Directory -Path (Join-Path $dest $rel) -Force | Out-Null
+    }
+    foreach ($file in Get-ChildItem -LiteralPath $srcRoot -File -Recurse -Force) {
+        $rel = $file.FullName.Substring($srcRoot.Length).TrimStart('\', '/')
+        $target = Join-Path $dest $rel
+        try {
+            if (-not [System.IO.File]::Exists($target)) {
+                [System.IO.File]::CreateHardLink($target, $file.FullName)
+            }
+            $linked++
+        }
+        catch {
+            Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+            $copied++
+        }
+    }
+    if ($copied -gt 0) {
+        Write-Info "  硬链接 $linked 个，实拷 $copied 个（跨卷或非 NTFS）"
+    }
+    else {
+        Write-Info "  全部 $linked 个文件硬链接完成（不额外占盘）"
+    }
+}
+
 function Connect-Models([string]$outDir, [string]$name, [string]$source, [bool]$realCopy) {
     if (-not (Test-Path $source)) { Fail "模型目录不存在：$source" }
     $dest = Join-Path $outDir $name
@@ -366,8 +457,9 @@ function Connect-Models([string]$outDir, [string]$name, [string]$source, [bool]$
     elseif (Test-Path $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
 
     if ($realCopy) {
-        Copy-Tree $source $dest
-        Write-Ok "$name 已真实拷贝"
+        if ($IsWindows) { Copy-TreeHardlink $source $dest }
+        else { Copy-Tree $source $dest }
+        Write-Ok "$name 已就位为真实目录（可打包，不跟 junction）"
     }
     else {
         if (-not $IsWindows) { Copy-Tree $source $dest; Write-Ok "$name 已拷贝"; return }
@@ -496,14 +588,52 @@ finally { Pop-Location }
 
 if ($Final) {
     Write-Step '打包正式版产物'
+    Write-Info '模型与运行资源体积大且与平台无关，单独成包，避免单附件撞上 GitHub 2 GiB 上限。'
     Push-Location $Root
     try {
+        # 每个平台只打主程序 + 运行资源，不含模型。
         foreach ($rid in $publishDirs.Keys) {
+            $outDir = $publishDirs[$rid]
             $zipPath = Join-Path $VersionDir "Netor.Sayinput-$target-$rid.zip"
             if (Test-Path $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
-            Compress-Archive -Path (Join-Path $publishDirs[$rid] '*') -DestinationPath $zipPath -CompressionLevel Optimal
-            $mb = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
-            Write-Ok "releases/$target/Netor.Sayinput-$target-$rid.zip（$mb MB）"
+
+            # Compress-Archive 没有排除参数，先建一个临时暂存目录，再压它。
+            $stage = Join-Path $VersionDir ".stage-$rid"
+            if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+            New-Item -ItemType Directory -Path $stage -Force | Out-Null
+            try {
+                Get-ChildItem -LiteralPath $outDir -Force | Where-Object { $_.Name -notin @('models', 'kws-model') } | ForEach-Object {
+                    Copy-Item -LiteralPath $_.FullName -Destination $stage -Recurse -Force
+                }
+                Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zipPath -CompressionLevel Optimal
+            }
+            finally { if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force } }
+
+            $zipMb = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
+            Write-Ok "releases/$target/Netor.Sayinput-$target-$rid.zip（$zipMb MB，不含模型）"
+            if ($zipMb -ge 2048) { Fail "$zipPath 达 $zipMb MB，超过 GitHub 单附件 2 GiB 上限" }
+        }
+
+        # 模型包全平台共用一份，从第一个平台目录取（-Final 下已是真实目录）。
+        if (-not $NoModels) {
+            $modelSrc = $publishDirs[$rids[0]]
+            $modelZip = Join-Path $VersionDir "Netor.Sayinput-$target-models.zip"
+            if (Test-Path $modelZip) { Remove-Item -LiteralPath $modelZip -Force }
+            $stage = Join-Path $VersionDir '.stage-models'
+            if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+            New-Item -ItemType Directory -Path $stage -Force | Out-Null
+            try {
+                Copy-Item -LiteralPath (Join-Path $modelSrc 'models') -Destination (Join-Path $stage 'models') -Recurse -Force
+                Copy-Item -LiteralPath (Join-Path $modelSrc 'kws-model') -Destination (Join-Path $stage 'kws-model') -Recurse -Force
+                Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $modelZip -CompressionLevel Optimal
+            }
+            finally { if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force } }
+
+            $modelMb = [math]::Round((Get-Item $modelZip).Length / 1MB, 1)
+            Write-Ok "releases/$target/Netor.Sayinput-$target-models.zip（$modelMb MB，全平台通用）"
+            if ($modelMb -ge 2048) {
+                Fail "$modelZip 达 $modelMb MB，超过 GitHub 单附件 2 GiB 上限；需拆分模型包或改用其他分发方式。"
+            }
         }
     }
     finally { Pop-Location }

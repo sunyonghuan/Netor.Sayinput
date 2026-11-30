@@ -1,0 +1,35 @@
+<Project>
+
+  <!--
+    Native AOT 交叉编译。
+    仅当发布脚本传入 -p:UsePublishAotCross=true 时接入工具链，日常 build 不引入。
+    条件里不能出现 RuntimeIdentifier：restore 阶段还没有 RID，加了包就不会进资源文件。
+  -->
+  <ItemGroup Condition="'$(UsePublishAotCross)' == 'true'">
+    <PackageReference Include="PublishAotCross.Tools">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(UsePublishAotCross)' == 'true'">
+    <PublishAotCrossDebug Condition="'$(PublishAotCrossDebug)' == ''">false</PublishAotCrossDebug>
+    <!-- 宿主与目标相同就用本机工具链，只有交叉 RID 才走包内 Zig/XWin。 -->
+    <AotPreferCustom Condition="'$(RuntimeIdentifier)' == '$(NETCoreSdkPortableRuntimeIdentifier)'">false</AotPreferCustom>
+    <GlibcVersion Condition="$(RuntimeIdentifier.StartsWith('linux-')) and !$(RuntimeIdentifier.Contains('musl')) and '$(GlibcVersion)' == ''">2.35</GlibcVersion>
+  </PropertyGroup>
+
+  <!-- Zig 链接器需要显式指定 Apple 加密原生库引用的 Swift overlay 库。 -->
+  <Target Name="AddMacOSCrossSwiftLibraries"
+          BeforeTargets="LinkNative"
+          DependsOnTargets="OverwriteTargetTriple"
+          Condition="'$(UsePublishAotCross)' == 'true' and
+                     '$(PublishAot)' == 'true' and
+                     $(RuntimeIdentifier.StartsWith('osx-')) and
+                     '$(CustomAotToolChain)' == 'zig'">
+    <ItemGroup>
+      <LinkerArg Include="-lswiftCoreFoundation;-lswiftDarwin;-lswiftDispatch;-lswiftIOKit;-lswiftObjectiveC;-lswiftXPC;-lswift_Builtin_float;-lswift_errno;-lswift_math;-lswift_signal;-lswift_stdio;-lswift_time;-lswiftsys_time;-lswiftunistd" />
+    </ItemGroup>
+  </Target>
+
+</Project>
