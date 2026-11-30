@@ -137,9 +137,11 @@ public sealed class TranscriptionPipeline
         Add(commands, _options.Commands.ConfirmDialog);
         Add(commands, _options.Commands.Polish);
         Add(commands, _options.Commands.Sleep);
+        Add(commands, _options.Commands.CancelSession);
         Add(commands, _options.Commands.Quit);
         Add(commands, _options.Commands.ToDictation);
         Add(commands, _options.Commands.Undo);
+        Add(commands, _options.Commands.Backspace);
         Add(commands, _options.Commands.Clear);
         var terms = _bias.Compose(new BiasInput(
             commands,
