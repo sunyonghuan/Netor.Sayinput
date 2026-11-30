@@ -8,7 +8,7 @@ public sealed record HotwordOptions
     public bool HistoryEnabled { get; init; } = true;
     public int BiasMaxTerms { get; init; } = 150;
     public int ScreenMaxTerms { get; init; } = 20;
-    public int StaticMaxTerms { get; init; } = 15;
+    public int StaticMaxTerms { get; init; } = 40;
     public int ScreenScanIntervalSeconds { get; init; } = 10;
     public int ScreenGrabNodeCap { get; init; } = 3000;
     public int ScreenMaxInputChars { get; init; } = 500;

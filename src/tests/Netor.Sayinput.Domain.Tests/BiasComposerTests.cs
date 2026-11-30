@@ -105,4 +105,17 @@ public sealed class BiasComposerTests
 
         CollectionAssert.AreEqual(new[] { "甲", "乙", "丙" }, actual.ToArray());
     }
+
+    [TestMethod]
+    public void Defaults_MustMatchHotwordOptions()
+    {
+        // BiasInput 的默认值是 BiasComposer 的兼容兑底（调用方没传时生效），
+        // HotwordOptions 才是配置默认值。两边一旦不一致，就会出现「配置文件写 40 个、合成器只放 15 个」。
+        var options = new Netor.Sayinput.Domain.Models.HotwordOptions();
+        var input = new BiasInput([], [], [], []);
+
+        Assert.AreEqual(options.StaticMaxTerms, input.MaxStatic, "BiasInput.MaxStatic 与 HotwordOptions.StaticMaxTerms 默认值不一致。");
+        Assert.AreEqual(options.ScreenMaxTerms, input.MaxScreen, "BiasInput.MaxScreen 与 HotwordOptions.ScreenMaxTerms 默认值不一致。");
+        Assert.AreEqual(options.BiasMaxTerms, input.MaxTotal, "BiasInput.MaxTotal 与 HotwordOptions.BiasMaxTerms 默认值不一致。");
+    }
 }

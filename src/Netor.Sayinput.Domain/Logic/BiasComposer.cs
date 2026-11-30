@@ -18,7 +18,7 @@ public sealed record BiasInput(
     IReadOnlyList<string> HistoryTerms,
     int MaxTotal = 150,
     int MaxScreen = 20,
-    int MaxStatic = 15);
+    int MaxStatic = 40);
 
 /// <summary>按优先级去重并裁剪。重复词保留先出现的高优先级项。</summary>
 public sealed class BiasComposer : IBiasComposer
