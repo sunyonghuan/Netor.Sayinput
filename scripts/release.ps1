@@ -56,7 +56,16 @@ function Fail([string]$text) { throw "发布中止：$text" }
 function Invoke-Checked {
     param([string]$Exe, [string[]]$Arguments, [string]$What)
     Write-Info "$Exe $($Arguments -join ' ')"
-    & $Exe @Arguments
+    # 必须用 Out-Host 消费子进程输出。若直接写管道，dotnet 的输出会混进函数返回值，
+    # 使 Publish-Rid 的 return $outDir 变成「输出行 + 目录」的数组，后续 Join-Path 拿到乱码文本。
+    # 同时把输出存到 $script:LastInvokeOutput，供 Assert-OwnWarnings 检查自家警告。
+    $script:LastInvokeOutput = @(
+        & $Exe @Arguments 2>&1 | ForEach-Object {
+            $line = "$_"
+            $line | Out-Host
+            $line
+        }
+    )
     if ($LASTEXITCODE -ne 0) { Fail "$What 失败，退出码 $LASTEXITCODE" }
 }
 
@@ -249,6 +258,33 @@ function Trim-PublishDir([string]$outDir, [string]$rid) {
     Write-Ok "$rid 已裁剪非目标平台资产与 PDB，节省 $saved MB，现 $([math]::Round($after / 1MB, 1)) MB"
 }
 
+function Assert-OwnWarnings([string]$rid) {
+    # publish 已对 LLamaSharp 的 IL3000/IL2026/IL3050 放宽了 TreatWarningsAsErrors，
+    # 否则第三方库会让整个 AOT 发布失败。这里把「本项目源码产生的警告」单独查出来，一条都不放过。
+    #
+    # 判定依据是 warning 之前的「文件路径」，不靠正文关键词：
+    #   - 本仓源码：路径以仓库根开头，形如 ...\src\Netor.Sayinput.X\Foo.cs(1,2): warning CS0169
+    #   - 第三方包：路径落在 NuGet 缓存或 ilcompiler 包目录
+    #   - ILC 链分析：没有文件路径，以 "ILC : " 开头，属于被引用程序集
+    $escRoot = [regex]::Escape($Root)
+    $own = @()
+    $third = 0
+    foreach ($raw in $script:LastInvokeOutput) {
+        $line = "$raw"
+        if ($line -notmatch 'warning\s+(IL|CS|CA|MSB)?\d+') { continue }
+        if ($line -match '^\s*ILC\s*:') { $third++; continue }
+        $head = ($line -split '\bwarning\s')[0]
+        if ($head -match '(?i)\\Packages\\|\\.nuget\\|ilcompiler') { $third++; continue }
+        if ($head -match $escRoot) { $own += $line } else { $third++ }
+    }
+    if ($own.Count -gt 0) {
+        Write-Warn2 "$rid 本项目源码产生 $($own.Count) 条警告："
+        $own | Select-Object -First 5 | ForEach-Object { Write-Info $_.Trim() }
+        Fail "$rid 存在本项目源码的编译/裁剪警告（第三方库警告不算）"
+    }
+    Write-Ok "$rid 本项目源码零警告（第三方库警告 $third 条，已忽略）"
+}
+
 function Publish-Rid([string]$rid) {
     $outDir = Join-Path $VersionDir $rid
     if (Test-Path $outDir) { Remove-Item -LiteralPath $outDir -Recurse -Force }
@@ -267,9 +303,17 @@ function Publish-Rid([string]$rid) {
         '-p:DebugType=none',
         '-p:DebugSymbols=false',
         '-p:InvariantGlobalization=false',
+        # LLamaSharp 自带 IL3000/IL2026/IL3050（第三方程序集，本仓无法修复），而
+        # Directory.Build.props 开了 TreatWarningsAsErrors，会让整个 AOT 发布失败。
+        # 仅对 publish 放宽；发布后由 Assert-OwnWarnings 专查本项目源码的警告。
+        '-p:TreatWarningsAsErrors=false',
+        '-p:TrimmerSingleWarn=false',
         '-o', $outDir
     )
     Invoke-Checked 'dotnet' $publishArgs "dotnet publish ($rid)"
+
+    Assert-OwnWarnings $rid
+
 
     # AOT 断言
     $exeName = if ($rid.StartsWith('win')) { 'Netor.Sayinput.Desktop.exe' } else { 'Netor.Sayinput.Desktop' }
@@ -354,7 +398,15 @@ try {
     $marker = if ($markerMatch.Success) { $markerMatch.Groups[1].Value } else { 'none' }
 
     $logArgs = if ($marker -and $marker -ne 'none') { @('log', "$marker..HEAD", '--pretty=format:%s') } else { @('log', '--pretty=format:%s', '-15') }
-    $subjects = @(& git @logArgs)
+    # git 输出是 UTF-8，而 PowerShell 默认按本地代码页解码，中文提交标题会成乱码。
+    $prevEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        $subjects = @(& git @logArgs)
+    }
+    finally {
+        [Console]::OutputEncoding = $prevEncoding
+    }
     if ($LASTEXITCODE -ne 0) { Fail '读取 git 提交历史失败' }
 
     # 过滤掉发布自身的提交
@@ -389,15 +441,7 @@ foreach ($rid in $publishDirs.Keys) {
 }
 Write-Ok "已写入 releases/$target/<平台>/note/$target.md"
 
-# 追加到入库的版本记录
-$recordText = Get-Content -LiteralPath $RecordPath -Raw -Encoding utf8
-$recordText = [regex]::Replace($recordText, '(?s)（尚无记录）\s*$', '')
- $recordText = [regex]::Replace($recordText, "<!--\s*${MarkerTag}:\s*\S+\s*-->", "<!-- ${MarkerTag}: $sourceShort -->")
-$recordText = $recordText.TrimEnd() + "`n`n" + $noteBody
-Set-Content -LiteralPath $RecordPath -Value $recordText -Encoding utf8
-Write-Ok '已追加到 docs/发布/记录/版本记录.md'
-
-# ---------------------------------------------------------------- 8. 提交版本号与记录
+# ---------------------------------------------------------------- 8. 改写版本号并提交
 
 Write-Step '提交版本号与版本记录'
 
@@ -406,22 +450,47 @@ Write-Ok "src/Directory.Build.props 的 Version 已改为 $target"
 
 Push-Location $Root
 try {
-    git add -- 'src/Directory.Build.props' 'docs/发布/记录/版本记录.md'
+    git add -- 'src/Directory.Build.props'
     if ($LASTEXITCODE -ne 0) { Fail 'git add 失败' }
 
     $staged = @(git diff --cached --name-only)
     if ($staged.Count -gt 0) {
         $commitMsg = "发布 $target"
         if ($Note) { $commitMsg = "$commitMsg：$Note" }
-        Invoke-Checked 'git' @('commit', '-m', $commitMsg) 'git commit'
+        Invoke-Checked 'git' @('commit', '-m', $commitMsg) '发布提交'
         $newShort = (git rev-parse --short HEAD).Trim()
         Write-Ok "已提交 $newShort（$commitMsg）"
     }
     else {
-        Write-Info '版本号与记录无变化，跳过提交'
+        $newShort = $sourceShort
+        Write-Info '版本号无变化，跳过发布提交'
     }
 }
 finally { Pop-Location }
+
+# 版本记录必须在拿到本次提交 ID 之后再写：
+#   1. 标记要指向发布提交之后，否则下次会把同一批提交标题再收一遍；
+#   2. 先删同名条目，避免重跑同一版本号时堆出两条。
+$recordText = Get-Content -LiteralPath $RecordPath -Raw -Encoding utf8
+$recordText = [regex]::Replace($recordText, '(?ms)^##\s+' + [regex]::Escape($target) + '[^\n]*\n.*?(?=^##\s|\z)', '')
+$recordText = [regex]::Replace($recordText, '(?s)（尚无记录）\s*$', '')
+$recordText = [regex]::Replace($recordText, "<!--\s*${MarkerTag}:\s*\S+\s*-->", "<!-- ${MarkerTag}: $newShort -->")
+$recordText = $recordText.TrimEnd() + "`n`n" + $noteBody
+Set-Content -LiteralPath $RecordPath -Value $recordText -Encoding utf8
+Write-Ok "已追加到 docs/发布/记录/版本记录.md（标记指向 $newShort）"
+
+Push-Location $Root
+try {
+    git add -- 'docs/发布/记录/版本记录.md'
+    if ($LASTEXITCODE -ne 0) { Fail 'git add 版本记录失败' }
+    $stagedRecord = @(git diff --cached --name-only)
+    if ($stagedRecord.Count -gt 0) {
+        Invoke-Checked 'git' @('commit', '-m', "补记发布 $target 的版本记录") '版本记录提交'
+        Write-Ok "已提交版本记录 $((git rev-parse --short HEAD).Trim())"
+    }
+}
+finally { Pop-Location }
+
 
 # ---------------------------------------------------------------- 9. 打包与推送
 
