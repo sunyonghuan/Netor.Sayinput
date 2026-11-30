@@ -11,10 +11,8 @@ public sealed class PipelineChannelTests
     {
         var pipeline = new PipelineChannel();
         var expected = new AppStartedEvent();
-
         await pipeline.WriteAsync(expected);
         var actual = await pipeline.Reader.ReadAsync();
-
         Assert.AreSame(expected, actual);
     }
 
@@ -30,7 +28,6 @@ public sealed class PipelineChannelTests
         using var cts = new CancellationTokenSource();
         var pending = pipeline.WriteAsync(new AppStartedEvent(), cts.Token).AsTask();
         Assert.IsFalse(pending.IsCompleted);
-
         var first = await pipeline.Reader.ReadAsync();
         await pending;
         Assert.IsInstanceOfType<AppStartedEvent>(first);
@@ -48,7 +45,6 @@ public sealed class PipelineChannelTests
         using var cts = new CancellationTokenSource();
         var pending = pipeline.WriteAsync(new AppStartedEvent(), cts.Token).AsTask();
         cts.Cancel();
-
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await pending);
         Assert.AreEqual(1024, pipeline.Reader.Count);
     }
@@ -59,11 +55,25 @@ public sealed class PipelineChannelTests
         var pipeline = new PipelineChannel();
         await pipeline.WriteAsync(new AppStartedEvent());
         Assert.IsTrue(pipeline.TryComplete());
-
         Assert.IsTrue(await pipeline.Reader.WaitToReadAsync());
         Assert.IsTrue(pipeline.Reader.TryRead(out _));
         Assert.IsFalse(await pipeline.Reader.WaitToReadAsync());
         await Assert.ThrowsExactlyAsync<System.Threading.Channels.ChannelClosedException>(
             async () => await pipeline.WriteAsync(new AppStartedEvent()));
+    }
+
+    [TestMethod]
+    public void UrgentEvent_CancelsCurrentOperation_AndNextOperationIsFresh()
+    {
+        var channel = new PipelineChannel();
+        var first = channel.BeginOperation(CancellationToken.None);
+        Assert.IsFalse(first.IsCancellationRequested);
+        Assert.IsTrue(channel.TryWrite(new SessionCancelledEvent("test")));
+        Assert.IsTrue(first.IsCancellationRequested);
+        channel.EndOperation(first);
+
+        var second = channel.BeginOperation(CancellationToken.None);
+        Assert.IsFalse(second.IsCancellationRequested);
+        channel.EndOperation(second);
     }
 }
