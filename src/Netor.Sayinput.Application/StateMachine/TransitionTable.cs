@@ -116,14 +116,18 @@ internal static class TransitionTable
             {
                 // PTT 源：开闸前判活采集流（幂等），避免采集假死后无音频流入卡「正在说话」。
                 WarmupSource.Ptt => new PipelineEffect[] { new StartAudioCaptureEffect(), new OpenPttGateEffect(true) },
-                WarmupSource.Wake => new PipelineEffect[] { new SpeakEffect("模型加载完成，可以开始说话了。", CuePriority.Normal) },
+                // 唤醒路径已经在 WakeWordDetectedEvent 中播放“我来了/我在”。
+                // 预热完成后打开采集门控，等待用户继续讲话。
+                WarmupSource.Wake => new PipelineEffect[] { new StartAudioCaptureEffect(), new OpenPttGateEffect(true) },
                 // Startup 源：启动预热完成补播报，复用唤醒路径既有文案，不新增文案。
                 WarmupSource.Startup => new PipelineEffect[] { new SpeakEffect("模型加载完成，可以开始说话了。", CuePriority.Normal) },
                 _ => Array.Empty<PipelineEffect>(),
             }));
         Add(AppState.Warming, typeof(WarmupFailedEvent), TransitionRule.To(
             AppState.Sleeping,
-            static (_, _, _) => [new SpeakEffect(AppStateMachine.WarmupFailedCue, CuePriority.Normal)]));
+            static (machine, _, _) => machine.TakeWarmupFailureAnnouncement()
+                ? [new SpeakEffect(AppStateMachine.WarmupFailedCue, CuePriority.Normal)]
+                : []));
 
         Add(AppState.Warming, typeof(PttReleasedEvent), TransitionRule.To(
             AppState.Warming,
@@ -184,6 +188,9 @@ internal static class TransitionTable
                 new ClearBufferEffect(),
                 new SpeakEffect(AppStateMachine.EnterReminderCue, CuePriority.Normal),
             ]));
+        Add(AppState.Listening, typeof(SessionCancelledEvent), TransitionRule.To(
+            AppState.Sleeping,
+            static (machine, _, _) => [new ClearBufferEffect(), new OpenPttGateEffect(false), machine.IdleAudioEffect()]));
         Add(AppState.Listening, typeof(IdleTimeoutEvent), TransitionRule.To(
             AppState.Sleeping,
             // FR-PTT-09：KeepModel=true（默认）模型常驻，空闲只清缓冲不卸载；false 时才卸载。
@@ -230,6 +237,12 @@ internal static class TransitionTable
                 machine.RememberPttSend(pending: true);
                 return None;
             }));
+        Add(AppState.Transcribing, typeof(SessionCancelledEvent), TransitionRule.To(
+            AppState.Sleeping,
+            static (machine, _, _) => [new ClearBufferEffect(), new OpenPttGateEffect(false), machine.IdleAudioEffect()]));
+        Add(AppState.Transcribing, typeof(IdleTimeoutEvent), TransitionRule.To(
+            AppState.Sleeping,
+            static (machine, _, _) => [new ClearBufferEffect(), new OpenPttGateEffect(false), machine.IdleAudioEffect()]));
         Add(AppState.Transcribing, typeof(QuitRequestedEvent), TransitionRule.To(
             AppState.Stopping,
             static (_, _, _) => [new BeginShutdownEffect()]));
@@ -244,6 +257,12 @@ internal static class TransitionTable
         Add(AppState.Polishing, typeof(PolishFailedEvent), TransitionRule.To(
             AppState.Injecting,
             static (machine, _, _) => machine.InjectionEffects()));
+        Add(AppState.Polishing, typeof(SessionCancelledEvent), TransitionRule.To(
+            AppState.Sleeping,
+            static (machine, _, _) => [new ClearBufferEffect(), new OpenPttGateEffect(false), machine.IdleAudioEffect()]));
+        Add(AppState.Polishing, typeof(IdleTimeoutEvent), TransitionRule.To(
+            AppState.Sleeping,
+            static (machine, _, _) => [new ClearBufferEffect(), new OpenPttGateEffect(false), machine.IdleAudioEffect()]));
         Add(AppState.Polishing, typeof(SegmentReadyEvent), TransitionRule.To(AppState.Polishing));
         Add(AppState.Polishing, typeof(QuitRequestedEvent), TransitionRule.To(
             AppState.Stopping,
@@ -265,7 +284,13 @@ internal static class TransitionTable
             static (machine, _, snapshot) => machine.PendingSource == SendSource.VoiceCommand
                 ? [new BroadcastSnapshotEffect(snapshot), machine.IdleAudioEffect()]
                 : [new BroadcastSnapshotEffect(snapshot)]));
+        Add(AppState.Injecting, typeof(IdleTimeoutEvent), TransitionRule.To(
+            AppState.Sleeping,
+            static (machine, _, _) => [new ClearBufferEffect(), new OpenPttGateEffect(false), machine.IdleAudioEffect()]));
         Add(AppState.Injecting, typeof(WarningRaisedEvent), TransitionRule.To(AppState.Injecting));
+        Add(AppState.Injecting, typeof(SessionCancelledEvent), TransitionRule.To(
+            AppState.Sleeping,
+            static (machine, _, _) => [new ClearBufferEffect(), new OpenPttGateEffect(false), machine.IdleAudioEffect()]));
         Add(AppState.Injecting, typeof(SegmentReadyEvent), TransitionRule.To(AppState.Injecting));
         Add(AppState.Injecting, typeof(QuitRequestedEvent), TransitionRule.To(
             AppState.Stopping,
