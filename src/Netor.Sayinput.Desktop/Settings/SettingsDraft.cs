@@ -18,6 +18,10 @@ public sealed class SettingsDraft : Bindable
     private bool _keepStream = true;
     private bool _suppressWindowsKey;
     private string _sendWordsText = string.Empty;
+    private string _clearWordsText = string.Empty;
+    private string _undoWordsText = string.Empty;
+    private string _backspaceWordsText = string.Empty;
+    private string _cancelSessionWordsText = "";
     private string _wakeWordsText = "";
     private double _wakeThreshold = 0.12;
     private double _sleepAfterSeconds = 300;
@@ -51,6 +55,10 @@ public sealed class SettingsDraft : Bindable
     private bool _autostart;
     private ComputeBackend _asrBackend = ComputeBackend.Auto;
     private AsrEngineKind _asrEngine = AsrEngineKind.InProcess;
+    private string _asrDeviceId = "";
+    private double _asrCpuThreads;
+    private string _staticTermsText = "";
+    private string _staticTermsOriginal = "";
 
     public int InputModeIndex
     {
@@ -77,6 +85,10 @@ public sealed class SettingsDraft : Bindable
     public bool KeepStream { get => _keepStream; set => SetField(ref _keepStream, value); }
     public bool SuppressWindowsKey { get => _suppressWindowsKey; set => SetField(ref _suppressWindowsKey, value); }
     public string SendWordsText { get => _sendWordsText; set => SetField(ref _sendWordsText, value); }
+    public string ClearWordsText { get => _clearWordsText; set => SetField(ref _clearWordsText, value); }
+    public string UndoWordsText { get => _undoWordsText; set => SetField(ref _undoWordsText, value); }
+    public string BackspaceWordsText { get => _backspaceWordsText; set => SetField(ref _backspaceWordsText, value); }
+    public string CancelSessionWordsText { get => _cancelSessionWordsText; set => SetField(ref _cancelSessionWordsText, value); }
     public string WakeWordsText { get => _wakeWordsText; set => SetField(ref _wakeWordsText, value); }
     public double WakeThreshold { get => _wakeThreshold; set => SetField(ref _wakeThreshold, value); }
     public double SleepAfterSeconds { get => _sleepAfterSeconds; set => SetField(ref _sleepAfterSeconds, value); }
@@ -95,6 +107,9 @@ public sealed class SettingsDraft : Bindable
                 OnPropertyChanged(nameof(IsPolishDeep));
                 OnPropertyChanged(nameof(IsPolishMail));
                 OnPropertyChanged(nameof(IsPolishGenZ));
+                OnPropertyChanged(nameof(IsPolishTech));
+                OnPropertyChanged(nameof(IsPolishSpec));
+                OnPropertyChanged(nameof(IsPolishReview));
             }
         }
     }
@@ -106,6 +121,12 @@ public sealed class SettingsDraft : Bindable
     public bool IsPolishMail => _polishMode == "Mail";
 
     public bool IsPolishGenZ => _polishMode == "GenZ";
+
+    public bool IsPolishTech => _polishMode == "Tech";
+
+    public bool IsPolishSpec => _polishMode == "Spec";
+
+    public bool IsPolishReview => _polishMode == "Review";
 
     public bool PolishEnabled { get => _polishEnabled; set => SetField(ref _polishEnabled, value); }
 
@@ -122,6 +143,31 @@ public sealed class SettingsDraft : Bindable
     public string SpeechApiKey { get => _speechApiKey; set => SetField(ref _speechApiKey, value); }
     public double SpeechRate { get => _speechRate; set => SetField(ref _speechRate, value); }
     public string StaticFile { get => _staticFile; set => SetField(ref _staticFile, value); }
+
+    /// <summary>热词编辑框文本，一行一个词。保存时写回 terms.txt。</summary>
+    public string StaticTermsText
+    {
+        get => _staticTermsText;
+        set
+        {
+            if (SetField(ref _staticTermsText, value))
+            {
+                OnPropertyChanged(nameof(IsStaticTermsDirty));
+            }
+        }
+    }
+
+    /// <summary>编辑框里的文本是否和读到的文件不一致。只有不一致才需要写文件。</summary>
+    public bool IsStaticTermsDirty => !string.Equals(_staticTermsText, _staticTermsOriginal, StringComparison.Ordinal);
+
+    /// <summary>载入文件内容后调用，把当前文本视为「已保存」。</summary>
+    public void MarkStaticTermsSaved(string? text)
+    {
+        _staticTermsOriginal = text ?? "";
+        StaticTermsText = _staticTermsOriginal;
+        OnPropertyChanged(nameof(IsStaticTermsDirty));
+    }
+
     public bool ScreenEnabled { get => _screenEnabled; set => SetField(ref _screenEnabled, value); }
     public double BiasMaxTerms { get => _biasMaxTerms; set => SetField(ref _biasMaxTerms, value); }
     public double IdleSeconds { get => _idleSeconds; set => SetField(ref _idleSeconds, value); }
@@ -135,9 +181,51 @@ public sealed class SettingsDraft : Bindable
 
     public bool Autostart { get => _autostart; set => SetField(ref _autostart, value); }
 
-    public ComputeBackend AsrBackend { get => _asrBackend; set => SetField(ref _asrBackend, value); }
+    public ComputeBackend AsrBackend
+    {
+        get => _asrBackend;
+        set
+        {
+            if (SetField(ref _asrBackend, value))
+            {
+                AsrDeviceId = "";
+                NotifyInferenceMode();
+            }
+        }
+    }
 
-    public AsrEngineKind AsrEngine { get => _asrEngine; set => SetField(ref _asrEngine, value); }
+    public AsrEngineKind AsrEngine
+    {
+        get => _asrEngine;
+        set
+        {
+            if (SetField(ref _asrEngine, value))
+            {
+                OnPropertyChanged(nameof(IsInProcessInference));
+                NotifyInferenceMode();
+            }
+        }
+    }
+
+    public string AsrDeviceId { get => _asrDeviceId; set => SetField(ref _asrDeviceId, value ?? ""); }
+
+    public double AsrCpuThreads
+    {
+        get => _asrCpuThreads;
+        set => SetField(ref _asrCpuThreads, value);
+    }
+
+    public bool IsInProcessInference => AsrEngine == AsrEngineKind.InProcess;
+    public bool IsCpuInference => IsInProcessInference && AsrBackend == ComputeBackend.Cpu;
+    public bool IsGpuInference => IsInProcessInference && AsrBackend is ComputeBackend.Cuda or ComputeBackend.Vulkan;
+    public bool IsAutoInference => IsInProcessInference && AsrBackend == ComputeBackend.Auto;
+
+    private void NotifyInferenceMode()
+    {
+        OnPropertyChanged(nameof(IsCpuInference));
+        OnPropertyChanged(nameof(IsGpuInference));
+        OnPropertyChanged(nameof(IsAutoInference));
+    }
 
     public static SettingsDraft From(AppOptions options)
     {
@@ -154,6 +242,10 @@ public sealed class SettingsDraft : Bindable
             _keepStream = options.Ptt.KeepStream,
             _suppressWindowsKey = options.Ptt.SuppressWindowsKey,
             _sendWordsText = string.Join(", ", options.Commands.Send),
+            _clearWordsText = string.Join(", ", options.Commands.Clear),
+            _undoWordsText = string.Join(", ", options.Commands.Undo),
+            _backspaceWordsText = string.Join(", ", options.Commands.Backspace),
+            _cancelSessionWordsText = string.Join(", ", options.Commands.CancelSession),
             _wakeWordsText = string.Join(", ", options.Wake.Words),
             _wakeThreshold = options.Wake.Threshold,
             _sleepAfterSeconds = options.Wake.SleepAfterSeconds,
@@ -186,6 +278,8 @@ public sealed class SettingsDraft : Bindable
             _reduceMotion = string.IsNullOrWhiteSpace(options.Ui.ReduceMotion) ? "System" : options.Ui.ReduceMotion,
             _asrBackend = options.Asr.Backend,
             _asrEngine = options.Asr.Engine,
+            _asrDeviceId = options.Asr.DeviceId ?? "",
+            _asrCpuThreads = options.Asr.CpuThreads,
         };
     }
 
@@ -212,7 +306,11 @@ public sealed class SettingsDraft : Bindable
             },
             Commands = baseline.Commands with
             {
-                Send = _sendWordsText.Split([',', '\uFF0C'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
+                Send = ParseWords(_sendWordsText, baseline.Commands.Send),
+                Clear = ParseWords(_clearWordsText, baseline.Commands.Clear),
+                Undo = ParseWords(_undoWordsText, baseline.Commands.Undo),
+                Backspace = ParseWords(_backspaceWordsText, baseline.Commands.Backspace),
+                CancelSession = ParseWords(_cancelSessionWordsText, baseline.Commands.CancelSession),
             },
             Wake = baseline.Wake with
             {
@@ -267,11 +365,18 @@ public sealed class SettingsDraft : Bindable
             Asr = baseline.Asr with
             {
                 Backend = _asrBackend,
+                DeviceId = string.IsNullOrWhiteSpace(_asrDeviceId) ? null : _asrDeviceId,
+                CpuThreads = ClampInt(_asrCpuThreads, 0, Environment.ProcessorCount),
                 Engine = _asrEngine,
             },
         };
     }
 
+    private static string[] ParseWords(string text, IReadOnlyList<string> fallback)
+    {
+        var words = text.Split(new[] { ',', '，' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return words.Length == 0 ? fallback.ToArray() : words;
+    }
     private static int ClampInt(double value, int min, int max) =>
         (int)Math.Clamp(Math.Round(value), min, max);
 }
