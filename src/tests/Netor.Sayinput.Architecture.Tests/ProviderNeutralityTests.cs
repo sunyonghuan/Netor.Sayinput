@@ -8,7 +8,7 @@ namespace Netor.Sayinput.Architecture.Tests;
 public sealed class ProviderNeutralityTests
 {
     /// <summary>仓库内首批供应商 id（speechs/ 下的目录名，不含 README）。</summary>
-    private static readonly string[] KnownProviderIds = ["echo"];
+    private static readonly string[] KnownProviderIds = ["echo", "mosslive"];
 
     [TestMethod]
     public void 生产代码里没有按providerId字面量的分支()

@@ -2,12 +2,11 @@
 
 本目录随程序发布，**只读**。每个子目录是一个独立的语音供应商适配器，主程序不为任何供应商写代码分支。
 
-## 目录结构
-
 ```text
 speechs/
 ├─ README.md
-└─ <providerId>/                    ← 目录名必须等于 manifest.json 的 id
+├─ echo/                             ← 占位验证器：不做真实转写，只回显帧数与字节数
+└─ mosslive/                         ← MOSS-Live 实时转写（真实供应商）
    ├─ manifest.json                 ← 入库保留全部 RID；发布产物只留当前 RID
    ├─ win-x64/provider.exe
    ├─ osx-x64/provider
@@ -17,6 +16,14 @@ speechs/
 ```
 
 `<providerId>` 必须匹配 `^[a-z0-9][a-z0-9-]{1,48}$`。
+
+| 目录 | 定位 | 上游 |
+| --- | --- | --- |
+| `echo` | 帧层占位验证器，不做真实转写 | 无（本地回显） |
+| `mosslive` | 真实实时语音转文字 | MOSS-Live（`wss://api.mosi.cn/v1/realtime`） |
+
+`mosslive` 只取上行转写文本（`input.transcript.updated` / `.done` → `Partial` / `Final`），
+服务端下发的音频与模型回答全部丢弃。配置需填 API Key；`ping` 命令会用当前配置真实建连一次。
 
 ## 硬性要求
 

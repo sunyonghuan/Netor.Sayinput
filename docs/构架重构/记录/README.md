@@ -8,3 +8,4 @@
 - [2026-12-01 线上模型下拉与拉取](./2026-12-01-线上模型下拉与拉取.md) — 设置页模型改为可搜索下拉 + 拉取按钮，附手填/列表切换；`GET /models` 与解析单测全绿，联调与 AOT 未执行
 - [2026-12-01 语音供应商 S5–S8 端到端与测试补齐](./2026-12-01-语音供应商S5-S8端到端与测试补齐.md) — echo AOT 发布、帧会话往返、等待 ready、ConfigStore/CliRunner/StreamClient 20 项用例；S9 未执行
 - [2026-12-01 语音供应商 S9 五平台打包](./2026-12-01-语音供应商S9五平台打包.md) — 五 RID 实跑通过六项断言；修复 macOS 交叉 StripSymbols、arm64 PlatformTarget 与 14 条 AOT 反射序列化警告
+- [2026-12-01 接入 MOSS-Live 实时供应商](./2026-12-01-接入Mosslive实时供应商.md) — `speechs/mosslive` 落地：`snapshot` 语义、`playback=server`、真实密钥端到端转写；修终帧 sessionId、幂等释放、测试时序三缺陷

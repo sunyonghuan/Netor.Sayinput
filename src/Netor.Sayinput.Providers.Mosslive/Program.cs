@@ -1,0 +1,87 @@
+using Netor.Sayinput.Domain.Speech;
+
+namespace Netor.Sayinput.Providers.Mosslive;
+
+/// <summary>
+/// mosslive 供应商适配子进程：把主进程上送的 16 kHz PCM 转给 MOSS-Live 实时接口，
+/// 只取回上行转写文本。服务端下发的语音与模型回答全部丢弃。
+/// 启动即把 stdout 让给帧流，日志一律写 stderr（03 §9 硬性约定 1）。
+/// </summary>
+internal static class Program
+{
+    private const int ExitOk = 0;
+    private const int ExitArgument = 2;
+    private const int ExitProtocol = 3;
+
+    private static async Task<int> Main(string[] args)
+    {
+        // stdout 只允许二进制帧或单行 JSON。任何 Console.WriteLine 都被重定向到 stderr，
+        // 这是「serve 模式 stdout 被日志污染」风险的唯一防线（02 §11 风险登记）。
+        var stdout = Console.OpenStandardOutput();
+        Console.SetOut(Console.Error);
+
+        if (args.Length == 0)
+        {
+            await Console.Error.WriteLineAsync(
+                "用法: provider serve --config <path> | provider <command> --config <path>").ConfigureAwait(false);
+            return ExitArgument;
+        }
+
+        if (string.Equals(args[0], "serve", StringComparison.Ordinal))
+        {
+            return await ServeAsync(stdout, args).ConfigureAwait(false);
+        }
+
+        if (string.Equals(args[0], "ping", StringComparison.Ordinal))
+        {
+            return await PingCommand.RunAsync(args).ConfigureAwait(false);
+        }
+
+        if (string.Equals(args[0], "--help", StringComparison.Ordinal)
+            || string.Equals(args[0], "-h", StringComparison.Ordinal))
+        {
+            await Console.Error.WriteLineAsync("Mosslive provider. 命令: serve, ping").ConfigureAwait(false);
+            return ExitOk;
+        }
+
+        await Console.Error.WriteLineAsync("未知命令: " + args[0]).ConfigureAwait(false);
+        return ExitArgument;
+    }
+
+    private static async Task<int> ServeAsync(Stream stdout, string[] args)
+    {
+        var configPath = ReadConfigPath(args);
+        await Console.Error.WriteLineAsync("mosslive serve 启动").ConfigureAwait(false);
+
+        try
+        {
+            using var stdin = Console.OpenStandardInput();
+            await MossSession.RunAsync(stdin, stdout, configPath, CancellationToken.None).ConfigureAwait(false);
+            return ExitOk;
+        }
+        catch (SpeechProtocolException ex)
+        {
+            await Console.Error.WriteLineAsync("协议错误，终止：" + ex.Message).ConfigureAwait(false);
+            return ExitProtocol;
+        }
+        catch (IOException ex)
+        {
+            await Console.Error.WriteLineAsync("通道中断：" + ex.Message).ConfigureAwait(false);
+            return ExitProtocol;
+        }
+    }
+
+    /// <summary>从 <c>--config &lt;path&gt;</c> 取配置路径；缺失返回 null，由调用方处理。</summary>
+    internal static string? ReadConfigPath(string[] args)
+    {
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], "--config", StringComparison.Ordinal))
+            {
+                return args[i + 1];
+            }
+        }
+
+        return null;
+    }
+}

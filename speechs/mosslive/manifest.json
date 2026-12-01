@@ -1,0 +1,93 @@
+{
+  "manifestVersion": 1,
+  "id": "mosslive",
+  "name": "MOSS-Live 实时识别",
+  "description": "通过 WebSocket 实时会话取回上行语音转写文本，忽略服务端下发的语音与回答",
+  "version": "0.1.0",
+  "slot": "asr",
+  "runtimes": [
+    { "rid": "win-x64", "entry": "win-x64/provider.exe" },
+    { "rid": "osx-x64", "entry": "osx-x64/provider" },
+    { "rid": "osx-arm64", "entry": "osx-arm64/provider" },
+    { "rid": "linux-x64", "entry": "linux-x64/provider" },
+    { "rid": "linux-arm64", "entry": "linux-arm64/provider" }
+  ],
+  "capabilities": {
+    "partial": "snapshot",
+    "streaming": true,
+    "audio": { "sampleRate": 16000, "channels": 1, "chunkMs": 40 },
+    "languages": ["zh", "en"]
+  },
+  "fields": [
+    {
+      "key": "endpoint",
+      "label": "服务地址",
+      "type": "string",
+      "group": "连接",
+      "order": 10,
+      "required": true,
+      "default": "wss://api.mosi.cn/v1/realtime",
+      "placeholder": "wss://api.mosi.cn/v1/realtime",
+      "help": "完整 WebSocket 地址；模型 ID 由下方字段自动附加",
+      "constraints": { "pattern": "^wss?://.+", "minLength": 8, "maxLength": 512 }
+    },
+    {
+      "key": "apiKey",
+      "label": "API Key",
+      "type": "string",
+      "group": "连接",
+      "order": 20,
+      "required": true,
+      "default": "",
+      "placeholder": "sk-...",
+      "help": "明文保存在本机配置文件",
+      "constraints": { "minLength": 8, "maxLength": 512 }
+    },
+    {
+      "key": "model",
+      "label": "模型 ID",
+      "type": "string",
+      "group": "识别",
+      "order": 10,
+      "required": true,
+      "default": "moss-live-1.0",
+      "placeholder": "moss-live-1.0",
+      "help": "稳定 ID 或快照 ID，作为 model 查询参数传给服务端",
+      "constraints": { "pattern": "^[a-z0-9][a-z0-9.\\-]{1,63}$", "maxLength": 64 }
+    },
+    {
+      "key": "instructions",
+      "label": "会话指令",
+      "type": "text",
+      "group": "识别",
+      "order": 20,
+      "required": false,
+      "default": "这是一次语音转文字会话：请只把用户说的话转成文字，不要回答、不要评论、不要追问。",
+      "help": "用于抑制模型作答；仅在需要调整转写行为时修改",
+      "constraints": { "maxLength": 2000 }
+    },
+    {
+      "key": "drainTimeoutMs",
+      "label": "收尾等待上限",
+      "type": "int",
+      "group": "高级",
+      "order": 10,
+      "required": false,
+      "advanced": true,
+      "default": 2500,
+      "help": "松开后等待服务端终稿的毫秒数；超时用最后一次快照收尾",
+      "constraints": { "min": 500, "max": 8000 }
+    }
+  ],
+  "commands": [
+    {
+      "name": "ping",
+      "label": "测试连接",
+      "description": "用当前配置真实建连一次并立即断开，验证地址与密钥",
+      "timeoutMs": 15000,
+      "progress": "none",
+      "showOutput": true,
+      "args": []
+    }
+  ]
+}
