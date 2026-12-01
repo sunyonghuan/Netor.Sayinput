@@ -25,6 +25,12 @@ namespace Netor.Sayinput.Infrastructure.Providers;
 [JsonSerializable(typeof(ManifestArgJson))]
 [JsonSerializable(typeof(Dictionary<string, JsonElement>))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
+// 配置值的装箱类型：ProviderConfigBinder 只用下面这些强类型构造 JsonElement，
+// 因而运行期不需要反射序列化。新增字段类型时必须在这里同步登记。
+[JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(long))]
+[JsonSerializable(typeof(bool))]
+[JsonSerializable(typeof(string[]))]
 internal partial class ProviderJsonContext : JsonSerializerContext
 {
 }

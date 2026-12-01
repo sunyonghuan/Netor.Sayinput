@@ -120,8 +120,14 @@ public sealed class ProviderConfigStore : IProviderConfigStore
                 continue;
             }
 
-            // 未知键：已是 JsonElement 则原样送回，否则按通用 JSON 序列化。
-            payload[key] = value is JsonElement json ? json : JsonSerializer.SerializeToElement(value);
+            // 未知键：已是 JsonElement 则原样送回，其余按已登记类型转换（不做反射序列化）。
+            if (!ProviderConfigBinder.TryToElement(value, out var unknown, out var unknownReason))
+            {
+                error = $"字段 {key} 写入失败：{unknownReason}";
+                return false;
+            }
+
+            payload[key] = unknown;
         }
 
         return TryWriteRaw(path, payload, out error);
@@ -132,7 +138,13 @@ public sealed class ProviderConfigStore : IProviderConfigStore
         var payload = new Dictionary<string, JsonElement>(values.Count, StringComparer.Ordinal);
         foreach (var (key, value) in values)
         {
-            payload[key] = value is JsonElement json ? json : JsonSerializer.SerializeToElement(value);
+            if (!ProviderConfigBinder.TryToElement(value, out var element, out var reason))
+            {
+                error = $"字段 {key} 写入失败：{reason}";
+                return false;
+            }
+
+            payload[key] = element;
         }
 
         return TryWriteRaw(path, payload, out error);

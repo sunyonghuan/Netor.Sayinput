@@ -93,7 +93,7 @@ public static class ProviderConfigBinder
 
         if (value is null)
         {
-            element = JsonSerializer.SerializeToElement<object?>(null);
+            element = JsonSerializer.SerializeToElement<string?>(null, ProviderJsonContext.Default.String);
             return true;
         }
 
@@ -109,7 +109,7 @@ public static class ProviderConfigBinder
                     return false;
                 }
 
-                element = JsonSerializer.SerializeToElement(text);
+                element = JsonSerializer.SerializeToElement(text, ProviderJsonContext.Default.String);
                 return true;
 
             case ProviderFieldType.Int:
@@ -119,7 +119,9 @@ public static class ProviderConfigBinder
                     return false;
                 }
 
-                element = JsonSerializer.SerializeToElement(Convert.ToInt64(value, CultureInfo.InvariantCulture));
+                element = JsonSerializer.SerializeToElement(
+                    Convert.ToInt64(value, CultureInfo.InvariantCulture),
+                    ProviderJsonContext.Default.Int64);
                 return true;
 
             case ProviderFieldType.Bool:
@@ -129,7 +131,7 @@ public static class ProviderConfigBinder
                     return false;
                 }
 
-                element = JsonSerializer.SerializeToElement(flag);
+                element = JsonSerializer.SerializeToElement(flag, ProviderJsonContext.Default.Boolean);
                 return true;
 
             case ProviderFieldType.List:
@@ -139,7 +141,9 @@ public static class ProviderConfigBinder
                     return false;
                 }
 
-                element = JsonSerializer.SerializeToElement(strings.ToArray());
+                element = JsonSerializer.SerializeToElement(
+                    strings.ToArray(),
+                    ProviderJsonContext.Default.StringArray);
                 return true;
 
             default:
@@ -148,6 +152,46 @@ public static class ProviderConfigBinder
         }
     }
 
+    /// <summary>
+    /// 把运行期对象转成 <see cref="JsonElement"/>，只走源生成上下文，不做反射序列化（AOT 约束）。
+    /// 已冻结的 <see cref="JsonElement"/> 原样返回；其余按装箱类型分派到已登记类型。
+    /// 类型未登记时返回 false，由调用方报错，不隐式回退到反射。
+    /// </summary>
+    public static bool TryToElement(object? value, out JsonElement element, out string? error)
+    {
+        element = default;
+        error = null;
+
+        switch (value)
+        {
+            case null:
+                element = JsonSerializer.SerializeToElement<string?>(null, ProviderJsonContext.Default.String);
+                return true;
+            case JsonElement json:
+                element = json;
+                return true;
+            case string text:
+                element = JsonSerializer.SerializeToElement(text, ProviderJsonContext.Default.String);
+                return true;
+            case bool flag:
+                element = JsonSerializer.SerializeToElement(flag, ProviderJsonContext.Default.Boolean);
+                return true;
+            case int number:
+                element = JsonSerializer.SerializeToElement((long)number, ProviderJsonContext.Default.Int64);
+                return true;
+            case long number:
+                element = JsonSerializer.SerializeToElement(number, ProviderJsonContext.Default.Int64);
+                return true;
+            case string[] items:
+                element = JsonSerializer.SerializeToElement(items, ProviderJsonContext.Default.StringArray);
+                return true;
+            default:
+                error = $"不支持的值类型 {value.GetType().Name}";
+                return false;
+        }
+    }
+
+    /// <summary>
     /// <summary>
     /// 字段缺省值（05 §5.1）：显式 <c>default</c> 优先；否则 string/text/path 为 <c>""</c>，
     /// int 为 <c>0</c>，bool 为 <c>false</c>，enum 取首个选项，list 为 <c>[]</c>。
