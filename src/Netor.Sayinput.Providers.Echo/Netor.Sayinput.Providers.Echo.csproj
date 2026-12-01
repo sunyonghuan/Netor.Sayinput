@@ -9,7 +9,10 @@
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
-    <StripSymbols>true</StripSymbols>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <!-- 不要写死 StripSymbols：PublishAotCross 交叉编到 macOS 时必须让它保持默认 false，
+         否则 ILCompiler 会调用 Windows 上没有的 dsymutil / strip 而发布失败。
+         Linux 目标的 "非 win 默认 true" 由 ILCompiler 自己决定，无需在此覆盖。 -->
     <OptimizationPreference>Size</OptimizationPreference>
     <!-- 版本须与 speechs/echo/manifest.json 的 version 一致，由 ManifestConsistencyTests 校验。 -->
     <Version>0.1.0</Version>
