@@ -23,7 +23,8 @@ speechs/
 | `mosslive` | 真实实时语音转文字 | MOSS-Live（`wss://api.mosi.cn/v1/realtime`） |
 
 `mosslive` 只取上行转写文本（`input.transcript.updated` / `.done` → `Partial` / `Final`），
-服务端下发的音频与模型回答全部丢弃。配置需填 API Key；`ping` 命令会用当前配置真实建连一次。
+服务端下发的音频与模型回答全部丢弃。配置需填 API Key；`ping` 命令会用当前配置真实建连一次，
+`models` 命令取回可用模型列表填进设置页「模型 ID」下拉（05 §5.5）。
 
 ## 硬性要求
 
@@ -39,6 +40,8 @@ speechs/
 - [ ] `manifest.json` 的 `id` 等于目录名
 - [ ] `manifest.json` 的 `version` 等于子进程 csproj 的 `Version`
 - [ ] `commands[].name` 在子进程代码里都有对应分支
+- [ ] `fields[].choices.command` 指向的命令已声明，且输出带 `data.choices`
+- [ ] `commands[].icon` 取值在 05 §6.1 白名单内（或留空）
 - [ ] `capabilities.partial` 与子进程实际行为一致（`snapshot` / `delta` / `none`）
 - [ ] 五平台产物均已发布到对应 RID 子目录
 - [ ] `dotnet test` 中 `ManifestValidatorTests` 全通过

@@ -199,6 +199,33 @@ flowchart TD
 3. 组内按 `order` 升序，`order` 相同则按声明顺序。
 4. `required` 为 `true` 的字段在没有默认值时置顶（`order` 相同时）。
 
+### 5.5 `choices`（候选值由命令提供）
+
+有些字段的合法取值只有服务端知道（可用模型 ID、可用语音、可用区域）。这类值**不写死在 manifest 里**：manifest 只声明"去问哪个命令"，主程序负责跑命令、把结果灌进下拉。
+
+```json
+{
+  "key": "model",
+  "label": "模型 ID",
+  "type": "string",
+  "constraints": { "pattern": "^[a-z0-9][a-z0-9.\\-]{1,63}$", "maxLength": 64 },
+  "choices": { "command": "models", "label": "拉取可用模型" }
+}
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `command` | String | 是 | 提供候选值的命令名，必须同时出现在 `commands[]` 中（规则 9） |
+| `label` | String | 否 | 拉取按钮的悬停说明，≤ 24 字符；缺省时界面用内置文案 |
+
+规则：
+
+1. 只能用在 `string` 或 `enum` 上，其它类型声明 `choices` 属声明错误。
+2. 不得与 `constraints.options` 同时出现：两者都是"候选值来源"，同时写会ambiguity。
+3. 命令输出从 `data.choices` 读（§6.3），每项 `{ "value", "label" }`；主程序只认这一种形态。
+4. 下拉**同时保留手填**：候选值拉到之后仍按 `constraints` 本地校验，所以 `constraints` 不能省。
+5. 拉取失败不改变当前值、不阻断保存：错误写状态行，用户可继续手填。
+
 ## 6. `commands`（命令声明与 CLI 契约）
 
 ### 6.1 声明
@@ -241,10 +268,24 @@ flowchart TD
 | `name` | String | 是 | — | 子命令名，`^[a-z][a-z0-9-]{0,31}$`；同一 manifest 内唯一；保留名 `serve` 不可用 |
 | `label` | String | 是 | — | 按钮文字，≤ 16 字符 |
 | `description` | String | 否 | — | 悬停说明，≤ 120 字符 |
+| `icon` | String | 否 | — | 图标名，取值见下；缺省渲染文字按钮，写了未知值属声明错误（规则 11） |
 | `timeoutMs` | Int | 是 | — | 超时上限，`1000..1800000`（30 分钟）；超时由主进程 `Kill(entireProcessTree: true)` |
 | `progress` | String | 否 | `none` | `none` / `stderr`；`stderr` 时主程序解析进度行并渲染进度条 |
 | `showOutput` | Boolean | 否 | `true` | 完成后是否把 `message` 与 `data` 展示给用户 |
 | `args` | Object[] | 否 | `[]` | 入参声明，字段属性同 §5.1 的 `key`/`label`/`type`/`required`/`default`/`constraints`，但**不渲染到设置页表单**，只在命令执行前弹窗收集 |
+
+`icon` 允许取值（固定白名单，界面渲染为 36×36 图标按钮 + 悬停说明）：
+
+| 值 | 图形 | 典型用途 |
+| --- | --- | --- |
+| `wifi` | 无线信号 | 测试连接 |
+| `refresh` | 循环箭头 | 拉取模型 / 刷新列表 |
+| `play` | 播放三角 | 试听 |
+| `download` | 向下箭头 | 下载模型 |
+| `info` | 圆圈 i | 显示环境信息 |
+| `trash` | 垃圾桶 | 清除缓存 |
+
+白名单外的值在注册时判为「命令声明无效」，不做静默降级 —— 降级会让 manifest 写错却看不出来。
 
 ### 6.2 调用形式
 
@@ -269,7 +310,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | `ok` | Boolean | 是 | 结果成败；须与退出码一致（`0` ⇔ `true`） |
 | `message` | String | 是 | 面向用户的一句话，≤ 200 字符；**不得包含配置值** |
-| `data` | Object | 否 | 结构化附加信息，主程序按「键: 值」列表展示，不解析语义 |
+| `data` | Object | 否 | 结构化附加信息，主程序按「键: 值」列表展示，不解析语义；`choices` 键除外（见下） |
 
 硬性要求：
 
@@ -278,6 +319,22 @@ flowchart TD
 3. 非 JSON 或缺少 `ok`：判定「输出不合规」，把原始内容脱敏后原样展示，同时给出通用失败提示。
 4. `data` 中**不得出现配置值**（尤其是 API Key 原文）。
 
+**`data.choices` 约定的候选值协议**（与 §5.5 配套）：当字段声明了 `choices.command`，主程序从该命令输出的 `data.choices` 读候选值：
+
+```json
+{"ok":true,"message":"已取回 3 个可用模型","data":{"choices":[
+  {"value":"moss-live-1.0","label":"moss-live-1.0"},
+  {"value":"moss-live-1.0-2026-11-02","label":"moss-live-1.0-2026-11-02"}
+]}}
+```
+
+| 规则 | 说明 |
+| --- | --- |
+| 形态 | 数组，每项 `{ "value", "label" }`；`label` 缺省时用 `value` |
+| 过滤 | 空 `value` 与重复 `value` 直接跳过，不做失败判定 |
+| 展示 | 该键**不进**「键: 值」结果列表，只用于填下拉 |
+| 失败 | 数组形态不符时返回空集，命令本身仍算成功；空集时界面提示「未取回任何候选值」 |
+| 限制 | 候选值总量上限 512 项（受 64 KiB stdout 上限约束） |
 ### 6.4 stderr 与进度
 
 - stderr 自由输出诊断，主程序**按行**收集，单次进程上限 1 MiB，超出丢弃并记一条「stderr 溢出」。
@@ -359,9 +416,9 @@ progress: 42 正在下载 320/768 MB
 ## 8. 校验规则汇总
 
 主程序在注册 provider 时逐条校验，任一条失败即标记不可用并给出**可读原因**：
-
+| 9 | `fields[].key` 在 manifest 内唯一，`type` 在 §5.2 枚举内，`choices` 只能用在 `string`/`enum` 上且不与 `options` 并存、指向的命令必须已声明 | 「字段声明无效：`<key>`」 |
 | # | 规则 | 失败原因文案 |
-| --- | --- | --- |
+| 11 | `commands[].name` 唯一、不以 `serve` 命名、`timeoutMs` 在区间内、`icon` 缺省或在白名单内 | 「命令声明无效：`<name>`」 |
 | 1 | `manifest.json` 存在且可解析为严格 JSON（UTF-8 无 BOM，无注释、无尾随逗号） | 「manifest.json 格式错误」 |
 | 2 | `manifestVersion` ≤ 主程序支持的最高版本 | 「manifest 版本过高，请升级主程序」 |
 | 3 | `id` 匹配 `^[a-z0-9][a-z0-9-]{1,48}$` 且等于目录名 | 「id 与目录名不一致」 |

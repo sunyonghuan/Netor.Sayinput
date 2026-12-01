@@ -9,7 +9,7 @@ namespace Netor.Sayinput.Desktop.Settings;
 /// 设置页上按 manifest <c>fields[]</c> 渲染的一行（05 §5、§5.4）。
 /// 不含任何 providerId 判断：控件种类只由 <see cref="ProviderFieldType"/> 决定。
 /// </summary>
-public sealed class ProviderFieldRow : Bindable
+public sealed partial class ProviderFieldRow : Bindable
 {
     /// <summary>未声明 <c>group</c> 时的分组标题（05 §5.1）。</summary>
     public const string DefaultGroup = "通用";
@@ -30,7 +30,7 @@ public sealed class ProviderFieldRow : Bindable
         Placeholder = field.Placeholder ?? string.Empty;
         IsAdvanced = field.Advanced;
         Group = string.IsNullOrWhiteSpace(field.Group) ? DefaultGroup : field.Group!;
-        Options = field.Constraints?.Options ?? [];
+        LoadOptions(field);
         Apply(value);
     }
 
@@ -48,20 +48,24 @@ public sealed class ProviderFieldRow : Bindable
 
     public bool IsAdvanced { get; }
 
-    public IReadOnlyList<ProviderEnumOption> Options { get; }
+    public IReadOnlyList<ProviderEnumOption> Options => _options;
 
     public ProviderFieldType Type => Field.Type;
 
     public bool IsText => Type == ProviderFieldType.Text;
 
     public bool IsStringLike =>
-        Type is ProviderFieldType.String or ProviderFieldType.Path or ProviderFieldType.List;
+        Type is ProviderFieldType.String or ProviderFieldType.Path or ProviderFieldType.List
+        && !HasChoices;
 
     public bool IsInt => Type == ProviderFieldType.Int;
 
     public bool IsBool => Type == ProviderFieldType.Bool;
 
     public bool IsEnum => Type == ProviderFieldType.Enum;
+
+    /// <summary>真正的下拉控件：<c>enum</c> 固定选项，或 <c>string</c> + <c>choices</c> 运行时拉取。</summary>
+    public bool IsPicker => Type == ProviderFieldType.Enum || HasChoices;
 
     public bool HasError => _error.Length > 0;
 
@@ -119,10 +123,19 @@ public sealed class ProviderFieldRow : Bindable
         get => _selected;
         set
         {
-            if (SetField(ref _selected, value))
+            if (!SetField(ref _selected, value))
             {
-                ClearError();
+                return;
             }
+
+            // 带 choices 的 string 字段：选中项就是配置值，同步回文本框，避免存盘时读到旧文本。
+            if (HasChoices && Type != ProviderFieldType.Enum && value is not null)
+            {
+                _text = value.Value;
+                OnPropertyChanged(nameof(Text));
+            }
+
+            ClearError();
         }
     }
 
@@ -133,7 +146,7 @@ public sealed class ProviderFieldRow : Bindable
         ProviderFieldType.Bool => _flag,
         ProviderFieldType.Enum => _selected?.Value ?? string.Empty,
         ProviderFieldType.List => ParseList(_text),
-        _ => _text ?? string.Empty,
+        _ => HasChoices ? _selected?.Value ?? _text ?? string.Empty : _text ?? string.Empty,
     };
 
     /// <summary>按 <c>constraints</c> 本地校验（05 §5.3）。返回 false 时 <see cref="Error"/> 已写入原因。</summary>
@@ -201,6 +214,11 @@ public sealed class ProviderFieldRow : Bindable
 
             default:
                 _text = value as string ?? string.Empty;
+                if (HasChoices)
+                {
+                    _selected = _options.FirstOrDefault(o => string.Equals(o.Value, _text, StringComparison.Ordinal));
+                }
+
                 break;
         }
 

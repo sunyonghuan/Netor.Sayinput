@@ -26,6 +26,15 @@ public static class ProviderSettingsText
 
     public const string UnknownReason = "原因未知";
 
+    /// <summary>带 choices 的字段在未声明 label 时的拉取按钮说明（05 §5.5）。</summary>
+    public const string FetchChoices = "从供应商拉取候选值";
+
+    /// <summary>拉取候选值成功。参数：个数。</summary>
+    public static string ChoicesFetched(int count) => "已取回 " + count + " 个候选值。";
+
+    /// <summary>拉取候选值成功但结果为空。参数：字段标签。</summary>
+    public static string ChoicesEmpty(string label) => "「" + label + "」未取回任何候选值。";
+
     /// <summary>已选用某供应商。参数：显示名。</summary>
     public static string Used(string displayName) =>
         "已选用「" + displayName + "」。保存并重启后转写走该供应商。";

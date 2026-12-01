@@ -76,7 +76,7 @@ public sealed partial class ManifestValidator
         CheckIdentity(provider, request, violations);
         var validRuntimes = CheckRuntimes(provider, request, violations);
         CheckCapabilities(provider, violations);
-        ManifestFieldRules.CheckFields(provider.Fields, violations);
+        ManifestFieldRules.CheckFields(provider.Fields, provider.Commands, violations);
         CheckCommands(provider, violations);
         CheckCurrentRuntime(provider, request, validRuntimes, violations);
 
@@ -315,6 +315,16 @@ public sealed partial class ManifestValidator
                     Messages.CommandInvalid,
                     $"name={command.Name} 的 progress=\"{command.Progress}\" 非法"));
             }
+
+            // icon 缺省合法（回退文字按钮）；写了但不在白名单内是写错，拦在注册时。
+            if (!string.IsNullOrWhiteSpace(command.Icon) && !ProviderCommandIcons.IsAllowed(command.Icon))
+            {
+                violations.Add(Violate(
+                    Rules.Commands,
+                    Messages.CommandInvalid,
+                    $"name={command.Name} 的 icon=\"{command.Icon}\" 不在允许集合"));
+            }
+
 
             if (command.Args.Any(a => string.IsNullOrWhiteSpace(a.Key)))
             {

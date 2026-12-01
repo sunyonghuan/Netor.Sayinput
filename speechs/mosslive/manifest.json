@@ -52,7 +52,8 @@
       "required": true,
       "default": "moss-live-1.0",
       "placeholder": "moss-live-1.0",
-      "help": "稳定 ID 或快照 ID，作为 model 查询参数传给服务端",
+      "help": "点右侧按钮从服务端拉取可用模型；也可直接填写",
+      "choices": { "command": "models", "label": "拉取可用模型" },
       "constraints": { "pattern": "^[a-z0-9][a-z0-9.\\-]{1,63}$", "maxLength": 64 }
     },
     {
@@ -83,8 +84,19 @@
     {
       "name": "ping",
       "label": "测试连接",
+      "icon": "wifi",
       "description": "用当前配置真实建连一次并立即断开，验证地址与密钥",
       "timeoutMs": 15000,
+      "progress": "none",
+      "showOutput": true,
+      "args": []
+    },
+    {
+      "name": "models",
+      "label": "拉取模型",
+      "icon": "refresh",
+      "description": "从服务端取回可用模型列表，填充模型 ID 下拉",
+      "timeoutMs": 20000,
       "progress": "none",
       "showOutput": true,
       "args": []

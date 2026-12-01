@@ -17,8 +17,13 @@ public sealed record ProviderCommandResult
 
     public bool TimedOut { get; init; }
 
-    /// <summary>进度回调的最后一次值（0..100）；<c>progress=none</c> 时为 null。</summary>
     public int? LastProgress { get; init; }
+
+    /// <summary>
+    /// <c>data.choices</c> 的解析结果（05 §6.3 末段）。命令为 <c>fields[].choices.command</c>
+    /// 时，每项变成下拉候选；其余命令恒为空。
+    /// </summary>
+    public IReadOnlyList<ProviderEnumOption> Choices { get; init; } = [];
 }
 
 /// <summary>

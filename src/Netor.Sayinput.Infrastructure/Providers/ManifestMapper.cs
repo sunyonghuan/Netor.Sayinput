@@ -29,6 +29,7 @@ internal static class ManifestMapper
                 Help = item.Help,
                 Advanced = item.Advanced ?? false,
                 Constraints = ToConstraints(item.Constraints),
+                Choices = ToChoices(item.Choices),
             })
             .ToArray();
     }
@@ -46,6 +47,7 @@ internal static class ManifestMapper
                 Name = item.Name ?? string.Empty,
                 Label = item.Label ?? string.Empty,
                 Description = item.Description,
+                Icon = item.Icon,
                 TimeoutMs = item.TimeoutMs ?? 0,
                 Progress = item.Progress ?? ProviderCommandProgress.None,
                 ShowOutput = item.ShowOutput ?? true,
@@ -73,6 +75,15 @@ internal static class ManifestMapper
             })
             .ToArray();
     }
+
+    private static ProviderFieldChoices? ToChoices(ManifestChoicesJson? json) =>
+        json is null
+            ? null
+            : new ProviderFieldChoices
+            {
+                Command = json.Command ?? string.Empty,
+                Label = json.Label,
+            };
 
     private static ProviderFieldConstraints? ToConstraints(ManifestConstraintsJson? json)
     {

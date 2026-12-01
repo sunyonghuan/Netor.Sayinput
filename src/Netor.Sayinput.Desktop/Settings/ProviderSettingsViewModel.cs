@@ -134,16 +134,31 @@ public sealed partial class ProviderSettingsViewModel : Bindable
             if (SetField(ref _commandResultText, value))
             {
                 OnPropertyChanged(nameof(HasCommandResult));
+                OnPropertyChanged(nameof(ShowCommandResultOk));
+                OnPropertyChanged(nameof(ShowCommandResultFailed));
             }
         }
     }
 
     public bool HasCommandResult => _commandResultText.Length > 0;
 
+    /// <summary>命令结果：成功（灰字）。</summary>
+    public bool ShowCommandResultOk => HasCommandResult && !_commandFailed;
+
+    /// <summary>命令结果：失败（红字）。</summary>
+    public bool ShowCommandResultFailed => HasCommandResult && _commandFailed;
+
     public bool CommandFailed
     {
         get => _commandFailed;
-        private set => SetField(ref _commandFailed, value);
+        private set
+        {
+            if (SetField(ref _commandFailed, value))
+            {
+                OnPropertyChanged(nameof(ShowCommandResultOk));
+                OnPropertyChanged(nameof(ShowCommandResultFailed));
+            }
+        }
     }
 
     /// <summary>命令进度（<c>progress: stderr</c> 时由子进程上报）。</summary>

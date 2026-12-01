@@ -37,10 +37,15 @@ internal static class Program
             return await PingCommand.RunAsync(args).ConfigureAwait(false);
         }
 
+        if (string.Equals(args[0], "models", StringComparison.Ordinal))
+        {
+            return await ModelsCommand.RunAsync(args).ConfigureAwait(false);
+        }
+
         if (string.Equals(args[0], "--help", StringComparison.Ordinal)
             || string.Equals(args[0], "-h", StringComparison.Ordinal))
         {
-            await Console.Error.WriteLineAsync("Mosslive provider. 命令: serve, ping").ConfigureAwait(false);
+            await Console.Error.WriteLineAsync("Mosslive provider. 命令: serve, ping, models").ConfigureAwait(false);
             return ExitOk;
         }
 

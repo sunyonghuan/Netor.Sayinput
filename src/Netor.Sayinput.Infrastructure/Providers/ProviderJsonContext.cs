@@ -20,6 +20,7 @@ namespace Netor.Sayinput.Infrastructure.Providers;
 [JsonSerializable(typeof(ManifestAudioJson))]
 [JsonSerializable(typeof(ManifestFieldJson))]
 [JsonSerializable(typeof(ManifestConstraintsJson))]
+[JsonSerializable(typeof(ManifestChoicesJson))]
 [JsonSerializable(typeof(ManifestEnumOptionJson))]
 [JsonSerializable(typeof(ManifestCommandJson))]
 [JsonSerializable(typeof(ManifestArgJson))]
@@ -126,6 +127,8 @@ internal sealed class ManifestFieldJson
 
     public ManifestConstraintsJson? Constraints { get; set; }
 
+    public ManifestChoicesJson? Choices { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
@@ -162,6 +165,17 @@ internal sealed class ManifestEnumOptionJson
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
+/// <summary><c>fields[].choices</c>（05 §5.5）：候选值由命令实时提供。</summary>
+internal sealed class ManifestChoicesJson
+{
+    public string? Command { get; set; }
+
+    public string? Label { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
 /// <summary><c>commands[]</c>（05 §6.1）。</summary>
 internal sealed class ManifestCommandJson
 {
@@ -170,6 +184,10 @@ internal sealed class ManifestCommandJson
     public string? Label { get; set; }
 
     public string? Description { get; set; }
+
+    /// <summary>图标名（05 §6.1），取值由 <see cref="ProviderCommandIcons"/> 约束。</summary>
+    public string? Icon { get; set; }
+
 
     public int? TimeoutMs { get; set; }
 

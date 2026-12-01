@@ -13,7 +13,10 @@ internal static partial class ManifestFieldRules
     private static partial Regex FieldKeyRegex();
 
     /// <summary>逐字段校验 key 格式与唯一性、type 枚举、约束与类型匹配、长度上限。</summary>
-    public static void CheckFields(IReadOnlyList<ProviderField> fields, List<ManifestViolation> violations)
+    public static void CheckFields(
+        IReadOnlyList<ProviderField> fields,
+        IReadOnlyList<ProviderCommand> commands,
+        List<ManifestViolation> violations)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -64,6 +67,7 @@ internal static partial class ManifestFieldRules
 
             CheckConstraints(field, violations);
             CheckDefaultType(field, violations);
+            CheckChoices(field, commands, violations);
         }
     }
 
@@ -72,9 +76,13 @@ internal static partial class ManifestFieldRules
     {
         var c = field.Constraints;
 
+        // enum 的候选值有两个来源：固定的 constraints.options，或运行期由命令拉取的 choices（§5.5）。
+        // 声明了 choices 就算满足「必须有候选值」，否则会与 §5.5 相互矛盾。
+        var needsOptions = ProviderFieldTypes.RequiresOptions(field.Type) && field.Choices is null;
+
         if (c is null)
         {
-            if (ProviderFieldTypes.RequiresOptions(field.Type))
+            if (needsOptions)
             {
                 violations.Add(Violate(
                     ManifestValidator.Rules.FieldConstraints,
@@ -125,7 +133,7 @@ internal static partial class ManifestFieldRules
                 $"key={field.Key} 的类型 {ProviderFieldTypes.ToName(field.Type)} 不支持 options"));
         }
 
-        if (ProviderFieldTypes.RequiresOptions(field.Type))
+        if (needsOptions)
         {
             if (c.Options is not { Count: > 0 })
             {
@@ -176,7 +184,56 @@ internal static partial class ManifestFieldRules
         }
     }
 
-    /// <summary>规则 10 的一部分：<c>default</c> 的 JSON 形态必须与 <c>type</c> 一致。</summary>
+    /// <summary>
+    /// <c>fields[].choices</c>（05 §5.5）：只能用在可下拉的类型上，且必须指向本 manifest 声明的命令。
+    /// 引用不到命令时下拉永远拉不到东西，属于声明错误，在注册时就拦住。
+    /// </summary>
+    private static void CheckChoices(
+        ProviderField field,
+        IReadOnlyList<ProviderCommand> commands,
+        List<ManifestViolation> violations)
+    {
+        if (field.Choices is not { } choices)
+        {
+            return;
+        }
+
+        if (field.Type is not (ProviderFieldType.String or ProviderFieldType.Enum))
+        {
+            violations.Add(Violate(
+                ManifestValidator.Rules.FieldConstraints,
+                ManifestValidator.Messages.FieldConstraintsInvalid,
+                $"key={field.Key} 的类型 {ProviderFieldTypes.ToName(field.Type)} 不支持 choices"));
+            return;
+        }
+
+        if (field.Type == ProviderFieldType.Enum && field.Constraints?.Options is { Count: > 0 })
+        {
+            violations.Add(Violate(
+                ManifestValidator.Rules.FieldConstraints,
+                ManifestValidator.Messages.FieldConstraintsInvalid,
+                $"key={field.Key} 同时声明了 choices 与 options"));
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(choices.Command))
+        {
+            violations.Add(Violate(
+                ManifestValidator.Rules.FieldConstraints,
+                ManifestValidator.Messages.FieldConstraintsInvalid,
+                $"key={field.Key} 的 choices.command 为空"));
+            return;
+        }
+
+        if (!commands.Any(c => string.Equals(c.Name, choices.Command, StringComparison.Ordinal)))
+        {
+            violations.Add(Violate(
+                ManifestValidator.Rules.Commands,
+                ManifestValidator.Messages.CommandInvalid,
+                $"key={field.Key} 的 choices.command=\"{choices.Command}\" 未在 commands 中声明"));
+        }
+    }
+
     private static void CheckDefaultType(ProviderField field, List<ManifestViolation> violations)
     {
         if (field.Default is not { } value)

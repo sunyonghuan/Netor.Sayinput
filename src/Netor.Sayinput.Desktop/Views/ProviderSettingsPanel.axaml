@@ -63,20 +63,33 @@
                                   Text="{Binding Text, Mode=TwoWay}" PlaceholderText="{Binding Placeholder}" IsVisible="{Binding IsText}" />
                         <controls:NumberBox Number="{Binding Number, Mode=TwoWay}" IsVisible="{Binding IsInt}" />
                         <controls:BrandSwitch IsChecked="{Binding Flag, Mode=TwoWay}" IsVisible="{Binding IsBool}" HorizontalAlignment="Left" />
-                        <ComboBox Width="300" Height="36" MinHeight="36" MaxHeight="36" CornerRadius="8" Padding="10,0"
-                                  ItemsSource="{Binding Options}" SelectedItem="{Binding Selected, Mode=TwoWay}"
-                                  PlaceholderText="{Binding Placeholder}" IsVisible="{Binding IsEnum}">
-                          <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="providers:ProviderEnumOption">
-                              <TextBlock Text="{Binding Label}" />
-                            </DataTemplate>
-                          </ComboBox.ItemTemplate>
-                          <ComboBox.SelectionBoxItemTemplate>
-                            <DataTemplate x:DataType="providers:ProviderEnumOption">
-                              <TextBlock Text="{Binding Label}" />
-                            </DataTemplate>
-                          </ComboBox.SelectionBoxItemTemplate>
-                        </ComboBox>
+                        <!-- enum 固定选项，或 string + fields[].choices 运行时拉取（05 §5.2、§5.5）。 -->
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <ComboBox Width="300" Height="36" MinHeight="36" MaxHeight="36" CornerRadius="8" Padding="10,0"
+                                    ItemsSource="{Binding Options}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                    PlaceholderText="{Binding Placeholder}" IsVisible="{Binding IsPicker}">
+                            <ComboBox.ItemTemplate>
+                              <DataTemplate x:DataType="providers:ProviderEnumOption">
+                                <TextBlock Text="{Binding Label}" />
+                              </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                            <ComboBox.SelectionBoxItemTemplate>
+                              <DataTemplate x:DataType="providers:ProviderEnumOption">
+                                <TextBlock Text="{Binding Label}" />
+                              </DataTemplate>
+                            </ComboBox.SelectionBoxItemTemplate>
+                          </ComboBox>
+                          <!-- fields[].choices：图标按钮跑命令拉取候选值（05 §5.5）。 -->
+                          <arc:Button Width="36" Height="36" MinWidth="0" MinHeight="0" Padding="0"
+                                      Variant="Secondary"
+                                      IsVisible="{Binding HasFetchButton}"
+                                      Command="{Binding FetchChoicesCommand}"
+                                      ToolTip.Tip="{Binding ChoicesLabel}"
+                                      AutomationProperties.Name="{Binding ChoicesLabel}">
+                            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.RefreshCw}" Size="16" StrokeThickness="1.75"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          </arc:Button>
+                        </StackPanel>
                       </Grid>
                     </Grid>
                     <TextBlock Text="{Binding Help}" TextWrapping="Wrap" FontSize="12" Foreground="#9A9A9A" Margin="220,2,0,0" />
@@ -99,12 +112,28 @@
       </ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="settings:ProviderCommandButton">
-          <Button Content="{Binding Label}" Command="{Binding Execute}" ToolTip.Tip="{Binding Tooltip}" Height="32" Margin="0,0,8,0" />
+          <Panel Margin="0,0,8,0">
+            <!-- 声明了合法 icon 时只画图标，否则回退文字按钮（05 §6.1）。 -->
+            <arc:Button Width="36" Height="36" MinWidth="0" MinHeight="0" Padding="0" Variant="Secondary"
+                        IsVisible="{Binding HasIcon}"
+                        Command="{Binding Execute}"
+                        ToolTip.Tip="{Binding Tooltip}"
+                        AutomationProperties.Name="{Binding Label}">
+              <arc:ArcGlyph Data="{Binding IconGeometry}" Size="16" StrokeThickness="1.75"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </arc:Button>
+            <Button Content="{Binding Label}" Command="{Binding Execute}" ToolTip.Tip="{Binding Tooltip}" Height="32"
+                    IsVisible="{Binding !HasIcon}" />
+          </Panel>
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
 
     <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" IsVisible="{Binding HasProgress}" Height="4" Margin="0,0,0,4" />
-    <TextBlock Text="{Binding CommandResultText}" TextWrapping="Wrap" FontSize="12" Foreground="#8A8A8A" IsVisible="{Binding HasCommandResult}" Margin="0,0,0,8" />
+    <!-- 命令结果：成功灰、失败报错红，用两个 TextBlock 互斥显示，避免多值转换器。 -->
+    <TextBlock Text="{Binding CommandResultText}" TextWrapping="Wrap" FontSize="12" Foreground="#8A8A8A"
+               IsVisible="{Binding ShowCommandResultOk}" Margin="0,0,0,8" />
+    <TextBlock Text="{Binding CommandResultText}" TextWrapping="Wrap" FontSize="12" Foreground="#C0392B"
+               IsVisible="{Binding ShowCommandResultFailed}" Margin="0,0,0,8" />
   </StackPanel>
 </UserControl>

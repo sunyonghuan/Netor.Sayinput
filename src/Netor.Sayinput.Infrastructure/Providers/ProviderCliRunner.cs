@@ -17,6 +17,9 @@ public sealed class ProviderCliRunner : IProviderCliRunner
     private const int MaxStderrBytes = 1024 * 1024;
     private const int TruncatedPreviewBytes = 1024;
 
+    /// <summary>候选值协议：<c>data.choices</c>（05 §6.3）。</summary>
+    private const string ChoicesKey = "choices";
+
     private readonly IProviderConfigStore _configStore;
     private readonly ILogger<ProviderCliRunner> _logger;
 
@@ -170,10 +173,18 @@ public sealed class ProviderCliRunner : IProviderCliRunner
                 : string.Empty;
 
             var data = new List<KeyValuePair<string, string>>();
+            var choices = new List<ProviderEnumOption>();
             if (root.TryGetProperty("data", out var dataProp) && dataProp.ValueKind == JsonValueKind.Object)
             {
                 foreach (var property in dataProp.EnumerateObject())
                 {
+                    // data.choices 是「候选值协议」而不是普通展示字段，单独解析并在结果面板里隐去。
+                    if (string.Equals(property.Name, ChoicesKey, StringComparison.Ordinal))
+                    {
+                        choices.AddRange(ParseChoices(property.Value));
+                        continue;
+                    }
+
                     data.Add(new KeyValuePair<string, string>(property.Name, DescribeValue(property.Value)));
                 }
             }
@@ -196,6 +207,7 @@ public sealed class ProviderCliRunner : IProviderCliRunner
                 ExitCode = exitCode,
                 Message = string.IsNullOrWhiteSpace(message) ? DescribeExitCode(exitCode) : message,
                 Data = data,
+                Choices = choices,
                 LastProgress = lastProgress,
             };
         }
@@ -233,6 +245,49 @@ public sealed class ProviderCliRunner : IProviderCliRunner
         JsonValueKind.Null => "null",
         _ => value.GetRawText(),
     };
+
+    /// <summary>
+    /// <c>label</c> 缺省时用 <c>value</c>；空 <c>value</c> 与重复 <c>value</c> 直接跳过。
+    /// 格式不符时返回空集而不是失败：命令本身成功了，拉不到候选只是没有下拉项。
+    /// </summary>
+    internal static IReadOnlyList<ProviderEnumOption> ParseChoices(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var options = new List<ProviderEnumOption>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object
+                || !item.TryGetProperty("value", out var valueProp)
+                || valueProp.ValueKind != JsonValueKind.String)
+            {
+                continue;
+            }
+
+            var id = valueProp.GetString();
+            if (string.IsNullOrWhiteSpace(id) || !seen.Add(id))
+            {
+                continue;
+            }
+
+            var label = item.TryGetProperty("label", out var labelProp) && labelProp.ValueKind == JsonValueKind.String
+                ? labelProp.GetString()
+                : null;
+
+            options.Add(new ProviderEnumOption
+            {
+                Value = id,
+                Label = string.IsNullOrWhiteSpace(label) ? id : label,
+            });
+        }
+
+        return options;
+    }
 
     private static string DescribeExitCode(int exitCode) => exitCode switch
     {

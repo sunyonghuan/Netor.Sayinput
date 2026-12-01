@@ -1,0 +1,90 @@
+using Netor.Sayinput.Desktop.Mvvm;
+using Netor.Sayinput.Domain.Providers;
+
+namespace Netor.Sayinput.Desktop.Settings;
+
+/// <summary>
+/// <see cref="ProviderFieldRow"/> 的「候选值」部分（05 §5.5）：把某个命令在执行期取回的
+/// <c>data.choices</c> 灌进下拉。本类不认识任何 providerId，只认 manifest 的声明。
+/// </summary>
+public sealed partial class ProviderFieldRow
+{
+    private IReadOnlyList<ProviderEnumOption> _options = [];
+
+    /// <summary>本行是否由命令提供候选值。</summary>
+    public bool HasChoices => Field.Choices is not null;
+
+    /// <summary>提供候选值的命令名；无则为空串。</summary>
+    public string ChoicesCommand => Field.Choices?.Command ?? string.Empty;
+
+    /// <summary>拉取按钮的悬停说明；缺省给内置文案。</summary>
+    public string ChoicesLabel => string.IsNullOrWhiteSpace(Field.Choices?.Label)
+        ? ProviderSettingsText.FetchChoices
+        : Field.Choices!.Label!;
+
+    /// <summary>
+    /// 拉取候选值的命令；由 <see cref="ProviderSettingsViewModel"/> 在生成表单时注入。
+    /// 未注入时按钮不显示，不影响其它字段。
+    /// </summary>
+    public AsyncRelayCommand? FetchChoicesCommand { get; private set; }
+
+    /// <summary>是否显示拉取按钮：声明了 choices 且已注入命令。</summary>
+    public bool HasFetchButton => HasChoices && FetchChoicesCommand is not null;
+
+    /// <summary>由设置页注入拉取动作（同一行只注入一次）。</summary>
+    public void AttachFetchCommand(AsyncRelayCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        FetchChoicesCommand = command;
+        OnPropertyChanged(nameof(FetchChoicesCommand));
+        OnPropertyChanged(nameof(HasFetchButton));
+    }
+
+    /// <summary>
+    /// 用命令返回的候选值替换下拉内容，并尽量保留当前选择；
+    /// 当前值不在新列表里时回落到第一个候选。空集时保持原值不动。
+    /// </summary>
+    public void ApplyChoices(IReadOnlyList<ProviderEnumOption> options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (options.Count == 0)
+        {
+            return;
+        }
+
+        var current = _selected?.Value ?? _text;
+        _options = options;
+
+        OnPropertyChanged(nameof(Options));
+
+        _selected = _options.FirstOrDefault(o => string.Equals(o.Value, current, StringComparison.Ordinal))
+            ?? _options.FirstOrDefault();
+
+        if (_selected is not null)
+        {
+            _text = _selected.Value;
+        }
+
+        OnPropertyChanged(nameof(Selected));
+        OnPropertyChanged(nameof(Text));
+        ClearError();
+    }
+
+    /// <summary>
+    /// 初始化下拉选项：<c>enum</c> 用 <c>constraints.options</c>；
+    /// 声明了 <c>choices</c> 的字段先只有「当前值」一个候选，等命令拉回真实列表再替换。
+    /// </summary>
+    private void LoadOptions(ProviderField field)
+    {
+        if (field.Constraints?.Options is { Count: > 0 } declared)
+        {
+            _options = declared;
+            return;
+        }
+
+        _options = HasChoices && field.Default is { ValueKind: System.Text.Json.JsonValueKind.String } element
+            ? [new ProviderEnumOption { Value = element.GetString() ?? string.Empty, Label = element.GetString() ?? string.Empty }]
+            : [];
+    }
+}

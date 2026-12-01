@@ -1,3 +1,4 @@
+using Netor.Sayinput.Desktop.Mvvm;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Domain.Providers;
@@ -65,6 +66,7 @@ public sealed partial class ProviderSettingsViewModel
         {
             var snapshot = await Task.Run(() => _store.Read(choice.Registered.Descriptor)).ConfigureAwait(true);
             Groups = ProviderFormBuilder.Build(choice.Registered.Descriptor.Fields, snapshot.Values);
+            WireChoicesCommands(choice);
 
             StatusFailed = snapshot.WasReset;
             StatusText = snapshot.WasReset
@@ -96,27 +98,51 @@ public sealed partial class ProviderSettingsViewModel
 
         try
         {
-            var values = new Dictionary<string, object?>(StringComparer.Ordinal);
-            var invalid = new List<string>();
-
-            foreach (var row in _groups.SelectMany(group => group.Rows))
+            if (!WriteDraft(choice))
             {
-                if (!row.Validate())
-                {
-                    invalid.Add(row.Label + "：" + row.Error);
-                    continue;
-                }
-
-                values[row.Key] = row.ReadValue();
-            }
-
-            if (invalid.Count > 0)
-            {
-                StatusFailed = true;
-                StatusText = string.Join("；", invalid);
                 return;
             }
 
+            StatusFailed = false;
+            StatusText = ProviderSettingsText.ConfigSaved;
+
+            await RestartSubprocessAsync(choice).ConfigureAwait(true);
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    /// <summary>
+    /// 把表单当前值校验并落盘（不含子进程重启）。失败时已写入状态行并返回 false。
+    /// 抽出来供「先存盘再执行命令」复用（05 §6.2、§5.5）：拉取候选值不应顺带重启子进程。
+    /// </summary>
+    private bool WriteDraft(ProviderChoice choice)
+    {
+        var values = new Dictionary<string, object?>(StringComparer.Ordinal);
+        var invalid = new List<string>();
+
+        foreach (var row in _groups.SelectMany(group => group.Rows))
+        {
+            if (!row.Validate())
+            {
+                invalid.Add(row.Label + "：" + row.Error);
+                continue;
+            }
+
+            values[row.Key] = row.ReadValue();
+        }
+
+        if (invalid.Count > 0)
+        {
+            StatusFailed = true;
+            StatusText = string.Join("；", invalid);
+            return false;
+        }
+
+        try
+        {
             // 保留未知键（05 §7.1）：先读既有内容，再把表单值覆盖上去。
             var merged = new Dictionary<string, object?>(StringComparer.Ordinal);
             foreach (var (key, value) in _store.Read(choice.Registered.Descriptor).Values)
@@ -133,22 +159,16 @@ public sealed partial class ProviderSettingsViewModel
             {
                 StatusFailed = true;
                 StatusText = error ?? ProviderSettingsText.WriteFailedGeneric;
-                return;
+                return false;
             }
 
-            StatusFailed = false;
-            StatusText = ProviderSettingsText.ConfigSaved;
-
-            await RestartSubprocessAsync(choice).ConfigureAwait(true);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             StatusFailed = true;
             StatusText = ProviderSettingsText.WriteFailed(ex.Message);
-        }
-        finally
-        {
-            Busy = false;
+            return false;
         }
     }
 
@@ -222,6 +242,90 @@ public sealed partial class ProviderSettingsViewModel
         {
             CommandFailed = true;
             CommandResultText = ProviderSettingsText.CommandFailed(ex.Message);
+        }
+        finally
+        {
+            Busy = false;
+            Busy = false;
+        }
+    }
+
+    /// <summary>
+    /// 给声明了 <c>fields[].choices</c> 的行注入拉取动作（05 §5.5）。
+    /// 命令按名字在同一个 manifest 的 <c>commands[]</c> 里找，找不到就不注入——
+    /// 校验规则 9 已拦住这种声明，这里只做防御。
+    /// </summary>
+    private void WireChoicesCommands(ProviderChoice choice)
+    {
+        var commands = choice.Registered.Descriptor.Commands;
+
+        foreach (var row in _groups.SelectMany(group => group.Rows))
+        {
+            if (!row.HasChoices)
+            {
+                continue;
+            }
+
+            var command = commands.FirstOrDefault(
+                c => string.Equals(c.Name, row.ChoicesCommand, StringComparison.Ordinal));
+
+            if (command is not null)
+            {
+                row.AttachFetchCommand(new AsyncRelayCommand(() => FetchChoicesAsync(row, command)));
+            }
+        }
+    }
+
+    /// <summary>
+    /// 跑 <c>fields[].choices.command</c> 并把 <c>data.choices</c> 灌进下拉。
+    /// 先把草稿存盘，否则子进程读到的是旧配置；存盘失败就不去拉，避免用错密钥请求服务。
+    /// </summary>
+    private async Task FetchChoicesAsync(ProviderFieldRow row, ProviderCommand command)
+    {
+        var choice = _selected;
+        if (choice is null || !choice.Availability.IsAvailable)
+        {
+            return;
+        }
+
+        Busy = true;
+        CommandResultText = string.Empty;
+        CommandFailed = false;
+        Progress = 0;
+
+        try
+        {
+            if (!WriteDraft(choice))
+            {
+                return;
+            }
+
+            var result = await _cli
+                .RunAsync(choice.Registered.Descriptor, command, arguments: null, progress: null, CancellationToken.None)
+                .ConfigureAwait(true);
+
+            if (!result.Ok)
+            {
+                StatusFailed = true;
+                StatusText = result.Message;
+                return;
+            }
+
+            if (result.Choices.Count == 0)
+            {
+                StatusFailed = false;
+                StatusText = ProviderSettingsText.ChoicesEmpty(row.Label);
+                return;
+            }
+
+            row.ApplyChoices(result.Choices);
+            StatusFailed = false;
+            StatusText = ProviderSettingsText.ChoicesFetched(result.Choices.Count);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            StatusFailed = true;
+            StatusText = ProviderSettingsText.CommandFailed(ex.Message);
         }
         finally
         {

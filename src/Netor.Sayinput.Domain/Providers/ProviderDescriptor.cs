@@ -115,6 +115,22 @@ public sealed record ProviderField
     public bool Advanced { get; init; }
 
     public ProviderFieldConstraints? Constraints { get; init; }
+
+    /// <summary>候选值由命令实时提供（05 §5.5）；非 null 时界面渲染为下拉 + 拉取按钮。</summary>
+    public ProviderFieldChoices? Choices { get; init; }
+}
+
+/// <summary>
+/// <c>fields[].choices</c>（05 §5.5）：候选值不写死在 manifest 里，而是由某个命令在运行时取回。
+/// 主程序只负责「跑命令、把 <c>data.choices</c> 灌进下拉」，不认识任何具体供应商。
+/// </summary>
+public sealed record ProviderFieldChoices
+{
+    /// <summary>提供候选值的命令名，必须同时出现在 <c>commands[]</c> 中。</summary>
+    public required string Command { get; init; }
+
+    /// <summary>拉取按钮的悬停说明；缺省时界面用内置文案。</summary>
+    public string? Label { get; init; }
 }
 
 /// <summary><c>fields[].constraints</c>（05 §5.3）。</summary>
@@ -152,6 +168,12 @@ public sealed record ProviderCommand
     public required string Label { get; init; }
 
     public string? Description { get; init; }
+
+    /// <summary>
+    /// 按钮图标名（05 §6.1）。界面渲染为图标按钮 + 悬停提示，取值为
+    /// <see cref="ProviderCommandIcons"/> 的允许集合；缺省或未知时界面回退到文字按钮。
+    /// </summary>
+    public string? Icon { get; init; }
 
     public required int TimeoutMs { get; init; }
 
