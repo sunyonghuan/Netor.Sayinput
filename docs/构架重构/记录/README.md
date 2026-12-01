@@ -9,3 +9,4 @@
 - [2026-12-01 语音供应商 S5–S8 端到端与测试补齐](./2026-12-01-语音供应商S5-S8端到端与测试补齐.md) — echo AOT 发布、帧会话往返、等待 ready、ConfigStore/CliRunner/StreamClient 20 项用例；S9 未执行
 - [2026-12-01 语音供应商 S9 五平台打包](./2026-12-01-语音供应商S9五平台打包.md) — 五 RID 实跑通过六项断言；修复 macOS 交叉 StripSymbols、arm64 PlatformTarget 与 14 条 AOT 反射序列化警告
 - [2026-12-01 接入 MOSS-Live 实时供应商](./2026-12-01-接入Mosslive实时供应商.md) — `speechs/mosslive` 落地：`snapshot` 语义、`playback=server`、真实密钥端到端转写；修终帧 sessionId、幂等释放、测试时序三缺陷
+- [2026-12-01 mosslive 子进程在主程序内加载验证](./2026-12-01-mosslive子进程主程序加载验证.md) — 测试目录内主程序扫描可用 2 不可用 0、设置页按 manifest 渲染 5 字段、`ping` 真实建连 1761 ms；另登记 WASAPI 无退避重启与命令无日志两项既有缺陷
