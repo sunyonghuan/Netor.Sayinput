@@ -4,6 +4,9 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>Netor.Sayinput.Providers.Echo</RootNamespace>
     <AssemblyName>provider</AssemblyName>
+    <!-- Directory.Build.props 把 PlatformTarget 统一定为 x64，与 osx-arm64 / linux-arm64 等 RID 冲突
+         （NETSDK1032）。子进程按 RID 决定架构，因此这里改回 AnyCPU，与主程序发布参数一致。 -->
+    <PlatformTarget>AnyCPU</PlatformTarget>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <!-- 05 §9.1：子进程与主程序同为 Self-Contained Native AOT 单文件，随包发布。 -->
     <PublishAot>true</PublishAot>
