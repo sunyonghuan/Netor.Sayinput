@@ -3,67 +3,87 @@ using Netor.Sayinput.Desktop.Mvvm;
 using Netor.Sayinput.Desktop.Shell;
 using Netor.Sayinput.Desktop.Settings;
 using Netor.Sayinput.Domain.Abstractions;
+using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Desktop.ViewModels;
 
-public sealed class SettingsViewModel : Bindable
+public sealed partial class SettingsViewModel : Bindable
 {
     private readonly IAppSettings _settings;
     private readonly IAudioSource _audio;
+    private readonly AsrOptions _startupAsr;
+    private readonly PolishOptions _startupPolish;
     private readonly IGlobalHotkey _hotkey;
     private readonly IAutostart _autostart;
     private readonly IComputeDeviceProbe _computeDevices;
-    private readonly AsrOptions _startupAsr;
     private readonly IInferenceHost? _host;
     private readonly IStaticTermStore _staticTerms;
+    private readonly IOnlineModelCatalog? _models;
+
+    /// <summary>保存成功后触发。界面收到后弹 2 秒轻提示（见 <c>SaveToast</c>）。</summary>
+    public event EventHandler? SaveSucceeded;
+
     private string _staticTermsMessage = "";
     private bool _staticTermsFailed;
     private bool _staticTermsLoading = true;
     private IReadOnlyList<GpuDeviceInfo>? _inventory;
-    private bool _saved;
     private bool _saveFailed;
+    private string _saveErrorMessage = "";
     private bool _devicesFailed;
     private string _autostartMessage = "";
     private bool _listeningForHotkey;
     private string? _captureHint;
 
-
-    public SettingsViewModel(IAppSettings settings, IAudioSource audio, IGlobalHotkey hotkey, IAutostart autostart, IComputeDeviceProbe computeDevices, AsrOptions startupAsr, IInferenceHost? host, IStaticTermStore staticTerms)
+    public SettingsViewModel(IAppSettings settings, IAudioSource audio, IGlobalHotkey hotkey, IAutostart autostart, IComputeDeviceProbe computeDevices, AsrOptions startupAsr, IInferenceHost? host, IStaticTermStore staticTerms, ProviderSettingsViewModel? providers = null, IOnlineModelCatalog? models = null)
     {
         _settings = settings;
         _audio = audio;
         _hotkey = hotkey;
         _autostart = autostart;
         _computeDevices = computeDevices;
+        _models = models;
         Draft = SettingsDraft.From(settings.Current);
         Devices = LoadDevices();
         _host = host;
         _staticTerms = staticTerms;
         _startupAsr = startupAsr;
+        _startupPolish = settings.Current.Polish;
+        ProviderSettings = providers;
+        providers?.Refresh();
         if (host is not null)
         {
             host.BackendChanged += (_, _) => Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(ActiveInferenceText)));
         }
+
         Draft.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SettingsDraft.AsrBackend)) OnPropertyChanged(nameof(GpuDevices));
         };
-        _settings.Changed += (_, _) => Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(InferenceSaveMessage)));
+        _settings.Changed += (_, _) => Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(ActiveInferenceText)));
         _ = RefreshInventoryAsync();
         PolishModes = ["Light", "Deep", "Mail", "GenZ", "Tech", "Spec", "Review"];
         SpeechBackends = ["Auto", "CrossPlatform", "Edge", "WindowsSapi"];
 
         AsrEngines = Enum.GetValues<AsrEngineKind>();
+        PolishEngines = Enum.GetValues<PolishEngineKind>();
         SaveCommand = new AsyncRelayCommand(SaveAsync);
         OpenPermissionCommand = new RelayCommand(hotkey.OpenPermissionSettings);
         hotkey.AvailabilityChanged += (_, _) => Dispatcher.UIThread.Post(NotifyHotkey);
         hotkey.ChordCaptured += OnChordCaptured;
 
+        InitializeOnlineModels();
         _ = LoadStaticTermsAsync();
     }
 
+    /// <summary>设置页上的可编辑草稿。</summary>
     public SettingsDraft Draft { get; }
+
+    /// <summary>供应商参数区（05 §5）。为 null 表示未注册，界面隐藏该区。</summary>
+    public ProviderSettingsViewModel? ProviderSettings { get; }
+
+    /// <summary>是否显示供应商参数区。</summary>
+    public bool HasProviders => ProviderSettings is not null;
 
     public UiOptions Ui => _settings.Current.Ui;
 
@@ -88,29 +108,67 @@ public sealed class SettingsViewModel : Bindable
     ];
 
     public IReadOnlyList<GpuDeviceInfo> GpuDevices =>
-        [new("", "后端默认设备", 0, Draft.AsrBackend), .. (_inventory ?? []).Where(d => d.Backend == Draft.AsrBackend)];
+        [new("", SettingLabels.BackendDefaultDevice, 0, Draft.AsrBackend), .. (_inventory ?? []).Where(d => d.Backend == Draft.AsrBackend)];
 
-    public string GpuInventoryText => _inventory is null ? "正在读取显卡型号和显存…"
-        : _inventory.Count == 0 ? "未探测到可用的推理显卡。"
+    public string GpuInventoryText => _inventory is null ? SettingLabels.GpuInventoryLoading
+        : _inventory.Count == 0 ? SettingLabels.GpuInventoryEmpty
         : string.Join(Environment.NewLine, _inventory.Select(static d => d.DisplayName));
 
-    public string CpuCapacityText => $"可用逻辑处理器 {Environment.ProcessorCount} 个。0 表示自动；当前引擎只能限制线程数，不能绑定物理核心。";
+    public string CpuCapacityText => SettingLabels.CpuCapacity(Environment.ProcessorCount);
 
-    public string ActiveInferenceText => _host is null ? "当前引擎：外部 HTTP 服务"
+    public string ActiveInferenceText => _host is null ? SettingLabels.ActiveInferenceExternal
         : _host.ActiveBackend is { } backend
-            ? "当前实际生效：" + SettingLabels.Choice(backend) + (string.IsNullOrWhiteSpace(_host.ActiveDetail) ? "" : "。" + _host.ActiveDetail)
-            : "当前模型尚未就绪";
+            ? SettingLabels.ActiveInferenceEffective(SettingLabels.Choice(backend), _host.ActiveDetail)
+            : SettingLabels.ActiveInferenceNotReady;
 
-    public string InferenceSaveMessage
+    /// <summary>
+    /// 保存前的线上整理校验。返回 null 表示可保存，否则是给用户看的拒绝原因。
+    /// 只在选了线上时才校验；选本地时旧字段带着不影响整理。
+    /// </summary>
+    public static string? ValidateOnline(PolishOptions polish)
     {
-        get
+        ArgumentNullException.ThrowIfNull(polish);
+        if (polish.Engine != PolishEngineKind.Online)
         {
-            var saved = _settings.Current.Asr;
-            var changed = saved.Engine != _startupAsr.Engine || saved.Backend != _startupAsr.Backend
-                || saved.CpuThreads != _startupAsr.CpuThreads || (saved.DeviceId ?? "") != (_startupAsr.DeviceId ?? "");
-            return changed ? "已保存。重启应用后使用新的推理设置。" : "已保存。推理设置无需重启。";
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(polish.OnlineBaseUrl))
+        {
+            return SettingLabels.OnlineBaseUrlRequired;
+        }
+
+        if (!OnlineEndpoint.TryCreate(polish.OnlineBaseUrl, out _))
+        {
+            return SettingLabels.OnlineBaseUrlInvalid;
+        }
+
+        if (string.IsNullOrWhiteSpace(polish.OnlineApiKey))
+        {
+            return SettingLabels.OnlineApiKeyRequired;
+        }
+
+        return null;
+    }
+
+    /// <summary>保存失败的具体原因。空串表示没有可展示的原因，用默认失败文案。</summary>
+    public string SaveErrorMessage
+    {
+        get => _saveErrorMessage;
+        private set
+        {
+            if (SetField(ref _saveErrorMessage, value))
+            {
+                OnPropertyChanged(nameof(HasSaveError));
+                OnPropertyChanged(nameof(SaveFailedText));
+            }
         }
     }
+
+    public bool HasSaveError => _saveErrorMessage.Length > 0;
+
+    /// <summary>保存失败时显示的文字。有具体原因就显示原因，否则用通用失败文案。</summary>
+    public string SaveFailedText => HasSaveError ? _saveErrorMessage : SettingLabels.SaveFailedGeneric;
 
     private async Task RefreshInventoryAsync()
     {
@@ -124,6 +182,8 @@ public sealed class SettingsViewModel : Bindable
     }
 
     public IReadOnlyList<AsrEngineKind> AsrEngines { get; }
+
+    public IReadOnlyList<PolishEngineKind> PolishEngines { get; }
 
     public AsyncRelayCommand SaveCommand { get; }
     public RelayCommand OpenPermissionCommand { get; }
@@ -163,12 +223,6 @@ public sealed class SettingsViewModel : Bindable
     }
 
 
-    public bool Saved
-    {
-        get => _saved;
-        private set => SetField(ref _saved, value);
-    }
-
     public bool SaveFailed
     {
         get => _saveFailed;
@@ -181,63 +235,7 @@ public sealed class SettingsViewModel : Bindable
         private set => SetField(ref _devicesFailed, value);
     }
 
-    public string InferenceRestartMessage => SettingLabels.InferenceRestartMessage;
 
-    /// <summary>热词编辑区的状态行：加载中、已载入多少个词、保存结果或失败原因。</summary>
-    public string StaticTermsMessage
-    {
-        get => _staticTermsMessage;
-        private set => SetField(ref _staticTermsMessage, value);
-    }
-
-    /// <summary>热词编辑区是否处于错误状态（用危险色显示）。</summary>
-    public bool StaticTermsFailed
-    {
-        get => _staticTermsFailed;
-        private set => SetField(ref _staticTermsFailed, value);
-    }
-
-    /// <summary>热词是否还在加载；加载中禁用编辑框，避免用户刚输入就被覆盖。</summary>
-    public bool StaticTermsLoading
-    {
-        get => _staticTermsLoading;
-        private set
-        {
-            if (SetField(ref _staticTermsLoading, value))
-            {
-                OnPropertyChanged(nameof(StaticTermsEditable));
-            }
-        }
-    }
-
-    public bool StaticTermsEditable => !_staticTermsLoading;
-
-    /// <summary>重新从文件读取热词，丢弃编辑框里的未保存改动。供「重新载入」使用。</summary>
-    public Task ReloadStaticTermsAsync() => LoadStaticTermsAsync();
-
-    private async Task LoadStaticTermsAsync()
-    {
-        StaticTermsLoading = true;
-        StaticTermsFailed = false;
-        try
-        {
-            var document = await _staticTerms.ReadAsync(CancellationToken.None).ConfigureAwait(true);
-            Draft.MarkStaticTermsSaved(document.EditorText);
-            StaticTermsMessage = document.Exists
-                ? $"已从 {document.Path} 载入 {document.TermCount} 个词。保存后会立即生效。"
-                : $"还没找到术语表文件，保存时会新建：{document.Path}";
-        }
-        catch (Exception ex)
-        {
-            Draft.MarkStaticTermsSaved(string.Empty);
-            StaticTermsMessage = "读取热词文件失败：" + ex.Message;
-            StaticTermsFailed = true;
-        }
-        finally
-        {
-            StaticTermsLoading = false;
-        }
-    }
 
 
     private IReadOnlyList<AudioDevice> LoadDevices()
@@ -291,8 +289,8 @@ public sealed class SettingsViewModel : Bindable
         {
             var current = _settings.Current;
             await _settings.SaveAsync(current with { Ptt = current.Ptt with { Keys = keys } }, CancellationToken.None).ConfigureAwait(true);
-            Saved = true;
             SaveFailed = false;
+            SaveSucceeded?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception)
         {
@@ -304,12 +302,21 @@ public sealed class SettingsViewModel : Bindable
 
     private async Task SaveAsync()
     {
-        Saved = false;
         SaveFailed = false;
+        SaveErrorMessage = "";
         try
         {
             var previous = _settings.Current.Autostart;
             var next = Draft.ToOptions(_settings.Current);
+
+            // 线上整理没填齐时不能写盘：否则重启后引擎拿不到地址与 Key，整理、提词、提醒解析一起失效。
+            if (ValidateOnline(next.Polish) is { } rejection)
+            {
+                SaveErrorMessage = rejection;
+                SaveFailed = true;
+                return;
+            }
+
             await _settings.SaveAsync(next, CancellationToken.None).ConfigureAwait(true);
             var applied = _autostart.Apply(next.Autostart);
             if (!applied.Succeeded)
@@ -332,46 +339,11 @@ public sealed class SettingsViewModel : Bindable
                 return;
             }
 
-            Saved = true;
+            SaveSucceeded?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception)
         {
             SaveFailed = true;
-        }
-    }
-
-    /// <summary>
-    /// 把编辑框里的热词写回 terms.txt。没改过就跳过，避免无谓地重写文件。
-    /// 返回 false 表示写入失败，调用方不应报「已保存」。
-    /// </summary>
-    private async Task<bool> SaveStaticTermsAsync()
-    {
-        if (!Draft.IsStaticTermsDirty)
-        {
-            return true;
-        }
-
-        try
-        {
-            var result = await _staticTerms.SaveAsync(Draft.StaticTermsText, CancellationToken.None).ConfigureAwait(true);
-            if (!result.Succeeded)
-            {
-                StaticTermsMessage = result.Error ?? "热词写入失败。";
-                StaticTermsFailed = true;
-                return false;
-            }
-
-            Draft.MarkStaticTermsSaved(Draft.StaticTermsText);
-            StaticTermsMessage = result.Warning
-                ?? $"已保存 {result.TermCount} 个热词到 {result.Path}。";
-            StaticTermsFailed = result.Warning is not null;
-            return true;
-        }
-        catch (Exception ex)
-        {
-            StaticTermsMessage = "热词写入失败：" + ex.Message;
-            StaticTermsFailed = true;
-            return false;
         }
     }
 }

@@ -26,3 +26,18 @@ node_modules/
 build/bin/
 build/obj/
 releases/
+
+# 测试运行产物（dotnet test 的 TRX 与会话目录）
+TestResults/
+
+# 语音供应商适配子进程的 RID 产物：bin/obj 已被通用规则忽略，
+# 但官方发布产物可能被手工拷到 speechs/<id>/<rid>/，同样不入库。
+# manifest.json 与 README.md 必须入库，所以用否定规则放行（否定规则在忽略规则之后生效）。
+speechs/*/*/provider
+speechs/*/*/provider.exe
+speechs/*/*/*.dll
+speechs/*/*/*.pdb
+speechs/*/*/*.dbg
+speechs/*/*/hostfxr*
+!speechs/**/manifest.json
+!speechs/**/README.md

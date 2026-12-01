@@ -13,7 +13,26 @@ public sealed partial class PipelineEffectExecutor
     {
         _logger.LogInformation("[Executor] PolishAsync: mode={Mode}", mode);
         var configured = ParseMode(_options.Polish.Mode);
-        var attempt = await _buffer.PolishAsync(configured == PolishMode.Light ? mode : configured, ct).ConfigureAwait(false);
+
+        // 线上整理会把失败抛出来（Key 无效、超时、限流等）。不能让它穿出状态机：
+        // 这里把异常收成 PolishFailedEvent，走既定的 Injecting 分支，缓冲区里的原文原样保留，
+        // 用户仍然可以手动复制或重试。
+        PolishAttempt attempt;
+        try
+        {
+            attempt = await _buffer.PolishAsync(configured == PolishMode.Light ? mode : configured, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception error)
+        {
+            _logger.LogWarning(error, "[Executor] PolishAsync threw, falling back to original text");
+            Post(new PolishFailedEvent("整理失败，已保留原文"));
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(_buffer.GetFinalText()))
         {
             _logger.LogWarning("[Executor] Polish failed: stale={Stale}, no text", attempt.Stale);

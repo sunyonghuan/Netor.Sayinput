@@ -17,7 +17,10 @@ public sealed record AsrOptions
     public string Language { get; init; } = "Chinese";
     public bool WarmupOnStart { get; init; } = true;
 
-    // HTTP 降级专用
+    // 供应商选择不在此处：唯一来源是 AppOptions.Provider.Active["asr"]（05 §7.3、07 §2.2）。
+
+    // HTTP 降级专用（保留以兼容旧配置）
+    // HTTP 降级专用（保留以兼容旧配置）
     public int HttpPort { get; init; } = 8901;
     public string? HttpServerExecutable { get; init; }
 }

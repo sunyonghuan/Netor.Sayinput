@@ -9,10 +9,45 @@ namespace Netor.Sayinput.Desktop.Views;
 
 public partial class MainWindow : ArcWindow
 {
+    private SettingsViewModel? _settings;
+
     public MainWindow()
     {
         InitializeComponent();
         AppIcon.Apply(this);
+        DataContextChanged += (_, _) => BindSaveNotice();
+    }
+
+    /// <summary>
+    /// 设置保存成功后弹 2 秒轻提示。订阅放在窗口里，
+    /// ViewModel 就不必依赖 Arc 的 Toast API。
+    /// </summary>
+    private void BindSaveNotice()
+    {
+        if (_settings is not null)
+        {
+            _settings.SaveSucceeded -= OnSaveSucceeded;
+        }
+
+        _settings = (DataContext as ShellViewModel)?.Settings;
+        if (_settings is not null)
+        {
+            _settings.SaveSucceeded += OnSaveSucceeded;
+        }
+    }
+
+    private void OnSaveSucceeded(object? sender, EventArgs e) => SaveToast.Show(this);
+
+    /// <summary>主窗口每次打开都会新建，关窗时解绑，免得设置页继续挂着已关闭的窗口。</summary>
+    protected override void OnClosed(EventArgs e)
+    {
+        if (_settings is not null)
+        {
+            _settings.SaveSucceeded -= OnSaveSucceeded;
+            _settings = null;
+        }
+
+        base.OnClosed(e);
     }
 
     private void Theme_Requested(object? sender, ThemeSwitcherChangeRequestedEventArgs e)

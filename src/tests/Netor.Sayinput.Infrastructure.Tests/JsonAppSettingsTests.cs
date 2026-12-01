@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Netor.Sayinput.Domain.Models;
+using Netor.Sayinput.Domain.Providers;
 using Netor.Sayinput.Infrastructure.Platform.Config;
 
 namespace Netor.Sayinput.Infrastructure.Tests;
@@ -148,6 +149,39 @@ public sealed class JsonAppSettingsTests
         Assert.IsTrue(document.RootElement.GetProperty("autostart").GetBoolean());
     }
 
+
+    [TestMethod]
+    public void Ctor_LegacyPolishSection_ShouldFillOnlineKeysFromDefaults()
+    {
+        // 旧配置只写了 polish.enabled / mode：线上整理的 5 个键必须被补齐成默认值，
+        // 否则重启后 Engine 为 Local 却带着 null 的地址与模型。
+        File.WriteAllText(ConfigPath, "{\"schemaVersion\":2,\"polish\":{\"enabled\":true,\"mode\":\"Deep\"}}");
+
+        var settings = Create();
+
+        Assert.AreEqual(PolishEngineKind.Local, settings.Current.Polish.Engine);
+        Assert.AreEqual("", settings.Current.Polish.OnlineBaseUrl);
+        Assert.AreEqual("", settings.Current.Polish.OnlineApiKey);
+        Assert.AreEqual("gpt-4o-mini", settings.Current.Polish.OnlineModel);
+        Assert.AreEqual(60, settings.Current.Polish.OnlineTimeoutSeconds);
+    }
+
+    [TestMethod]
+    public void Ctor_LegacyProviderSection_ShouldFillActiveSlot()
+    {
+        // 旧配置没有 provider 对象：必须补齐成 provider.active.asr = ""（不选供应商），
+        // 否则设置页与识别引擎分支读到 null 的 ProviderOptions。
+        File.WriteAllText(ConfigPath, "{\"schemaVersion\":2,\"asr\":{\"engine\":\"InProcess\"}}");
+
+        var settings = Create();
+
+        Assert.IsNotNull(settings.Current.Provider);
+        Assert.AreEqual(string.Empty, settings.Current.Provider.ActiveFor(ProviderSlot.Asr));
+
+        using var document = JsonDocument.Parse(File.ReadAllText(ConfigPath));
+        var active = document.RootElement.GetProperty("provider").GetProperty("active");
+        Assert.AreEqual(string.Empty, active.GetProperty("asr").GetString());
+    }
 
     [TestMethod]
     public void Reload_ShouldRaiseChanged()

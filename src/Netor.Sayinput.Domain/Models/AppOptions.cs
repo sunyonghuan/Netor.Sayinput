@@ -51,4 +51,7 @@ public sealed record AppOptions
 
     // 提醒
     public ReminderOptions Reminder { get; init; } = new();
+
+    // 语音供应商选择（05 §7.3、07 §2.2 的 provider 对象）
+    public ProviderOptions Provider { get; init; } = new();
 }

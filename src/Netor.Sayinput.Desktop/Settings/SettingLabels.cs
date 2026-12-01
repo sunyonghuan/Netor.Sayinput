@@ -5,8 +5,54 @@ namespace Netor.Sayinput.Desktop.Settings;
 /// <summary>下拉和热键的显示名。设备枚举拿到的是端点 ID，这里只负责给人看的文字。</summary>
 public static class SettingLabels
 {
-    public const string InferenceRestartMessage = "推理后端、显卡和 CPU 线程设置保存后，重启应用才会生效。";
+    public const string SaveSucceededTitle = "保存成功";
+    public const string OnlineBaseUrlRequired = "选线上整理时必须填写 Base URL。";
+    public const string OnlineBaseUrlInvalid = "Base URL 必须是完整的 http 或 https 地址，且不能带查询参数。";
+    public const string OnlineApiKeyRequired = "选线上整理时必须填写 API Key。";
+    public const string OnlineBaseUrlHint = "末尾是否要 /v1 取决于服务商。OpenAI 官方为 https://api.openai.com/v1，不填 /v1 会自动补上。";
+    public const string OnlineModelHint = "可从下拉里搜索选择，也可切到手填输入服务商文档里的模型名。";
+    public const string OnlineModelPlaceholder = "选择或搜索模型";
+    public const string OnlineModelEmptyText = "没有匹配的模型";
+    public const string OnlineModelToggleEntry = "切换手填 / 从列表选";
+    public const string OnlineModelsNeedConfig = "先填好 Base URL 和 API Key，再拉取模型。";
+    public const string OnlineModelsFetching = "正在拉取模型列表…";
+    public const string OnlineModelsFetch = "拉取模型列表";
+    public const string OnlineModelsEmpty = "接口返回了空列表，请确认 Base URL 指向的是不是 OpenAI 兼容服务。";
+    public const string SaveFailedGeneric = "保存失败，请重试。";
     public const string DefaultDevice = "默认设备";
+    public const string BackendDefaultDevice = "后端默认设备";
+    public const string GpuInventoryLoading = "正在读取显卡型号和显存…";
+    public const string GpuInventoryEmpty = "未探测到可用的推理显卡。";
+    public const string ActiveInferenceExternal = "当前引擎：外部 HTTP 服务";
+    public const string ActiveInferenceNotReady = "当前模型尚未就绪";
+    public const string TermsWriteFailedDefault = "热词写入失败。";
+
+    /// <summary>可用逻辑处理器与 CPU 线程的说明。</summary>
+    public static string CpuCapacity(int processorCount) =>
+        $"可用逻辑处理器 {processorCount} 个。0 表示自动；当前引擎只能限制线程数，不能绑定物理核心。";
+
+    /// <summary>当前实际生效的推理后端与细节。</summary>
+    public static string ActiveInferenceEffective(string backendLabel, string? detail) =>
+        "当前实际生效：" + backendLabel + (string.IsNullOrWhiteSpace(detail) ? "" : "。" + detail);
+
+    /// <summary>热词文件已载入。保存后会立即生效。</summary>
+    public static string TermsLoaded(string path, int termCount) =>
+        $"已从 {path} 载入 {termCount} 个词。保存后会立即生效。";
+
+    /// <summary>热词文件尚不存在，保存时会新建。</summary>
+    public static string TermsMissing(string path) =>
+        $"还没找到术语表文件，保存时会新建：{path}";
+
+    /// <summary>读取热词文件失败。</summary>
+    public static string TermsReadFailed(string reason) => "读取热词文件失败：" + reason;
+
+    /// <summary>写入热词文件失败（带异常信息）。</summary>
+    public static string TermsWriteFailed(string reason) => "热词写入失败：" + reason;
+
+    /// <summary>保存热词成功。</summary>
+    public static string TermsSaved(string path, int termCount) =>
+        $"已保存 {termCount} 个热词到 {path}。";
+
     public static readonly Func<object?, string?> DeviceText = static item =>
         item is AudioDevice device ? DeviceName(device) : "";
 
@@ -14,6 +60,15 @@ public static class SettingLabels
         item is AudioDevice device ? device.Id : "";
 
     public static readonly string[] Motion = ["System", "Reduce", "Off"];
+
+    /// <summary>拉取成功：多少个可选模型。</summary>
+    public static string OnlineModelsLoaded(int count) => $"已拉取 {count} 个模型，可以搜索选择。";
+
+    /// <summary>拉取失败：原因来自接口层，已是不带 Key 的可读文案。</summary>
+    public static string OnlineModelsFailed(string reason) => "拉取模型失败：" + reason;
+
+    /// <summary>模型下拉的显示文字：列表里存的就是模型名本身。</summary>
+    public static readonly Func<object?, string?> ModelText = static item => item as string ?? "";
 
     public static IReadOnlyList<AudioDevice> WithDefault(IReadOnlyList<AudioDevice> found)
     {
@@ -35,7 +90,10 @@ public static class SettingLabels
         ComputeBackend.Vulkan => "使用 Vulkan（跨平台显卡加速）",
         ComputeBackend.Cuda => "使用 CUDA（NVIDIA 显卡加速）",
         AsrEngineKind.InProcess => "进程内（推荐，速度快）",
-        AsrEngineKind.Http => "HTTP 降级（外部服务）",
+        AsrEngineKind.Provider => "语音供应商（speechs/ 适配子进程）",
+        AsrEngineKind.Http => "HTTP 降级（外部服务，逐步废弃）",
+        PolishEngineKind.Local => "本地模型（默认，不联网）",
+        PolishEngineKind.Online => "线上接口（OpenAI 兼容）",
         "Auto" => "自动选择",
         "CrossPlatform" => "跨平台",
         "WindowsSapi" => "Windows 系统语音",

@@ -411,6 +411,181 @@ foreach ($rid in $rids) {
     $publishDirs[$rid] = Publish-Rid $rid
 }
 
+# ---------------------------------------------------------------- 5.1 供应商子进程
+#
+# 05 §9.2：逐 provider × 逐 RID 发布子进程，产物写入 speechs/<id>/<rid>/；
+# 打包时只带当前 RID 子目录，并在「产物副本」上裁剪 manifest.runtimes 至一条（A3）。
+# 仓库里的 manifest 是人工维护的权威契约，发布过程绝不回写。
+
+$SpeechsRoot = Join-Path $Root 'speechs'
+
+function Get-ProviderProject([string]$id) {
+    # 约定：provider id 的连字符分段转 PascalCase，得到工程名。
+    # echo -> Netor.Sayinput.Providers.Echo；my-asr -> Netor.Sayinput.Providers.MyAsr。
+    $suffix = (($id -split '-') | ForEach-Object { if ($_) { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) } }) -join ''
+    $csproj = Join-Path $Root "src/Netor.Sayinput.Providers.$suffix/Netor.Sayinput.Providers.$suffix.csproj"
+    if (-not (Test-Path -LiteralPath $csproj)) {
+        Fail "供应商 $id 的工程不存在：$csproj"
+    }
+    return $csproj
+}
+
+function Publish-ProviderRid([string]$id, [string]$csproj, [string]$rid) {
+    $outDir = Join-Path (Join-Path (Join-Path $ReleasesDir '.provider-publish') $id) $rid
+    if (Test-Path $outDir) { Remove-Item -LiteralPath $outDir -Recurse -Force }
+    New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+
+    $publishArgs = @(
+        'publish', $csproj,
+        '-c', 'Release',
+        '-r', $rid,
+        '--self-contained', 'true',
+        '-p:PublishAot=true',
+        '-p:DebugType=none',
+        '-p:DebugSymbols=false',
+        '-p:TreatWarningsAsErrors=false',
+        '-p:TrimmerSingleWarn=false',
+        '-o', $outDir
+    )
+    if ($rid -ne $hostRid) {
+        $publishArgs += '-p:UsePublishAotCross=true'
+        $publishArgs += '-p:PublishAotCrossDebug=false'
+    }
+
+    Invoke-Checked 'dotnet' $publishArgs "dotnet publish ($id/$rid)"
+
+    $exeName = if ($rid.StartsWith('win')) { 'provider.exe' } else { 'provider' }
+    $exePath = Join-Path $outDir $exeName
+    if (-not (Test-Path -LiteralPath $exePath)) { Fail "$id/$rid 未产出 $exeName" }
+
+    # 05 §9.4 第 5 项：子进程必须是自包含单文件，不能带托管运行时或程序集。
+    $stray = @(Get-ChildItem -LiteralPath $outDir -Recurse -File |
+        Where-Object { $_.Name -match '\.(dll|deps\.json|runtimeconfig\.json)$' -or $_.Name -match '^hostfxr' })
+    if ($stray.Count -gt 0) {
+        Fail "$id/$rid 产物含托管运行时/程序集（$($stray.Name -join ', ')），不是 Native AOT 单文件"
+    }
+
+    $binaryKind = Assert-TargetBinary $exePath $rid
+    Write-Ok "$id/$rid 子进程已产出（$binaryKind，$([math]::Round((Get-Item $exePath).Length / 1MB, 1)) MB）"
+    return $exePath
+}
+
+function Write-TrimmedManifest([string]$sourceManifest, [string]$destManifest, [string]$rid) {
+    $json = [System.IO.File]::ReadAllText($sourceManifest)
+    $node = [System.Text.Json.Nodes.JsonNode]::Parse($json)
+    $runtimes = $node['runtimes']
+    if ($null -eq $runtimes) { Fail "$sourceManifest 缺少 runtimes" }
+
+    $kept = [System.Text.Json.Nodes.JsonArray]::new()
+    foreach ($item in $runtimes) {
+        if ("$($item['rid'])" -eq $rid) { $kept.Add($item.DeepClone()) }
+    }
+    if ($kept.Count -ne 1) {
+        Fail "$sourceManifest 中 rid=$rid 的 runtimes 应恰有一条，实际 $($kept.Count) 条"
+    }
+
+    $node['runtimes'] = $kept
+    $options = [System.Text.Json.JsonSerializerOptions]::new()
+    $options.WriteIndented = $true
+    # 中文原样输出，不转 \uXXXX，便于人工核对发布包内的 manifest。
+    $options.Encoder = [System.Text.Encodings.Web.JavaScriptEncoder]::UnsafeRelaxedJsonEscaping
+    $text = $node.ToJsonString($options)
+
+    $directory = Split-Path -Parent $destManifest
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    [System.IO.File]::WriteAllText($destManifest, $text + "`n", [System.Text.UTF8Encoding]::new($false))
+}
+
+function Assert-ProviderArtifacts([string]$providerDir, [string]$id, [string]$rid) {
+    # 05 §9.4 的六项断言（第 6 项冒烟在调用方按宿主 RID 执行）。
+    $manifestPath = Join-Path $providerDir 'manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath)) { Fail "$id/$rid 缺少 manifest.json" }
+
+    $bytes = [System.IO.File]::ReadAllBytes($manifestPath)
+    if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+        Fail "$id manifest 带 UTF-8 BOM"
+    }
+
+    $node = [System.Text.Json.Nodes.JsonNode]::Parse([System.Text.Encoding]::UTF8.GetString($bytes))
+    $runtimes = @($node['runtimes'])
+    if ($runtimes.Count -ne 1) { Fail "$id 产物 manifest runtimes 应为 1 条，实际 $($runtimes.Count) 条" }
+    if ("$($runtimes[0]['rid'])" -ne $rid) { Fail "$id 产物 manifest 的 rid 不是 $rid" }
+
+    $entry = "$($runtimes[0]['entry'])"
+    $entryPath = Join-Path $providerDir ($entry -replace '/', [System.IO.Path]::DirectorySeparatorChar)
+    if (-not (Test-Path -LiteralPath $entryPath)) { Fail "$id 产物的入口文件不存在：$entry" }
+    if ((Get-Item -LiteralPath $entryPath).Length -le 0) { Fail "$id 产物的入口文件为空：$entry" }
+
+    $subDirs = @(Get-ChildItem -LiteralPath $providerDir -Directory | Select-Object -ExpandProperty Name)
+    if ($subDirs.Count -ne 1 -or $subDirs[0] -ne $rid) {
+        Fail "$id 产物只应包含 $rid 子目录，实际：$($subDirs -join ', ')"
+    }
+
+    $stray = @(Get-ChildItem -LiteralPath $providerDir -Recurse -File |
+        Where-Object { $_.Name -match '\.(dll|deps\.json|runtimeconfig\.json)$' -or $_.Name -match '^hostfxr' })
+    if ($stray.Count -gt 0) {
+        Fail "$id 产物含托管运行时/程序集（$($stray.Name -join ', ')）"
+    }
+}
+
+if (Test-Path -LiteralPath $SpeechsRoot) {
+    $providerIds = @(Get-ChildItem -LiteralPath $SpeechsRoot -Directory |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json') } |
+        Select-Object -ExpandProperty Name | Sort-Object)
+}
+else {
+    $providerIds = @()
+}
+
+if ($providerIds.Count -eq 0) {
+    Write-Step '发布供应商子进程'
+    Write-Warn2 'speechs/ 下没有带 manifest.json 的供应商，产物不含任何子进程'
+}
+else {
+    Write-Step "发布供应商子进程（$($providerIds -join ', ')）"
+    $projects = @{}
+    foreach ($id in $providerIds) { $projects[$id] = Get-ProviderProject $id }
+
+    foreach ($rid in $rids) {
+        foreach ($id in $providerIds) {
+            $exePath = Publish-ProviderRid $id $projects[$id] $rid
+
+            $ridDir = Join-Path (Join-Path (Join-Path $publishDirs[$rid] 'speechs') $id) $rid
+            New-Item -ItemType Directory -Path $ridDir -Force | Out-Null
+            Copy-Item -LiteralPath $exePath -Destination (Join-Path $ridDir (Split-Path -Leaf $exePath)) -Force
+
+            $providerOut = Join-Path (Join-Path $publishDirs[$rid] 'speechs') $id
+            $sourceManifest = Join-Path (Join-Path $SpeechsRoot $id) 'manifest.json'
+            Write-TrimmedManifest $sourceManifest (Join-Path $providerOut 'manifest.json') $rid
+            Assert-ProviderArtifacts $providerOut $id $rid
+        }
+
+        Write-Ok "$rid 供应商目录就位：$($providerIds -join ', ')"
+    }
+
+    # 第 6 项冒烟：只有宿主 RID 的产物能在本机执行，交叉产物只做结构断言。
+    if ($rids -contains $hostRid) {
+        foreach ($id in $providerIds) {
+            $smoke = Join-Path (Join-Path (Join-Path (Join-Path $publishDirs[$hostRid] 'speechs') $id) $hostRid) 'provider'
+            if ($hostRid.StartsWith('win')) { $smoke = "$smoke.exe" }
+            $script:LastInvokeOutput = @(& $smoke '--help' 2>&1 | ForEach-Object { "$_" })
+            $smokeCode = $LASTEXITCODE
+            # 约定：--help 属于参数层成功或参数错误，两者都算通过（05 §9.4 第 6 项）。
+            if ($smokeCode -gt 2) { Fail "$id/$hostRid 冒烟失败：provider --help 退出码 $smokeCode" }
+            Write-Ok "$id/$hostRid 冒烟通过（--help 退出码 $smokeCode）"
+        }
+    }
+    else {
+        Write-Warn2 "本次未发布宿主 $hostRid，跳过供应商 --help 冒烟"
+    }
+
+    # 子进程已拷进各 RID 产物目录，临时发布目录不再需要。
+    $providerStaging = Join-Path $ReleasesDir '.provider-publish'
+    if (Test-Path -LiteralPath $providerStaging) {
+        Remove-Item -LiteralPath $providerStaging -Recurse -Force
+    }
+}
+
 # ---------------------------------------------------------------- 6. 模型
 
 Write-Step '挂接模型与运行资源'
@@ -746,8 +921,13 @@ if ($Final) {
             # Windows 靠扩展名识别可执行体，无需权限位；Linux / macOS 必须补上。
             if (-not $rid.StartsWith('win')) {
                 $execName = $ExeBase
-                $fixedCount = Set-ZipUnixPermissions $zipPath @($execName)
-                Write-Info "$rid 已补 Unix 权限位（$execName = 0755，其余 0644，$fixedCount 个条目）"
+                # 供应商子进程同样是可执行体，必须一并给 0755，否则解包后无法拉起。
+                $executables = @($execName)
+                foreach ($id in $providerIds) {
+                    $executables += "speechs/$id/$rid/provider"
+                }
+                $fixedCount = Set-ZipUnixPermissions $zipPath $executables
+                Write-Info "$rid 已补 Unix 权限位（$($executables -join ', ') = 0755，其余 0644，$fixedCount 个条目）"
             }
 
             $zipMb = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)

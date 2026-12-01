@@ -59,6 +59,35 @@ internal static class LlamaChatJson
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// 线上 OpenAI 兼容请求体：只写 <c>model</c> 与 <c>messages</c>。
+    /// 不写 temperature、max_tokens、logprobs、top_logprobs、lora：
+    /// 采样与长度全交给服务端默认值，避免个别推理模型拒绕非默认参数。
+    /// <see cref="WriteCommon"/> 保持原样，不得用于线上。
+    /// </summary>
+    public static byte[] WriteOnline(string model, IReadOnlyList<ChatMessage> messages)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        using var stream = new MemoryStream();
+        using var writer = new Utf8JsonWriter(stream);
+        writer.WriteStartObject();
+        writer.WriteString("model", model);
+        writer.WriteStartArray("messages");
+        foreach (var message in messages)
+        {
+            WriteTextMessage(writer, message.Role, message.Content);
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+        writer.Flush();
+        return stream.ToArray();
+    }
+
+    /// <summary>线上整理只发一对 system/user 时用这个重载。</summary>
+    public static byte[] WriteOnline(string model, string system, string user) =>
+        WriteOnline(model, [new ChatMessage("system", system), new ChatMessage("user", user)]);
+
     public static LlamaChatParsed Read(ReadOnlySpan<byte> utf8)
     {
         var reader = new Utf8JsonReader(utf8, isFinalBlock: true, state: default);

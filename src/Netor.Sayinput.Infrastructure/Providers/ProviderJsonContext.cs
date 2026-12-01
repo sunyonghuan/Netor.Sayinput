@@ -1,0 +1,197 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Netor.Sayinput.Infrastructure.Providers;
+
+/// <summary>
+/// manifest 与 provider 配置的 JSON 源生成上下文，满足 Native AOT 约束（AGENTS.md §6.1）。
+/// **全部嵌套类型必须显式登记**：<see cref="ManifestJson"/> 及其子对象、以及配置用的扁平 map。
+/// 禁止以 <c>UnconditionalSuppressMessage</c> 压制 IL2026/IL3050 代替登记。
+/// 可见性为 internal：登记的类型是内部实现细节，不对外暴露 manifest 原文模型。
+/// </summary>
+ [JsonSourceGenerationOptions(
+     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    AllowTrailingCommas = false,
+    WriteIndented = false)]
+[JsonSerializable(typeof(ManifestJson))]
+[JsonSerializable(typeof(ManifestRuntimeJson))]
+[JsonSerializable(typeof(ManifestCapabilitiesJson))]
+[JsonSerializable(typeof(ManifestAudioJson))]
+[JsonSerializable(typeof(ManifestFieldJson))]
+[JsonSerializable(typeof(ManifestConstraintsJson))]
+[JsonSerializable(typeof(ManifestEnumOptionJson))]
+[JsonSerializable(typeof(ManifestCommandJson))]
+[JsonSerializable(typeof(ManifestArgJson))]
+[JsonSerializable(typeof(Dictionary<string, JsonElement>))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
+internal partial class ProviderJsonContext : JsonSerializerContext
+{
+}
+
+/// <summary>manifest 顶层（05 §3.1）。未知键经 <c>extensionData</c> 保留。</summary>
+internal sealed class ManifestJson
+{
+    public int ManifestVersion { get; set; }
+
+    public string? Id { get; set; }
+
+    public string? Name { get; set; }
+
+    public string? Description { get; set; }
+
+    public string? Version { get; set; }
+
+    public string? Slot { get; set; }
+
+    public List<ManifestRuntimeJson>? Runtimes { get; set; }
+
+    public ManifestCapabilitiesJson? Capabilities { get; set; }
+
+    public List<ManifestFieldJson>? Fields { get; set; }
+
+    public List<ManifestCommandJson>? Commands { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+/// <summary><c>runtimes[]</c>（05 §3.2）。</summary>
+internal sealed class ManifestRuntimeJson
+{
+    public string? Rid { get; set; }
+
+    public string? Entry { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+/// <summary><c>capabilities</c>（05 §4）。</summary>
+internal sealed class ManifestCapabilitiesJson
+{
+    public string? Partial { get; set; }
+
+    public bool? Streaming { get; set; }
+
+    public ManifestAudioJson? Audio { get; set; }
+
+    public List<string>? Languages { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+/// <summary><c>capabilities.audio</c>（05 §4）。</summary>
+internal sealed class ManifestAudioJson
+{
+    public int? SampleRate { get; set; }
+
+    public int? Channels { get; set; }
+
+    public int? ChunkMs { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+/// <summary><c>fields[]</c>（05 §5.1）。</summary>
+internal sealed class ManifestFieldJson
+{
+    public string? Key { get; set; }
+
+    public string? Label { get; set; }
+
+    public string? Type { get; set; }
+
+    public string? Group { get; set; }
+
+    public int? Order { get; set; }
+
+    public bool? Required { get; set; }
+
+    public JsonElement? Default { get; set; }
+
+    public string? Placeholder { get; set; }
+
+    public string? Help { get; set; }
+
+    public bool? Advanced { get; set; }
+
+    public ManifestConstraintsJson? Constraints { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+/// <summary><c>fields[].constraints</c>（05 §5.3）。</summary>
+internal sealed class ManifestConstraintsJson
+{
+    public string? Pattern { get; set; }
+
+    public int? MinLength { get; set; }
+
+    public int? MaxLength { get; set; }
+
+    public long? Min { get; set; }
+
+    public long? Max { get; set; }
+
+    public List<ManifestEnumOptionJson>? Options { get; set; }
+
+    public string? ItemPattern { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+/// <summary><c>constraints.options[]</c>（05 §5.3）。</summary>
+internal sealed class ManifestEnumOptionJson
+{
+    public string? Value { get; set; }
+
+    public string? Label { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+/// <summary><c>commands[]</c>（05 §6.1）。</summary>
+internal sealed class ManifestCommandJson
+{
+    public string? Name { get; set; }
+
+    public string? Label { get; set; }
+
+    public string? Description { get; set; }
+
+    public int? TimeoutMs { get; set; }
+
+    public string? Progress { get; set; }
+
+    public bool? ShowOutput { get; set; }
+
+    public List<ManifestArgJson>? Args { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+/// <summary><c>commands[].args[]</c>（05 §6.1）。</summary>
+internal sealed class ManifestArgJson
+{
+    public string? Key { get; set; }
+
+    public string? Label { get; set; }
+
+    public string? Type { get; set; }
+
+    public bool? Required { get; set; }
+
+    public JsonElement? Default { get; set; }
+
+    public ManifestConstraintsJson? Constraints { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+}

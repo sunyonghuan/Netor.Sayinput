@@ -33,7 +33,8 @@ public sealed class InProcessPolishEngine : IPolishEngine
             return PolishResponses.Original(original, mode);
         }
 
-        var prompt = _prompts.Load(mode) + "\n" + original;
+        var system = await _prompts.LoadAsync(mode, ct).ConfigureAwait(false);
+        var prompt = system + "\n" + original;
         var result = await _host.InvokeAsync(new TextRequest(prompt, 1024, InferencePurpose.Polish), ct)
             .ConfigureAwait(false);
         return PolishResponses.FromModel(original, result.Text, mode, result.Confidence, result.ElapsedMs, _polish);

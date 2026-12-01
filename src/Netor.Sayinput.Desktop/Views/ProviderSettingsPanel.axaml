@@ -1,0 +1,110 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns:controls="using:Netor.Sayinput.Desktop.Controls"
+             xmlns:providers="using:Netor.Sayinput.Domain.Providers"
+             xmlns:settings="using:Netor.Sayinput.Desktop.Settings"
+             x:Class="Netor.Sayinput.Desktop.Views.ProviderSettingsPanel"
+             x:DataType="settings:ProviderSettingsViewModel">
+  <!-- 供应商参数区（05 §5、§7.3）：控件完全由 manifest fields[] 决定，无 providerId 分支。 -->
+  <StackPanel Margin="0,4,0,8">
+    <controls:SettingRow Title="语音供应商" Hint="扫描 speechs/ 目录，不可用项也会列出并给出原因" Key="provider.active.asr">
+      <controls:SettingRow.Accessory>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <ComboBox x:Name="ProviderBox" Width="280" Height="36" MinHeight="36" MaxHeight="36" CornerRadius="8" Padding="10,0"
+                    ItemsSource="{Binding Providers}"
+                    SelectedItem="{Binding Selected, Mode=TwoWay}"
+                    PlaceholderText="选择语音供应商">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="settings:ProviderChoice">
+                <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Detail}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+            <ComboBox.SelectionBoxItemTemplate>
+              <DataTemplate x:DataType="settings:ProviderChoice">
+                <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Detail}" />
+              </DataTemplate>
+            </ComboBox.SelectionBoxItemTemplate>
+          </ComboBox>
+          <Button Content="选用" Command="{Binding UseProviderCommand}" Height="36" />
+          <Button Content="保存配置" Command="{Binding SaveCommand}" Height="36" IsEnabled="{Binding CanEdit}" />
+        </StackPanel>
+      </controls:SettingRow.Accessory>
+    </controls:SettingRow>
+
+    <TextBlock Text="{Binding SelectedDetail}" TextWrapping="Wrap" FontSize="12" Foreground="#8A8A8A" Margin="0,0,0,4" />
+    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="12" Foreground="#8A8A8A" IsVisible="{Binding HasStatus}" Margin="0,0,0,8" />
+
+    <!-- 表单：先普通分组，后「高级」折叠区（05 §5.4）。 -->
+    <ItemsControl ItemsSource="{Binding Groups}" IsVisible="{Binding HasFields}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="settings:ProviderFieldGroup">
+          <StackPanel Margin="0,0,0,4">
+            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,4" />
+            <ItemsControl ItemsSource="{Binding Rows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="settings:ProviderFieldRow">
+                  <StackPanel Margin="0,0,0,6">
+                    <Grid ColumnDefinitions="220,*">
+                      <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Help}" />
+                      <Grid Grid.Column="1">
+                        <!-- string / path / list 共用单行输入；list 为逗号分隔。 -->
+                        <arc:Input Width="300" Height="36" MaxHeight="36" Text="{Binding Text, Mode=TwoWay}" Placeholder="{Binding Placeholder}">
+                          <arc:Input.IsVisible>
+                            <MultiBinding Converter="{x:Static conv:BoolConverters.Or}">
+                              <Binding Path="IsStringLike" />
+                              <Binding Path="IsText" />
+                            </MultiBinding>
+                          </arc:Input.IsVisible>
+                        </arc:Input>
+                        <!-- text：多行输入。 -->
+                         <TextBox Width="300" MinHeight="64" MaxHeight="160" AcceptsReturn="True" TextWrapping="Wrap"
+                                  Text="{Binding Text, Mode=TwoWay}" PlaceholderText="{Binding Placeholder}" IsVisible="{Binding IsText}" />
+                        <controls:NumberBox Number="{Binding Number, Mode=TwoWay}" IsVisible="{Binding IsInt}" />
+                        <controls:BrandSwitch IsChecked="{Binding Flag, Mode=TwoWay}" IsVisible="{Binding IsBool}" HorizontalAlignment="Left" />
+                        <ComboBox Width="300" Height="36" MinHeight="36" MaxHeight="36" CornerRadius="8" Padding="10,0"
+                                  ItemsSource="{Binding Options}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                  PlaceholderText="{Binding Placeholder}" IsVisible="{Binding IsEnum}">
+                          <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="providers:ProviderEnumOption">
+                              <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                          </ComboBox.ItemTemplate>
+                          <ComboBox.SelectionBoxItemTemplate>
+                            <DataTemplate x:DataType="providers:ProviderEnumOption">
+                              <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                          </ComboBox.SelectionBoxItemTemplate>
+                        </ComboBox>
+                      </Grid>
+                    </Grid>
+                    <TextBlock Text="{Binding Help}" TextWrapping="Wrap" FontSize="12" Foreground="#9A9A9A" Margin="220,2,0,0" />
+                    <TextBlock Text="{Binding Error}" TextWrapping="Wrap" FontSize="12" Foreground="#C0392B" IsVisible="{Binding HasError}" Margin="220,2,0,0" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <!-- 命令按钮由 manifest commands[] 生成（05 §6.1）。 -->
+    <ItemsControl ItemsSource="{Binding Commands}" Margin="0,8,0,4">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Horizontal" Spacing="8" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="settings:ProviderCommandButton">
+          <Button Content="{Binding Label}" Command="{Binding Execute}" ToolTip.Tip="{Binding Tooltip}" Height="32" Margin="0,0,8,0" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" IsVisible="{Binding HasProgress}" Height="4" Margin="0,0,0,4" />
+    <TextBlock Text="{Binding CommandResultText}" TextWrapping="Wrap" FontSize="12" Foreground="#8A8A8A" IsVisible="{Binding HasCommandResult}" Margin="0,0,0,8" />
+  </StackPanel>
+</UserControl>

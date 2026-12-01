@@ -1,4 +1,5 @@
 using Netor.Sayinput.Desktop.Mvvm;
+using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Desktop.Settings;
@@ -6,7 +7,7 @@ namespace Netor.Sayinput.Desktop.Settings;
 /// <summary>
 /// 设置页上的可编辑草稿。保存时覆盖 05 §7 列出的键，其余字段从当前配置原样带回。
 /// </summary>
-public sealed class SettingsDraft : Bindable
+public sealed partial class SettingsDraft : Bindable
 {
     private int _inputModeIndex;
     private string _pttKeysText = "";
@@ -32,6 +33,7 @@ public sealed class SettingsDraft : Bindable
     private bool _polishEnabled = true;
     private string _polishMode = "Light";
     private double _polishMinConfidence = 0.6;
+
     private bool _simplified = true;
     private bool _paste = true;
     private bool _outputAutoEnter;
@@ -131,6 +133,8 @@ public sealed class SettingsDraft : Bindable
     public bool PolishEnabled { get => _polishEnabled; set => SetField(ref _polishEnabled, value); }
 
     public double PolishMinConfidence { get => _polishMinConfidence; set => SetField(ref _polishMinConfidence, value); }
+
+
 
     public bool Paste { get => _paste; set => SetField(ref _paste, value); }
     public bool Simplified { get => _simplified; set => SetField(ref _simplified, value); }
@@ -256,6 +260,11 @@ public sealed class SettingsDraft : Bindable
             _polishEnabled = options.Polish.Enabled,
             _polishMode = options.Polish.Mode,
             _polishMinConfidence = options.Polish.MinConfidence,
+            _polishEngine = options.Polish.Engine,
+            _onlineBaseUrl = options.Polish.OnlineBaseUrl ?? "",
+            _onlineApiKey = options.Polish.OnlineApiKey ?? "",
+            _onlineModel = string.IsNullOrWhiteSpace(options.Polish.OnlineModel) ? "gpt-4o-mini" : options.Polish.OnlineModel,
+            _onlineTimeoutSeconds = options.Polish.OnlineTimeoutSeconds,
             _simplified = options.Output.Simplified,
             _paste = options.Output.Paste,
             _outputAutoEnter = options.Output.AutoEnter,
@@ -330,6 +339,11 @@ public sealed class SettingsDraft : Bindable
                 Enabled = _polishEnabled,
                 Mode = string.IsNullOrWhiteSpace(_polishMode) ? baseline.Polish.Mode : _polishMode,
                 MinConfidence = Math.Clamp(_polishMinConfidence, 0.3, 0.9),
+                Engine = _polishEngine,
+                OnlineBaseUrl = _onlineBaseUrl.Trim(),
+                OnlineApiKey = _onlineApiKey.Trim(),
+                OnlineModel = string.IsNullOrWhiteSpace(_onlineModel) ? "gpt-4o-mini" : _onlineModel.Trim(),
+                OnlineTimeoutSeconds = ClampInt(_onlineTimeoutSeconds, OnlineEndpoint.MinTimeoutSeconds, OnlineEndpoint.MaxTimeoutSeconds),
             },
             Output = baseline.Output with
             {

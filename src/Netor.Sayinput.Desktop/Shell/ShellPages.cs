@@ -9,6 +9,10 @@ public static class ShellPages
 
     public const string AutostartDisabled = "已取消系统开机自启。";
 
+    public const string PolishFailed = "整理失败，已保留原文。";
+
+    public const string PolishTimedOut = "整理超时，已保留原文。请检查网络与线上整理超时设置。";
+
     public static string OutputHint(Netor.Sayinput.Domain.Models.InjectOutcome? failure) => failure switch
     {
         null => string.Empty,

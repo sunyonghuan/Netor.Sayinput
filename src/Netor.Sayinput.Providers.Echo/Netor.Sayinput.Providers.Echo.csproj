@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Netor.Sayinput.Providers.Echo</RootNamespace>
+    <AssemblyName>provider</AssemblyName>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <!-- 05 §9.1：子进程与主程序同为 Self-Contained Native AOT 单文件，随包发布。 -->
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <StripSymbols>true</StripSymbols>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <!-- 版本须与 speechs/echo/manifest.json 的 version 一致，由 ManifestConsistencyTests 校验。 -->
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <!-- 只依赖 Domain：帧编解码、载荷模型与常量必须与主进程同一份实现，不复制。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\Netor.Sayinput.Domain\Netor.Sayinput.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

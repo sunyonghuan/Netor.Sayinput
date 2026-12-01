@@ -132,6 +132,55 @@ public sealed class PipelineHostedServiceTests
         Assert.AreEqual(AppState.Stopping, machine.Current.Status);
     }
 
+    [TestMethod]
+    public async Task RunAsync_TranscriptionThrows_RecoversAndAcceptsNextSegment()
+    {
+        await AssertTranscriptionRecoveryAsync(new InvalidOperationException("inference failed"));
+    }
+
+    [TestMethod]
+    public async Task RunAsync_IndependentCancellation_RecoversAndAcceptsNextSegment()
+    {
+        await AssertTranscriptionRecoveryAsync(new OperationCanceledException("engine timeout"));
+    }
+
+    private static async Task AssertTranscriptionRecoveryAsync(Exception error)
+    {
+        var pipeline = new PipelineChannel();
+        var machine = StateMachineSamples.Reach(AppState.Listening);
+        var sink = new RecordingSink();
+        var executor = new FailingTranscriptionExecutor(error);
+        var service = new PipelineHostedService(pipeline, machine, sink, executor);
+        await pipeline.WriteAsync(StateMachineSamples.SegmentReady());
+        await pipeline.WriteAsync(StateMachineSamples.SegmentReady());
+        // 即使写端已经关闭，失败恢复也不依赖重新入队。
+        pipeline.TryComplete();
+
+        await service.RunAsync(CancellationToken.None);
+
+        Assert.AreEqual(2, executor.Attempts);
+        Assert.AreEqual(AppState.Listening, machine.Current.Status);
+        Assert.HasCount(2, sink.Failures);
+        Assert.HasCount(4, sink.Accepted);
+        Assert.HasCount(0, sink.Ignored);
+    }
+
+    private sealed class FailingTranscriptionExecutor(Exception error) : IPipelineEffectExecutor
+    {
+        public int Attempts { get; private set; }
+
+        public Task ExecuteAsync(PipelineEvent source, TransitionResult result, CancellationToken ct)
+        {
+            if (result.Effects.Any(effect => effect is SubmitTranscriptionEffect))
+            {
+                Attempts++;
+                return Task.FromException(error);
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class RecordingSink : IPipelineEffectSink
     {
         public List<TransitionResult> Accepted { get; } = [];

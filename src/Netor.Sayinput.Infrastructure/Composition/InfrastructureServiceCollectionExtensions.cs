@@ -12,6 +12,7 @@ using Netor.Sayinput.Infrastructure.Platform.Config;
 using Netor.Sayinput.Infrastructure.Platform.Injection;
 using Netor.Sayinput.Infrastructure.Platform.Shell;
 using Netor.Sayinput.Infrastructure.Platform.Update;
+using Netor.Sayinput.Infrastructure.Providers;
 using Netor.Sayinput.Infrastructure.Reminders;
 using Netor.Sayinput.Infrastructure.Speech;
 using Netor.Sayinput.Infrastructure.Wake;
@@ -66,11 +67,19 @@ public static class InfrastructureServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>按 asr.engine 注册转写与整理。不在这里加载模型。</summary>
+    /// <summary>
+    /// 按 asr.engine × polish.engine 注册转写与整理。不在这里加载模型。
+    /// 两个引擎分开注册：asr.engine 只管转写，polish.engine 只管整理、提词与提醒解析。
+    /// </summary>
     public static IServiceCollection AddSayinputInference(this IServiceCollection services, AppOptions options)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
+        var polishOnline = options.Polish.Engine == PolishEngineKind.Online;
+
+        // 线上接口的传输层与模型目录不分引擎注册：设置页切到线上后要立刻能拉模型列表，
+        // 而拉列表不联网、不加载模型，不会给本地推理添麻烦。
+        services.AddOnlineSettings();
         if (options.Asr.Engine == AsrEngineKind.Http)
         {
             services.AddSingleton(sp => HttpInferenceFactory.Create(
@@ -79,8 +88,13 @@ public static class InfrastructureServiceCollectionExtensions
                 sp.GetRequiredService<PathResolver>(),
                 sp.GetRequiredService<ILoggerFactory>()));
             services.AddSingleton<IAsrEngine>(sp => sp.GetRequiredService<HttpInferencePair>().Asr);
-            services.AddSingleton<IPolishEngine>(sp => sp.GetRequiredService<HttpInferencePair>().Polish);
-            return services;
+            if (!polishOnline)
+            {
+                services.AddSingleton<IPolishEngine>(sp => sp.GetRequiredService<HttpInferencePair>().Polish);
+                return services;
+            }
+
+            return services.AddOnlinePolish();
         }
 
         services.AddSingleton(sp => InProcessInferenceFactory.Create(
@@ -89,8 +103,57 @@ public static class InfrastructureServiceCollectionExtensions
             sp.GetRequiredService<PathResolver>(),
             sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton<IInferenceHost>(sp => sp.GetRequiredService<InProcessInferencePair>().Host);
-        services.AddSingleton<IAsrEngine>(sp => sp.GetRequiredService<InProcessInferencePair>().Asr);
-        services.AddSingleton<IPolishEngine>(sp => sp.GetRequiredService<InProcessInferencePair>().Polish);
+
+        if (options.Asr.Engine == AsrEngineKind.Provider)
+        {
+            // 供应商子进程为主，进程内宿主作为回落（05 §7.3）：两者共用同一份进程内实现。
+            services.AddSingleton<IAsrEngine>(sp => new ProviderAsrEngine(
+                sp.GetRequiredService<IProviderRegistry>(),
+                sp.GetRequiredService<ISpeechStreamClient>(),
+                sp.GetRequiredService<ILogger<ProviderAsrEngine>>(),
+                sp.GetRequiredService<InProcessInferencePair>().Asr));
+        }
+        else
+        {
+            services.AddSingleton<IAsrEngine>(sp => sp.GetRequiredService<InProcessInferencePair>().Asr);
+        }
+
+        if (!polishOnline)
+        {
+            services.AddSingleton<IPolishEngine>(sp => sp.GetRequiredService<InProcessInferencePair>().Polish);
+            return services;
+        }
+
+        return services.AddOnlinePolish();
+    }
+
+    /// <summary>
+    /// 线上接口的公共部分：一次 HTTP 传输层 + 模型目录。不联网、不加载模型。
+    /// 工具层与目录都是单例，释放交给容器；HttpChatTransport 不释放外部传入的 handler。
+    /// </summary>
+    private static IServiceCollection AddOnlineSettings(this IServiceCollection services)
+    {
+        services.AddSingleton<HttpMessageHandler>(_ => new SocketsHttpHandler());
+        services.AddSingleton(sp => new HttpChatTransport(
+            sp.GetRequiredService<HttpMessageHandler>(),
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<HttpChatTransport>()));
+        services.AddSingleton<IOnlineModelCatalog>(sp => new OnlineModelCatalog(
+            sp.GetRequiredService<HttpChatTransport>(),
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<OnlineModelCatalog>()));
+        return services;
+    }
+
+    /// <summary>
+    /// 线上整理引擎。调用前 <see cref="AddOnlineSettings"/> 必须已执行。
+    /// 不在线上路径上做单飞（共享信号量），否则读屏提词会阻塞手动整理。
+    /// </summary>
+    private static IServiceCollection AddOnlinePolish(this IServiceCollection services)
+    {
+        services.AddSingleton<IPolishEngine>(sp => new OnlinePolishEngine(
+            sp.GetRequiredService<IAppSettings>(),
+            sp.GetRequiredService<HttpChatTransport>(),
+            sp.GetRequiredService<PathResolver>(),
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<OnlinePolishEngine>()));
         return services;
     }
 

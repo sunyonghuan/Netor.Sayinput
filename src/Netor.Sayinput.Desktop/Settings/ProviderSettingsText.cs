@@ -1,0 +1,60 @@
+namespace Netor.Sayinput.Desktop.Settings;
+
+/// <summary>
+/// 供应商参数区的全部面向用户文案（AT-08：ViewModel 内不得出现中文字面量）。
+/// 只放常量与格式化方法，不含逻辑。
+/// </summary>
+public static class ProviderSettingsText
+{
+    public const string NoSelection = "未选择语音供应商";
+
+    public const string SelectionMissing = "所选供应商不可用或已移除，转写将回落到进程内推理。";
+
+    public const string Unavailable = "不可用";
+
+    public const string UnavailableSuffix = "（不可用）";
+
+    public const string UnavailableFallback = "供应商不可用。";
+
+    public const string DefaultsGenerated = "已按 manifest 默认值生成配置文件。";
+
+    public const string ConfigSaved = "配置已保存。子进程将带新配置重启。";
+
+    public const string WriteFailedGeneric = "配置写入失败。";
+
+    public const string SubprocessReady = "子进程已带新配置就绪。";
+
+    public const string UnknownReason = "原因未知";
+
+    /// <summary>已选用某供应商。参数：显示名。</summary>
+    public static string Used(string displayName) =>
+        "已选用「" + displayName + "」。保存并重启后转写走该供应商。";
+
+    /// <summary>已选用但不可用。参数：显示名、原因。</summary>
+    public static string UsedButUnavailable(string displayName, string? reason) =>
+        "已选用「" + displayName + "」，但它当前不可用：" + (reason ?? Unavailable);
+
+    /// <summary>写配置失败。参数：原因。</summary>
+    public static string WriteFailed(string reason) => "写入配置失败：" + reason;
+
+    /// <summary>配置文件损坏并重建。参数：备份路径。</summary>
+    public static string ConfigReset(string? backupPath) =>
+        "配置文件损坏，已备份为 " + (backupPath ?? "config.bad.json") + " 并以默认值重建。";
+
+    /// <summary>读配置失败。参数：原因。</summary>
+    public static string ReadFailed(string reason) => "读取供应商配置失败：" + reason;
+
+    /// <summary>子进程重启后未就绪。参数：状态说明。</summary>
+    public static string SubprocessNotReady(string? statusMessage) =>
+        "子进程已重启，但未报告就绪：" + (statusMessage ?? UnknownReason);
+
+    /// <summary>子进程重启失败。参数：原因。</summary>
+    public static string SubprocessRestartFailed(string reason) => "子进程重启失败：" + reason;
+
+    /// <summary>命令执行失败。参数：原因。</summary>
+    public static string CommandFailed(string reason) => "命令执行失败：" + reason;
+
+    /// <summary>下拉项里的「原因｜目录」。参数：原因、目录。</summary>
+    public static string UnavailableDetail(string? reason, string directoryPath) =>
+        (reason ?? Unavailable) + "｜" + directoryPath;
+}

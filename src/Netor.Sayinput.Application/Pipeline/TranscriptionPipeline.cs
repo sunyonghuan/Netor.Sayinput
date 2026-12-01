@@ -14,6 +14,7 @@ public sealed class TranscriptionPipeline
     private readonly IBiasComposer _bias;
     private readonly IHotwordProvider _hotwords;
     private readonly AppOptions _options;
+    private int _screenRefreshRunning;
 
     public TranscriptionPipeline(
         IAsrEngine asr,
@@ -105,17 +106,24 @@ public sealed class TranscriptionPipeline
     /// </summary>
     private void QueueScreenRefresh(CancellationToken ct)
     {
+        if (Interlocked.CompareExchange(ref _screenRefreshRunning, 1, 0) != 0)
+        {
+            return;
+        }
+
         try
         {
             var pending = Task.Run(() => _hotwords.RefreshScreenAsync(ct), ct);
             _ = ObserveRefresh(pending);
         }
-        catch (OperationCanceledException)
+        catch
         {
+            Volatile.Write(ref _screenRefreshRunning, 0);
+            throw;
         }
     }
 
-    private static async Task ObserveRefresh(Task pending)
+    private async Task ObserveRefresh(Task pending)
     {
         try
         {
@@ -126,6 +134,10 @@ public sealed class TranscriptionPipeline
         }
         catch (Exception)
         {
+        }
+        finally
+        {
+            Volatile.Write(ref _screenRefreshRunning, 0);
         }
     }
 

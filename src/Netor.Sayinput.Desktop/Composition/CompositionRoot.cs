@@ -1,18 +1,23 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Application.Injection;
 using Netor.Sayinput.Application.Pipeline;
 using Netor.Sayinput.Application.Reminders;
 using Netor.Sayinput.Application.Services;
+using Netor.Sayinput.Application.Providers;
 using Netor.Sayinput.Application.Speech;
 using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Models;
+using Netor.Sayinput.Domain.Providers;
 using Netor.Sayinput.Infrastructure.Composition;
 using Netor.Sayinput.Infrastructure.Logging;
 using Netor.Sayinput.Infrastructure.Platform.Config;
 using Netor.Sayinput.Infrastructure.Platform.Input;
 using Netor.Sayinput.Infrastructure.Platform.Shell;
 using Netor.Sayinput.Infrastructure.Platform.Update;
+using Netor.Sayinput.Infrastructure.Providers;
+using Netor.Sayinput.Desktop.Settings;
 using Netor.Sayinput.Desktop.ViewModels;
 
 namespace Netor.Sayinput.Desktop.Composition;
@@ -46,6 +51,19 @@ public static class CompositionRoot
         services.AddSingleton<TextInjectionCoordinator>();
         services.AddSingleton<PipelineChannel>();
         services.AddSingleton<IPipelineEventIngress, PipelineEventIngress>();
+        services.AddSayinputProviders(
+            ProviderPaths.Create(Path.Combine(installDirectory, "speechs"), userDataDirectory));
+        services.AddSingleton<IProviderRegistry>(sp => new ProviderRegistry(
+            sp.GetRequiredService<IManifestSource>(),
+            sp.GetRequiredService<ManifestValidator>(),
+            sp.GetRequiredService<ILogger<ProviderRegistry>>(),
+            ProviderRuntimeId.Current));
+        services.AddSingleton(sp => new ProviderSettingsViewModel(
+            sp.GetRequiredService<IProviderRegistry>(),
+            sp.GetRequiredService<IProviderConfigStore>(),
+            sp.GetRequiredService<IProviderCliRunner>(),
+            sp.GetRequiredService<ISpeechStreamClient>(),
+            sp.GetRequiredService<IAppSettings>()));
         services.AddSayinputInference(options);
         services.AddSayinputReminders();
         services.AddSayinputAudio(options);
@@ -80,12 +98,15 @@ public static class CompositionRoot
             sp.GetRequiredService<IComputeDeviceProbe>(),
             options.Asr,
             sp.GetService<IInferenceHost>(),
-            sp.GetRequiredService<IStaticTermStore>()));
+            sp.GetRequiredService<IStaticTermStore>(),
+            sp.GetRequiredService<ProviderSettingsViewModel>(),
+            sp.GetService<IOnlineModelCatalog>()));
         services.AddSingleton(sp => new ShellViewModel(
             sp.GetRequiredService<AppStateMachine>(),
             sp.GetRequiredService<ITextBufferService>(),
             sp.GetRequiredService<IPipelineEventIngress>(),
             sp.GetRequiredService<IClipboardService>(),
+            sp.GetRequiredService<IAppSettings>(),
             sp.GetRequiredService<SettingsViewModel>(),
             new PathResolver(installDirectory, userDataDirectory).ResolveUserData(options.Paths.HistoryDir)));
         return services.BuildServiceProvider(new ServiceProviderOptions

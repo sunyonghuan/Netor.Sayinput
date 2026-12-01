@@ -15,7 +15,12 @@ public partial class SettingsBody : UserControl
         DeviceBox.ValueSelector = SettingLabels.DeviceValue;
         SpeechBox.TextSelector = SettingLabels.ChoiceText;
         EngineBox.TextSelector = SettingLabels.ChoiceText;
+        PolishEngineBox.TextSelector = SettingLabels.ChoiceText;
         MotionBox.TextSelector = SettingLabels.ChoiceText;
+
+        // 模型下拉的项就是模型名本身，给一个取值器才能把 SelectedItem 绑回 Draft.OnlineModel。
+        OnlineModelBox.TextSelector = SettingLabels.ModelText;
+        OnlineModelBox.ValueSelector = SettingLabels.ModelText;
         PttCapture.ListenRequested += (_, _) =>
         {
             if (DataContext is ShellViewModel viewModel)

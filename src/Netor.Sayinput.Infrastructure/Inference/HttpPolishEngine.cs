@@ -25,7 +25,7 @@ public sealed class HttpPolishEngine : IPolishEngine, IAsyncDisposable
             return PolishResponses.Original(original, mode);
         }
 
-        var system = _session.Prompts.Load(mode);
+        var system = await _session.Prompts.LoadAsync(mode, ct).ConfigureAwait(false);
         var json = LlamaChatJson.WriteText(system, original, _session.Loras.For(InferencePurpose.Polish), maxTokens: null);
         var completed = await _session.CompleteAsync(json, ct).ConfigureAwait(false);
         return PolishResponses.FromModel(original, completed.Text, mode, completed.Confidence, completed.ElapsedMs, _polish);

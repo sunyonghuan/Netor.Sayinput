@@ -58,6 +58,7 @@
           </StackPanel>
           <TextBlock Text="置信度偏低" Foreground="{Binding Chrome.LowConfBrush}" IsVisible="{Binding IsLowConfidence}" />
           <TextBlock Text="{Binding DeliveryHint}" IsVisible="{Binding !!DeliveryHint.Length}" Foreground="{Binding Chrome.LowConfBrush}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding PolishFailure}" IsVisible="{Binding HasPolishFailure}" Foreground="{Binding Chrome.LowConfBrush}" TextWrapping="Wrap" />
           <TextBlock Text="复制失败，请再试一次" Foreground="{Binding Chrome.LowConfBrush}" IsVisible="{Binding CopyFailed}" />
           <Border IsVisible="{Binding !DeliveryHint.Length}">
             <TextBlock Text="系统不允许自动粘贴时，请用复制后手动粘贴。" Foreground="{Binding Chrome.HintBrush}" TextWrapping="Wrap" IsVisible="{Binding !Settings.Draft.Paste}" />

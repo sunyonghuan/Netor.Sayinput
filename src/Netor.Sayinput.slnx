@@ -7,6 +7,9 @@
     <Project Path="tests/Netor.Sayinput.Integration.Tests/Netor.Sayinput.Integration.Tests.csproj" />
     <Project Path="tests/Netor.Sayinput.Desktop.Tests/Netor.Sayinput.Desktop.Tests.csproj" />
   </Folder>
+  <Folder Name="/speechs/">
+    <Project Path="Netor.Sayinput.Providers.Echo/Netor.Sayinput.Providers.Echo.csproj" />
+  </Folder>
   <Project Path="Netor.Sayinput.Application/Netor.Sayinput.Application.csproj" />
   <Project Path="Netor.Sayinput.Cli/Netor.Sayinput.Cli.csproj" />
   <Project Path="Netor.Sayinput.Desktop/Netor.Sayinput.Desktop.csproj" />

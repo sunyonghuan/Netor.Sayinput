@@ -109,6 +109,7 @@ public sealed class PipelineHostedService
 
         if (_executor is not null)
         {
+            Exception? transcriptionFailure = null;
             var operation = _channel.BeginOperation(cancellationToken);
             try
             {
@@ -125,12 +126,26 @@ public sealed class PipelineHostedService
             }
             catch (Exception error)
             {
+                if (result.Effects.Any(effect => effect is SubmitTranscriptionEffect))
+                {
+                    transcriptionFailure = error;
+                }
+
                 _logger.LogError(error, "[Pipeline] {Event} ExecuteAsync threw exception", eventType);
                 _sink.RecordFailure(pipelineEvent, error);
             }
             finally
             {
                 _channel.EndOperation(operation);
+            }
+
+            if (transcriptionFailure is not null)
+            {
+                // 唯一消费者处理失败终态，不向可能已满的队列投递恢复事件。
+                // 使用异常类型作原因，避免把异常中的用户数据带入状态提示。
+                return await HandleAsync(
+                    new TranscriptionFailedEvent(transcriptionFailure.GetType().Name),
+                    cancellationToken).ConfigureAwait(false);
             }
         }
 

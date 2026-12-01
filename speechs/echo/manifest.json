@@ -1,0 +1,67 @@
+{
+  "manifestVersion": 1,
+  "id": "echo",
+  "name": "回声供应商",
+  "description": "不做真实转写，只把收到的音频帧数与字节数回显为文本，用于验证 stdio 帧层",
+  "version": "0.1.0",
+  "slot": "asr",
+  "runtimes": [
+    { "rid": "win-x64", "entry": "win-x64/provider.exe" },
+    { "rid": "osx-x64", "entry": "osx-x64/provider" },
+    { "rid": "osx-arm64", "entry": "osx-arm64/provider" },
+    { "rid": "linux-x64", "entry": "linux-x64/provider" },
+    { "rid": "linux-arm64", "entry": "linux-arm64/provider" }
+  ],
+  "capabilities": {
+    "partial": "snapshot",
+    "streaming": true,
+    "audio": { "sampleRate": 16000, "channels": 1, "chunkMs": 40 },
+    "languages": ["zh"]
+  },
+  "fields": [
+    {
+      "key": "label",
+      "label": "回显前缀",
+      "type": "string",
+      "group": "通用",
+      "order": 10,
+      "required": false,
+      "default": "echo",
+      "placeholder": "echo",
+      "help": "仅用于演示字段渲染，不影响帧层行为",
+      "constraints": { "maxLength": 32 }
+    },
+    {
+      "key": "dropEvery",
+      "label": "丢帧间隔",
+      "type": "int",
+      "group": "调试",
+      "order": 20,
+      "required": false,
+      "default": 0,
+      "help": "0 表示不丢帧；用于验证上行可丢、下行不可丢",
+      "constraints": { "min": 0, "max": 1000 }
+    },
+    {
+      "key": "verbose",
+      "label": "详细日志",
+      "type": "bool",
+      "group": "调试",
+      "order": 30,
+      "required": false,
+      "default": false,
+      "advanced": true
+    }
+  ],
+  "commands": [
+    {
+      "name": "ping",
+      "label": "测试连接",
+      "description": "验证 CLI 模式 stdout 只输出单行结果 JSON",
+      "timeoutMs": 5000,
+      "progress": "none",
+      "showOutput": true,
+      "args": []
+    }
+  ]
+}

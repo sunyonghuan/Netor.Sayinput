@@ -15,7 +15,7 @@ internal sealed class PolishPromptCatalog
         _logger = logger;
     }
 
-    public string Load(PolishMode mode)
+    public async Task<string> LoadAsync(PolishMode mode, CancellationToken ct)
     {
         var fileName = mode switch
         {
@@ -35,7 +35,7 @@ internal sealed class PolishPromptCatalog
             throw new AsrInferenceException("整理提示词文件缺失。");
         }
 
-        var text = File.ReadAllText(path).Trim().TrimStart('\uFEFF');
+        var text = (await File.ReadAllTextAsync(path, ct).ConfigureAwait(false)).Trim().TrimStart('\uFEFF');
         if (text.Length == 0)
         {
             _logger.LogWarning("整理提示词为空，本次不降级到其他人格：{File}", fileName);

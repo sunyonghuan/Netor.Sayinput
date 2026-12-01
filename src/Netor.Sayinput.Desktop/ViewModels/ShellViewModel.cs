@@ -5,6 +5,7 @@ using Netor.Sayinput.Desktop.Mvvm;
 using Netor.Sayinput.Desktop.Shell;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Events;
+using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Desktop.ViewModels;
@@ -15,6 +16,7 @@ public sealed partial class ShellViewModel : Bindable
     private readonly ITextBufferService _buffer;
     private readonly IPipelineEventIngress _ingress;
     private readonly IClipboardService _clipboard;
+    private readonly IAppSettings _settings;
     private readonly string _historyDirectory;
     private TextBufferEdit? _edit;
     private AppState _status = AppState.Bootstrapping;
@@ -40,14 +42,16 @@ public sealed partial class ShellViewModel : Bindable
         ITextBufferService buffer,
         IPipelineEventIngress ingress,
         IClipboardService clipboard,
-        SettingsViewModel settings,
+        IAppSettings settings,
+        SettingsViewModel settingsViewModel,
         string historyDirectory)
     {
         _machine = machine;
         _buffer = buffer;
         _ingress = ingress;
         _clipboard = clipboard;
-        Settings = settings;
+        _settings = settings;
+        Settings = settingsViewModel;
         _historyDirectory = historyDirectory;
         _historyDays = HistoryIndex.Load(historyDirectory, "");
         OpenMainCommand = new RelayCommand(() => OpenMainRequested?.Invoke(this, EventArgs.Empty));
@@ -208,6 +212,8 @@ public sealed partial class ShellViewModel : Bindable
     public bool HasPanelContent =>
         !string.IsNullOrWhiteSpace(_frozen) || !string.IsNullOrWhiteSpace(_clean) || !string.IsNullOrWhiteSpace(_raw) || IsCapturing;
 
+
+
     private bool IsVoiceWakeListening =>
         _status == AppState.Listening && Settings.Current.InputMode == InputMode.VoiceWake;
 
@@ -269,28 +275,6 @@ public sealed partial class ShellViewModel : Bindable
     {
         var enter = Settings.Draft.OutputAutoEnter;
         _ingress.TryPost(new SendRequestedEvent(enter, SendSource.PanelButton, Guid.NewGuid().ToString("N")));
-    }
-
-    private async Task RequestPolishAsync()
-    {
-        if (!Enum.TryParse<PolishMode>(Settings.Draft.PolishMode, out var mode))
-        {
-            mode = PolishMode.Light;
-        }
-
-        if (_editing || _machine.Current.Status is AppState.Transcribing or AppState.Polishing or AppState.Injecting)
-        {
-            return;
-        }
-
-        try
-        {
-            await _buffer.PolishAsync(mode, CancellationToken.None).ConfigureAwait(true);
-        }
-        catch (Exception)
-        {
-            _copyFailed = false;
-        }
     }
 
     private void Clear() => _buffer.Clear();
