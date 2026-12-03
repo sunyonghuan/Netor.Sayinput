@@ -82,14 +82,17 @@
               <controls:BrandSwitch IsChecked="{Binding Settings.Draft.SuppressWindowsKey, Mode=TwoWay}" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
-          <controls:SettingRow Title="输入设备" Hint="枚举设备，默认同步系统" Key="audio.inputDevice">
-            <controls:SettingRow.Accessory>
-              <StackPanel Spacing="4">
-                <arc:Combobox x:Name="DeviceBox" Width="320" MaxHeight="36" ItemsSource="{Binding Settings.Devices}" SelectedValue="{Binding Settings.Draft.InputDevice, Mode=TwoWay}" Placeholder="选择输入设备" EmptyText="没有匹配的设备" />
-                <TextBlock Text="设备枚举失败，当前使用默认设备。" FontSize="12" Foreground="{Binding Chrome.DangerBrush}" IsVisible="{Binding Settings.DevicesFailed}" />
-              </StackPanel>
-            </controls:SettingRow.Accessory>
-          </controls:SettingRow>
+           <controls:SettingRow Title="输入设备" Hint="枚举设备，默认同步系统" Key="audio.inputDevice">
+             <controls:SettingRow.Accessory>
+               <StackPanel Spacing="4">
+                 <StackPanel Orientation="Horizontal" Spacing="8">
+                    <arc:Combobox x:Name="DeviceBox" Width="264" MaxHeight="36" ItemsSource="{Binding Settings.Devices}" SelectedValue="{Binding Settings.Draft.InputDevice, Mode=TwoWay}" Placeholder="选择输入设备" EmptyText="没有匹配的设备" />
+                    <arc:Button Content="重新检测" Width="72" Height="36" MaxHeight="36" Command="{Binding Settings.RescanDevicesCommand}" AutomationProperties.Name="重新检测输入设备" />
+                 </StackPanel>
+                 <TextBlock Text="{Binding Settings.InputDeviceHint}" FontSize="12" TextWrapping="Wrap" Width="344" Foreground="{Binding Chrome.DangerBrush}" IsVisible="{Binding Settings.HasInputDeviceHint}" />
+               </StackPanel>
+             </controls:SettingRow.Accessory>
+           </controls:SettingRow>
         </StackPanel>
       </Border>
       <Border Background="{Binding Chrome.CardBrush}" BorderBrush="{Binding Chrome.LineBrush}" BorderThickness="1" CornerRadius="10" Padding="16,4" Margin="0,0,0,16">

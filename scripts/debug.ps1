@@ -157,28 +157,40 @@ function Show-RecentErrors {
     $logPath = Get-CurrentLogPath
     if ($null -eq $logPath) { return }
 
-    $errors = @(Get-Content -LiteralPath $logPath -Tail 400 |
-        Where-Object { $_ -match '\[ERROR\]' })
-    if ($errors.Count -eq 0) {
+    $tail = @(Get-Content -LiteralPath $logPath -Tail 400)
+    $errors = @($tail | Where-Object { $_ -match '\[ERROR\]' })
+
+    # 「设备不可用」现在记在 WARN：不能只看 ERROR，否则会把修复前的旧堆栈当成当前病因。
+    $deviceMissing = @($tail | Where-Object { $_ -match '没有可用的录音设备|WASAPI 无法打开采集设备' }).Count -gt 0
+
+    if ($errors.Count -eq 0 -and -not $deviceMissing) {
         Write-Ok '日志无 ERROR'
         return
     }
 
-    Write-Host ''
-    Write-Warn2 "日志最近有 $($errors.Count) 条 ERROR，前 5 条："
-    $errors | Select-Object -First 5 | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkYellow }
+    if ($errors.Count -gt 0) {
+        Write-Host ''
+        Write-Warn2 "日志最近有 $($errors.Count) 条 ERROR，前 5 条："
+        $errors | Select-Object -First 5 | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkYellow }
+    }
 
-    if (($errors -join "`n") -match 'WASAPI 采集线程异常退出') {
-        Write-Host '    原因：取不到默认录音设备（0x80070490 找不到元素），采集线程反复重启。' -ForegroundColor Yellow
-        Write-Host '    处理：打开设置页的「输入设备」下拉选一个可用麦克风；或直接改 config.json 的 audio.inputDevice。' -ForegroundColor Yellow
+    if ($deviceMissing) {
+        Write-Host ''
+        Write-Warn2 '采集打不开：系统没有可见的录音端点'
+        Write-Host '    处理：接上麦克风，或在设置页点「重新检测」后选一个设备；也可直接改 config.json 的 audio.inputDevice。' -ForegroundColor Yellow
 
+        # 注册表里的 DeviceState 与 WASAPI 实际可见的端点不是一回事：
+        # 远程会话（RDP）未重定向麦克风时，注册表仍有 ACTIVE 条目，但应用枚举出来是 0 个。
+        # 早期版本只读注册表，于是对用户报出 6 个“可用”设备，反而误导排查。
         $devices = @(Get-ActiveCaptureDevices)
         if ($devices.Count -eq 0) {
-            Write-Host '    当前系统没有可用录音设备（或处于远程会话且未重定向麦克风）。' -ForegroundColor Yellow
+            Write-Host '    注册表里也没有 ACTIVE 录音设备。' -ForegroundColor Yellow
         }
         else {
-            Write-Host '    当前可用录音设备（可把 Id 填进 audio.inputDevice）：' -ForegroundColor Yellow
-            foreach ($device in $devices) { Write-Host "      $($device.Name)  ->  $($device.Id)" -ForegroundColor Yellow }
+            Write-Host "    注册表里有 $($devices.Count) 个 ACTIVE 录音设备，但应用枚举到 0 个。" -ForegroundColor Yellow
+            Write-Host '    常见原因：当前在远程桌面会话中，且未开启麦克风重定向（mstsc → 本地资源 → 远程音频 → 录音）。' -ForegroundColor Yellow
+            Write-Host '    注册表条目仅作参考，不一定能被本会话打开：' -ForegroundColor DarkYellow
+            foreach ($device in $devices) { Write-Host "      $($device.Name)  ->  $($device.Id)" -ForegroundColor DarkYellow }
         }
     }
 }

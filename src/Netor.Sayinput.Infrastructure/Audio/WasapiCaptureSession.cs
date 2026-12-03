@@ -40,9 +40,7 @@ internal sealed unsafe class WasapiCaptureSession : IDisposable
         nint formatPtr = 0;
         try
         {
-            WasapiInterop.ThrowOnFailure(string.IsNullOrWhiteSpace(deviceId)
-                ? WasapiInterop.Enumerator.GetDefaultAudioEndpoint(enumerator, WasapiInterop.DataFlowCapture, WasapiInterop.RoleConsole, out device)
-                : WasapiInterop.Enumerator.GetDevice(enumerator, deviceId, out device));
+            device = ResolveDevice(enumerator, deviceId);
 
             WasapiInterop.ThrowOnFailure(WasapiInterop.Device.Activate(device, WasapiInterop.IidAudioClient, WasapiInterop.ClsCtxInProcServer, out client));
             WasapiInterop.ThrowOnFailure(WasapiInterop.AudioClient.GetMixFormat(client, out formatPtr));
@@ -52,10 +50,10 @@ internal sealed unsafe class WasapiCaptureSession : IDisposable
                 WasapiInterop.ShareModeShared,
                 0,
                 WasapiInterop.BufferDurationHns,
-                 0,
-                 formatPtr,
-                 Guid.Empty));
-             WasapiInterop.ThrowOnFailure(WasapiInterop.AudioClient.GetServiceForCapture(client, WasapiInterop.IidAudioCaptureClient, out capture));
+                0,
+                formatPtr,
+                Guid.Empty));
+            WasapiInterop.ThrowOnFailure(WasapiInterop.AudioClient.GetServiceForCapture(client, WasapiInterop.IidAudioCaptureClient, out capture));
 
             var floating = format.wFormatTag == 3 || IsFloatExtensible(formatPtr, format);
             var session = new WasapiCaptureSession(client, capture, format.nChannels, format.wBitsPerSample, floating, (int)format.nSamplesPerSec);
@@ -75,6 +73,64 @@ internal sealed unsafe class WasapiCaptureSession : IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// 取要打开的端点。空 id 表示跟随系统默认。系统一个录音端点都没有时
+    /// <c>GetDefaultAudioEndpoint</c> 返回 <c>0x80070490</c>（找不到元素），
+    /// 这是「没有麦克风」而不是「设备被占用」，必须分开提示（FR-AUDIO-07）。
+    /// </summary>
+    private static nint ResolveDevice(nint enumerator, string? deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            var hr = WasapiInterop.Enumerator.GetDefaultAudioEndpoint(
+                enumerator, WasapiInterop.DataFlowCapture, WasapiInterop.RoleConsole, out var defaultDevice);
+            if (hr >= 0 && defaultDevice != 0)
+            {
+                return defaultDevice;
+            }
+
+            WasapiInterop.Release(defaultDevice);
+            throw new AudioDeviceUnavailableException(
+                "系统没有默认录音设备。" + DescribeAvailable(),
+                NullIfMissing(hr));
+        }
+
+        var deviceHr = WasapiInterop.Enumerator.GetDevice(enumerator, deviceId, out var device);
+        if (deviceHr < 0 || device == 0)
+        {
+            WasapiInterop.Release(device);
+            throw new AudioDeviceUnavailableException(
+                "指定的录音设备不存在或已移除。" + DescribeAvailable(),
+                NullIfMissing(deviceHr));
+        }
+
+        return device;
+    }
+
+    /// <summary>把当前可用的录音端点附在异常里，免得用户只看一句「打不开」还得自己去翻设置。</summary>
+    private static string DescribeAvailable()
+    {
+        IReadOnlyList<AudioDevice> devices;
+        try
+        {
+            devices = Enumerate();
+        }
+        catch (Exception)
+        {
+            return string.Empty;
+        }
+
+        if (devices.Count == 0)
+        {
+            return "未检测到任何录音端点，请先接上麦克风。";
+        }
+
+        return "当前可用设备：" + string.Join("；", devices.Select(static d => d.Name)) + "。";
+    }
+
+    /// <summary>HRESULT 转异常；只有真失败时才带上 InnerException。</summary>
+    private static Exception? NullIfMissing(int hr) => hr < 0 ? Marshal.GetExceptionForHR(hr) : null;
 
     public static IReadOnlyList<AudioDevice> Enumerate()
     {

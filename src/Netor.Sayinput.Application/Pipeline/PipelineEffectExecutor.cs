@@ -201,6 +201,15 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
                 await _capture.StartAsync(ct).ConfigureAwait(false);
                 _logger.LogInformation("[Executor] StartCapture: 采集已启动，IsRunning={IsRunning}（启动后）", _capture.IsRunning);
             }
+            catch (AudioDeviceUnavailableException ex)
+            {
+                // 没麦克风 / 选错设备是用户能自己修的问题：除了播报，还把原因显示在面板上，
+                // 否则用户只听到一句「麦克风打不开」，不知道是没插还是选错了。
+                _logger.LogWarning("[Executor] 没有可用的录音设备：{Reason}", ex.Message);
+                _speech.Enqueue(MicOpenFailedCue, CuePriority.Normal);
+                Post(new WarningRaisedEvent(ex.Message, TimeSpan.FromSeconds(10)));
+                return;
+            }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // 03 §6.1 H2：采集启动失败语音提示「麦克风打不开」。Enqueue 立即返回，不阻塞采集线程。

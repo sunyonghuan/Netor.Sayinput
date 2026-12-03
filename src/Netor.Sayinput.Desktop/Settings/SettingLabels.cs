@@ -20,6 +20,14 @@ public static class SettingLabels
     public const string OnlineModelsEmpty = "接口返回了空列表，请确认 Base URL 指向的是不是 OpenAI 兼容服务。";
     public const string SaveFailedGeneric = "保存失败，请重试。";
     public const string DefaultDevice = "默认设备";
+
+    /// <summary>系统一个录音端点都没有时，输入设备行下方要明确说出来，否则下拉里只剩「默认设备」看不出异常。</summary>
+    public const string NoInputDevice = "没有检测到麦克风。请接上麦克风后点“重新检测”。";
+
+    /// <summary>有设备，但系统没给出默认端点：只能手动选，不能跟随系统。</summary>
+    public const string NoDefaultInputDevice = "系统未指定默认录音设备，请手动选择一个。";
+
+    public const string RescanDevices = "重新检测";
     public const string BackendDefaultDevice = "后端默认设备";
     public const string GpuInventoryLoading = "正在读取显卡型号和显存…";
     public const string GpuInventoryEmpty = "未探测到可用的推理显卡。";

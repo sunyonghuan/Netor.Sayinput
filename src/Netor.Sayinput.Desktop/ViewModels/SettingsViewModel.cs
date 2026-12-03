@@ -70,8 +70,7 @@ public sealed partial class SettingsViewModel : Bindable
         PolishEngines = Enum.GetValues<PolishEngineKind>();
         SaveCommand = new AsyncRelayCommand(SaveAsync);
         OpenPermissionCommand = new RelayCommand(hotkey.OpenPermissionSettings);
-        hotkey.AvailabilityChanged += (_, _) => Dispatcher.UIThread.Post(NotifyHotkey);
-        hotkey.ChordCaptured += OnChordCaptured;
+        RescanDevicesCommand = new RelayCommand(RescanDevices);
 
         InitializeOnlineModels();
         _ = LoadStaticTermsAsync();
@@ -94,7 +93,7 @@ public sealed partial class SettingsViewModel : Bindable
 
 
 
-    public IReadOnlyList<AudioDevice> Devices { get; }
+    public IReadOnlyList<AudioDevice> Devices { get; private set; }
 
     public IReadOnlyList<string> PolishModes { get; }
 
@@ -202,6 +201,7 @@ public sealed partial class SettingsViewModel : Bindable
 
     public AsyncRelayCommand SaveCommand { get; }
     public RelayCommand OpenPermissionCommand { get; }
+    public RelayCommand RescanDevicesCommand { get; }
 
     public string HotkeyStatus => _captureHint ?? _hotkey.StatusText;
 
@@ -244,27 +244,10 @@ public sealed partial class SettingsViewModel : Bindable
         private set => SetField(ref _saveFailed, value);
     }
 
-    public bool DevicesFailed
-    {
-        get => _devicesFailed;
-        private set => SetField(ref _devicesFailed, value);
-    }
+    /// <summary>设备枚举抛异常（成功但为空是另一回事，见 <see cref="NoInputDevice"/>）。</summary>
+    public bool DevicesFailed => _devicesFailed;
 
 
-
-
-    private IReadOnlyList<AudioDevice> LoadDevices()
-    {
-        try
-        {
-            return SettingLabels.WithDefault(_audio.EnumerateDevices());
-        }
-        catch (Exception)
-        {
-            DevicesFailed = true;
-            return SettingLabels.WithDefault([]);
-        }
-    }
 
     private IReadOnlyList<GpuDeviceInfo> LoadGpuDevices()
     {

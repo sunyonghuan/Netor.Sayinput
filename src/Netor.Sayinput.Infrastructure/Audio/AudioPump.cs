@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Events;
+using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Infrastructure.Audio;
@@ -27,7 +28,10 @@ public sealed class AudioPump
     private readonly ILogger<AudioPump>? _logger;
     private readonly Stopwatch _sinceLastBlock = Stopwatch.StartNew();
     private readonly Stopwatch _sinceLastCheck = Stopwatch.StartNew();
+    private readonly Stopwatch _sinceLastRestart = Stopwatch.StartNew();
+    private readonly CaptureBackoff _backoff = new();
     private long _reportedDrops;
+    private bool _deviceMissingReported;
 
     public AudioPump(AudioCapture capture, ISpeechSegmenter segmenter, IPipelineEventIngress events)
         : this(capture, segmenter, events, null)
@@ -61,8 +65,8 @@ public sealed class AudioPump
                     await Task.Delay(IdlePollInterval, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
-
                 _sinceLastBlock.Restart();
+                MarkCaptureHealthy();
                 if (!_capture.PttGate || block.Samples.IsEmpty)
                 {
                     continue;
@@ -93,7 +97,17 @@ public sealed class AudioPump
 
         if (!_capture.IsRunning)
         {
-            _logger?.LogWarning("[AudioPump] 采集流已停止，尝试重启。");
+            // 设备被拔掉时每秒重试一次毫无意义，只会把同一行错误刷满日志。
+            // 按退避递增，设插回后最多 30 秒内一定会重试到（FR-AUDIO-09）。
+            if (!_backoff.IsReady(_sinceLastRestart.Elapsed))
+            {
+                return;
+            }
+
+            _logger?.LogWarning(
+                "[AudioPump] 采集流已停止，第 {Failures} 次尝试重启（间隔 {Delay:0} 秒）。",
+                _backoff.Failures + 1,
+                _backoff.Delay.TotalSeconds);
             await RestartAsync(cancellationToken).ConfigureAwait(false);
             return;
         }
@@ -110,8 +124,21 @@ public sealed class AudioPump
         await RestartAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>收到音频块：采集恢复正常，退避归零，并允许下次设备丢失重新播报。</summary>
+    private void MarkCaptureHealthy()
+    {
+        if (_backoff.Failures > 0)
+        {
+            _logger?.LogInformation("[AudioPump] 采集已恢复，此前连续失败 {Failures} 次。", _backoff.Failures);
+        }
+
+        _backoff.RecordSuccess();
+        _deviceMissingReported = false;
+    }
+
     private async Task RestartAsync(CancellationToken cancellationToken)
     {
+        _sinceLastRestart.Restart();
         try
         {
             if (_capture.IsRunning)
@@ -128,7 +155,25 @@ public sealed class AudioPump
         }
         catch (Exception ex)
         {
-            _logger?.LogError(ex, "[AudioPump] 采集重启失败，下个周期再试。");
+            // 输入设备缺失是用户侧可修复的问题，不能只当一条堆栈错误刷日志；
+            // 但也不能每次都刷：同一次「设备不在」只在首次与恢复后各提示一次。
+            if (ex is AudioDeviceUnavailableException)
+            {
+                _backoff.RecordFailure();
+                if (!_deviceMissingReported)
+                {
+                    _deviceMissingReported = true;
+                    _logger?.LogWarning(ex, "[AudioPump] 没有可用的录音设备，暂停重试直到设备恢复。");
+                }
+
+                return;
+            }
+
+            _backoff.RecordFailure();
+            _logger?.LogError(
+                ex,
+                "[AudioPump] 采集重启失败，{Delay:0} 秒后再试。",
+                _backoff.Delay.TotalSeconds);
         }
         finally
         {
