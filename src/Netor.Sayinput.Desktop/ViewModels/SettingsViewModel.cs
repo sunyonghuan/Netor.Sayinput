@@ -23,6 +23,9 @@ public sealed partial class SettingsViewModel : Bindable
     private readonly IStaticTermStore _staticTerms;
     private readonly IOnlineModelCatalog? _models;
 
+    /// <summary>试听用。为 null 时界面不显示试听按钮（例如纯配置测试场景）。</summary>
+    private readonly ISpeechService? _speech;
+
     /// <summary>保存成功后触发。界面收到后弹 2 秒轻提示（见 <c>SaveToast</c>）。</summary>
     public event EventHandler? SaveSucceeded;
 
@@ -37,11 +40,12 @@ public sealed partial class SettingsViewModel : Bindable
     private bool _listeningForHotkey;
     private string? _captureHint;
 
-    public SettingsViewModel(IAppSettings settings, IAudioSource audio, IGlobalHotkey hotkey, IAutostart autostart, IComputeDeviceProbe computeDevices, AsrOptions startupAsr, IInferenceHost? host, IStaticTermStore staticTerms, ProviderSettingsViewModel? providers = null, IOnlineModelCatalog? models = null, IAudioCapture? capture = null)
+    public SettingsViewModel(IAppSettings settings, IAudioSource audio, IGlobalHotkey hotkey, IAutostart autostart, IComputeDeviceProbe computeDevices, AsrOptions startupAsr, IInferenceHost? host, IStaticTermStore staticTerms, ProviderSettingsViewModel? providers = null, IOnlineModelCatalog? models = null, IAudioCapture? capture = null, ISpeechService? speech = null)
     {
         _settings = settings;
         _audio = audio;
         _capture = capture;
+        _speech = speech;
         _hotkey = hotkey;
         _autostart = autostart;
         _computeDevices = computeDevices;
@@ -73,7 +77,7 @@ public sealed partial class SettingsViewModel : Bindable
         SaveCommand = new AsyncRelayCommand(SaveAsync);
         OpenPermissionCommand = new RelayCommand(hotkey.OpenPermissionSettings);
         RescanDevicesCommand = new RelayCommand(RescanDevices);
-
+        PreviewCommand = new RelayCommand(() => _ = PreviewAsync(), () => CanPreview);
         InitializeOnlineModels();
         _ = LoadStaticTermsAsync();
     }
@@ -86,6 +90,9 @@ public sealed partial class SettingsViewModel : Bindable
 
     /// <summary>是否显示供应商参数区。</summary>
     public bool HasProviders => ProviderSettings is not null;
+
+    /// <summary>是否显示试听按钮。未注入播报服务时不显示，避免点了没反应。</summary>
+    public bool HasSpeech => _speech is not null;
 
     public UiOptions Ui => _settings.Current.Ui;
 

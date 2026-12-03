@@ -21,6 +21,24 @@ public static class SettingLabels
     public const string SaveFailedGeneric = "保存失败，请重试。";
     public const string DefaultDevice = "默认设备";
 
+    // ── 试听（设置页「播报」卡片） ────────────────────────────────
+
+    /// <summary>试听输入框的默认文字。要有停顿和高低变化，否则听不出语速与音色差异。</summary>
+    public const string PreviewDefaultText = "你好，我是小月。这段声音就是之后的播报音色。";
+
+    public const string PreviewHint = "按当前语速与后端试听。用的是编辑中的参数，不需要先保存。";
+
+    public const string PreviewButton = "试听";
+
+    public const string PreviewButtonBusy = "播放中…";
+
+    /// <summary>合成失败、后端全挂或没有可用音色时显示。必须与“正在播放”区分开。</summary>
+    public const string PreviewFailed = "没有出声：当前后端合成失败，已记日志。请换后端或检查网络。";
+
+    public const string PreviewDisabled = "没有出声：播报开关已关闭。请先打开「启用播报」。";
+
+    public const string PreviewEmptyText = "请先输入要试听的文字。";
+
     /// <summary>系统一个录音端点都没有时，输入设备行下方要明确说出来，否则下拉里只剩「默认设备」看不出异常。</summary>
     public const string NoInputDevice = "没有检测到麦克风。请接上麦克风后点“重新检测”。";
 

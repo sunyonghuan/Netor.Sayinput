@@ -26,6 +26,9 @@ public sealed partial class SpeechService : ISpeechService, IAsyncDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Task _worker;
     private CancellationTokenSource? _current;
+
+    /// <summary>正在进行的试听。与 <c>_current</c>（队列播报）互不干扰，见 <see cref="PreviewAsync"/>。</summary>
+    private CancellationTokenSource? _preview;
     private int _enabled = 1;
     private int _generation;
     private int _disposed;

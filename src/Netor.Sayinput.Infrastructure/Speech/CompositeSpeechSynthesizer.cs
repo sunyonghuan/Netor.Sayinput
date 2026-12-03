@@ -48,7 +48,9 @@ internal sealed class CompositeSpeechSynthesizer : ISpeechSynthesizer
         var merged = new SynthesisOptions(
             options.PreferOnline || speech.PreferOnline,
             string.IsNullOrWhiteSpace(options.VoiceName) ? speech.VoiceName : options.VoiceName,
-            options.Rate > 0 ? options.Rate : speech.Rate);
+            options.Rate > 0 ? options.Rate : speech.Rate,
+            // 缓存开关必须原样带下去：试听走 Cache=false，中间层丢掉它就会误写提示音缓存。
+            options.Cache);
         var kind = SpeechBackend.Parse(speech.Backend);
         var chain = _factory.CreateChain(kind, speech);
         var retries = Math.Clamp(speech.RetryCount, 0, 2);

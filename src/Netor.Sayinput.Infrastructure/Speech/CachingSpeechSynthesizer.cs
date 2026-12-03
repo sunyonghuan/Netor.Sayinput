@@ -55,12 +55,17 @@ internal sealed class CachingSpeechSynthesizer : ISpeechSynthesizer
             return null;
 
         var speech = _options();
+        // 设置页试听用未保存草稿，命中或写入缓存都会串味：要么听到旧语速，要么把草稿音色挤进预加载提示音。
+        var cacheable = options.Cache;
         var key = ComputeKey(text, options, speech);
-        var cached = await TryLoadAsync(key, cancellationToken).ConfigureAwait(false);
-        if (cached is not null)
+        if (cacheable)
         {
-            _logger?.LogInformation("[TTS] 命中磁盘缓存: '{Text}'", text);
-            return cached;
+            var cached = await TryLoadAsync(key, cancellationToken).ConfigureAwait(false);
+            if (cached is not null)
+            {
+                _logger?.LogInformation("[TTS] 命中磁盘缓存: '{Text}'", text);
+                return cached;
+            }
         }
 
         var audio = await _inner.SynthesizeAsync(text, options, cancellationToken).ConfigureAwait(false);
@@ -79,7 +84,7 @@ internal sealed class CachingSpeechSynthesizer : ISpeechSynthesizer
             audio = new SynthesizedAudio(wav, AudioFormat.WavPcm16);
         }
 
-        if (audio.Format == AudioFormat.WavPcm16)
+        if (cacheable && audio.Format == AudioFormat.WavPcm16)
             await TryStoreAsync(key, text, audio, cancellationToken).ConfigureAwait(false);
 
         return audio;

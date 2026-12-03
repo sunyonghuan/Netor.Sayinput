@@ -16,11 +16,16 @@ public interface ISpeechSynthesizer
     string ActiveBackend { get; }
 }
 
-/// <summary>单次合成的声音参数。语速 1 为正常。</summary>
+/// <summary>
+/// 单次合成的声音参数。语速 1 为正常。
+/// <paramref name="Cache"/> 为 false 时不读也不写磁盘与内存缓存：
+/// 设置页试听用的是未保存草稿，写进缓存会挤掉真正的提示音。
+/// </summary>
 public sealed record SynthesisOptions(
     bool PreferOnline = false,
     string? VoiceName = null,
-    double Rate = 1.0);
+    double Rate = 1.0,
+    bool Cache = true);
 
 /// <summary>合成结果。数据由播放器解释，合成器不得自行播放。</summary>
 public sealed record SynthesizedAudio(ReadOnlyMemory<byte> Data, AudioFormat Format);

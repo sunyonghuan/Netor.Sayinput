@@ -302,6 +302,30 @@
               </StackPanel>
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
+
+          <!-- 试听：输入框 + 试听按钮 + 结果提示。
+               默认文字预填在 PreviewText 里，用户可直接点试听，也可以改成自己要读的字。
+               结果分开显示“出声/没出声”，否则用户分不清是音量还是后端挂了。 -->
+          <controls:SettingRow Title="试听" Hint="{x:Static settings:SettingLabels.PreviewHint}" IsVisible="{Binding Settings.HasSpeech}">
+            <controls:SettingRow.Accessory>
+              <StackPanel Spacing="6" Width="344">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <arc:Input Width="264" Height="36" MaxHeight="36"
+                             Text="{Binding Settings.PreviewText, Mode=TwoWay}"
+                             Placeholder="{x:Static settings:SettingLabels.PreviewDefaultText}"
+                             AutomationProperties.Name="试听文字" />
+                  <arc:Button Content="{Binding Settings.PreviewButtonText}"
+                              Variant="Secondary" Width="72" Height="36" MaxHeight="36"
+                              IsEnabled="{Binding Settings.CanPreview}"
+                              Command="{Binding Settings.PreviewCommand}"
+                              AutomationProperties.Name="试听播报音色" />
+                </StackPanel>
+                <TextBlock Text="{Binding Settings.PreviewMessage}" FontSize="12" TextWrapping="Wrap" Width="344"
+                           Foreground="{Binding Chrome.DangerBrush}"
+                           IsVisible="{Binding Settings.PreviewFailed}" />
+              </StackPanel>
+            </controls:SettingRow.Accessory>
+          </controls:SettingRow>
         </StackPanel>
       </Border>
     </StackPanel>
