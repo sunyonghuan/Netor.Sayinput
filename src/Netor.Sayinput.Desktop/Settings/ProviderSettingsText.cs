@@ -1,3 +1,5 @@
+using Netor.Sayinput.Domain.Providers;
+
 namespace Netor.Sayinput.Desktop.Settings;
 
 /// <summary>
@@ -28,6 +30,14 @@ public static class ProviderSettingsText
 
     /// <summary>带 choices 的字段在未声明 label 时的拉取按钮说明（05 §5.5）。</summary>
     public const string FetchChoices = "从供应商拉取候选值";
+
+    /// <summary>供应商下拉的显示文字。</summary>
+    public static readonly Func<object?, string?> ChoiceText = static item =>
+        item is ProviderChoice choice ? choice.DisplayName : "";
+
+    /// <summary>字段选项下拉的显示文字。</summary>
+    public static readonly Func<object?, string?> OptionText = static item =>
+        item is ProviderEnumOption option ? option.Label : "";
 
     /// <summary>拉取候选值成功。参数：个数。</summary>
     public static string ChoicesFetched(int count) => "已取回 " + count + " 个候选值。";

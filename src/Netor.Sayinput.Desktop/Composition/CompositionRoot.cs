@@ -109,11 +109,48 @@ public static class CompositionRoot
             sp.GetRequiredService<IAppSettings>(),
             sp.GetRequiredService<SettingsViewModel>(),
             new PathResolver(installDirectory, userDataDirectory).ResolveUserData(options.Paths.HistoryDir)));
-        return services.BuildServiceProvider(new ServiceProviderOptions
+        return BuildAndSyncProviders(services, options);
+    }
+
+    /// <summary>
+    /// 构建容器后立刻把 <c>provider.active.asr</c> 写进注册表，并订阅后续配置变更（05 §7.3）。
+    /// 注册表只持有内存字典，不订阅配置就永远不会知道用户选过供应商。
+    /// </summary>
+    private static IServiceProvider BuildAndSyncProviders(IServiceCollection services, AppOptions options)
+    {
+        var provider = services.BuildServiceProvider(new ServiceProviderOptions
         {
             ValidateOnBuild = true,
             ValidateScopes = true,
         });
+
+        SyncProviderSelection(provider);
+
+        var settings = provider.GetRequiredService<IAppSettings>();
+        settings.Changed += (_, next) => SyncProviderSelection(provider, next);
+
+        // 启动时需要一次扫描才能报出可用/不可用项；失败不影响启动，注册表会按空选择回落。
+        try
+        {
+            _ = provider.GetRequiredService<IProviderRegistry>().Providers;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            provider.GetRequiredService<ILoggerFactory>()
+                .CreateLogger(typeof(CompositionRoot))
+                .LogWarning(ex, "供应商目录扫描失败，语音供应商不可用");
+        }
+
+        return provider;
+    }
+
+    /// <summary>把配置里的供应商选择写入注册表；供启动与配置变更复用。</summary>
+    private static void SyncProviderSelection(IServiceProvider provider, AppOptions? options = null)
+    {
+        var registry = provider.GetRequiredService<IProviderRegistry>();
+        var current = options ?? provider.GetRequiredService<IAppSettings>().Current;
+        var logger = provider.GetRequiredService<ILogger<ProviderRegistry>>();
+        ProviderSelectionSync.ApplyAll(registry, current, logger);
     }
 
     public static DesktopServices CreateHost(IServiceProvider services, string userDataDirectory)

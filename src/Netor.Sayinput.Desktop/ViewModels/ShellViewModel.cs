@@ -120,9 +120,11 @@ public sealed partial class ShellViewModel : Bindable
             OnPropertyChanged(nameof(ShowSystem));
             OnPropertyChanged(nameof(ShowRuntime));
             OnPropertyChanged(nameof(ShowHistory));
+            OnPropertyChanged(nameof(ShowHistoryEmpty));
             OnPropertyChanged(nameof(ShowAbout));
             OnPropertyChanged(nameof(PageTitle));
             OnPropertyChanged(nameof(PageHint));
+            OnPropertyChanged(nameof(ShowSaveButton));
         }
     }
 
@@ -137,7 +139,14 @@ public sealed partial class ShellViewModel : Bindable
     public bool ShowSystem => _navIndex == 8;
     public bool ShowRuntime => _navIndex == 9;
     public bool ShowHistory => _navIndex == 10;
+
+    /// <summary>历史页且没有任何记录：界面上给一句空态说明，不把整页留白。</summary>
+    public bool ShowHistoryEmpty => ShowHistory && _historyDays.Count == 0;
+
     public bool ShowAbout => _navIndex == 11;
+
+    /// <summary>只读页没有可保存内容，隐藏底部保存按钮（运行环境 / 历史 / 关于）。</summary>
+    public bool ShowSaveButton => _navIndex <= 8;
 
     public string PageTitle => ShellPages.Title(_navIndex);
 
@@ -349,6 +358,7 @@ public sealed partial class ShellViewModel : Bindable
         _historyDays = HistoryIndex.Load(_historyDirectory, _historyQuery);
         OnPropertyChanged(nameof(HistoryDays));
         OnPropertyChanged(nameof(HistoryFiles));
+        OnPropertyChanged(nameof(ShowHistoryEmpty));
     }
 
     public void NoteTheme(bool dark)

@@ -104,8 +104,9 @@
 1. **环境**：安装 .NET 10 SDK（版本由 `global.json` 锁定，当前 `10.0.404`）。
 2. **模型**：按 `docs/项目总纲/策划/06-推理引擎方案.md` §7 的清单，把模型资产放入 `models/`（ASR GGUF、mmproj、整理 LoRA、VAD、KWS，约 1.6 GB，不入库）。
 3. **构建**（在 `src/` 执行）：`dotnet build Netor.Sayinput.slnx`
-4. **测试**（在 `src/` 执行）：`dotnet test Netor.Sayinput.slnx`
-5. **发布**：仓库根 `release.cmd`（Windows）/ `release.sh`（macOS、Linux）。
+4. **一键调试启动**（在仓库根执行）：`debug.cmd`（或 `pwsh scripts/debug.ps1 -Detached`）。脚本会自动补齐供应商子进程、构建并启动，退出时打印日志尾部；参数见 `scripts/README.md`。
+5. **测试**（在 `src/` 执行）：`dotnet test Netor.Sayinput.slnx`
+6. **发布**：仓库根 `release.cmd`（Windows）/ `release.sh`（macOS、Linux）。
 
 完整目录结构、常用命令与维护约定见 [文档中心](./docs/README.md) 与 [AI 协作规范](./AGENTS.md)。
 

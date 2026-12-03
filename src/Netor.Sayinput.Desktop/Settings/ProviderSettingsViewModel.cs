@@ -1,4 +1,5 @@
 using Netor.Sayinput.Desktop.Mvvm;
+using Netor.Sayinput.Desktop.Shell;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Providers;
 
@@ -73,10 +74,39 @@ public sealed partial class ProviderSettingsViewModel : Bindable
 
     public bool HasSelection => _selected is not null;
 
+
+    /// <summary>「选用」只要选中了就能点：不可用项也允许选用，界面会写明原因。</summary>
+    public bool CanUse => HasSelection && !_busy;
+
     /// <summary>只有可用供应商才允许编辑配置与执行命令。</summary>
-    public bool CanEdit => _selected is { Availability.IsAvailable: true };
+    public bool CanEdit => _selected is { Availability.IsAvailable: true } && !_busy;
+
+    /// <summary>是否有可渲染的命令按钮。</summary>
+    public bool HasCommands => Commands.Count > 0;
+
+    /// <summary>状态文案是否按成功色显示。</summary>
+    public bool ShowStatusOk => HasStatus && !_statusFailed;
+
+    /// <summary>状态文案是否按失败色显示。</summary>
+    public bool ShowStatusFailed => HasStatus && _statusFailed;
+    /// <summary>设置页配色。本区 DataContext 不是外壳，颜色由宿主传入，避免写死色值。</summary>
+    public ShellChrome Chrome { get; private set; } = new();
+
+    /// <summary>换成外壳正在用的那一份配色，深浅色切换时跟着变。</summary>
+    public void UseChrome(ShellChrome chrome)
+    {
+        ArgumentNullException.ThrowIfNull(chrome);
+        if (ReferenceEquals(Chrome, chrome))
+        {
+            return;
+        }
+
+        Chrome = chrome;
+        OnPropertyChanged(nameof(Chrome));
+    }
 
     public string SelectedTitle => _selected?.DisplayName ?? ProviderSettingsText.NoSelection;
+
 
     public string SelectedDetail => _selected?.Detail ?? string.Empty;
 
@@ -179,8 +209,16 @@ public sealed partial class ProviderSettingsViewModel : Bindable
     public bool Busy
     {
         get => _busy;
-        private set => SetField(ref _busy, value);
+        private set
+        {
+            if (SetField(ref _busy, value))
+            {
+                OnPropertyChanged(nameof(CanEdit));
+                OnPropertyChanged(nameof(CanUse));
+            }
+        }
     }
+
 
     public bool Loading
     {

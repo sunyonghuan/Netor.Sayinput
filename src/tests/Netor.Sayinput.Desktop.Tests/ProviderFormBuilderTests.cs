@@ -96,7 +96,8 @@ public sealed class ProviderFormBuilderTests
         var rows = groups.SelectMany(g => g.Rows).ToDictionary(r => r.Key, StringComparer.Ordinal);
 
         Assert.AreEqual("wss://example", rows["text"].Text);
-        Assert.AreEqual(3d, rows["count"].Number);
+        Assert.AreEqual(3m, rows["count"].Number);
+
         Assert.IsTrue(rows["enabled"].Flag);
         CollectionAssert.AreEqual(new[] { "a", "b" }, (string[])rows["words"].ReadValue()!);
     }

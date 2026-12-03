@@ -8,9 +8,11 @@
              xmlns:views="using:Netor.Sayinput.Desktop.Views"
              xmlns:settings="using:Netor.Sayinput.Desktop.Settings"
              x:Class="Netor.Sayinput.Desktop.Views.SettingsBody"
+             x:Name="SettingsRoot"
              x:DataType="vm:ShellViewModel">
   <Panel>
     <StackPanel IsVisible="{Binding ShowInput}" Spacing="0">
+
       <Border Background="{Binding Chrome.CardBrush}" BorderBrush="{Binding Chrome.LineBrush}" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,16">
         <StackPanel Spacing="12">
           <StackPanel Orientation="Horizontal" Spacing="8">
@@ -83,7 +85,7 @@
           <controls:SettingRow Title="输入设备" Hint="枚举设备，默认同步系统" Key="audio.inputDevice">
             <controls:SettingRow.Accessory>
               <StackPanel Spacing="4">
-                <arc:Combobox x:Name="DeviceBox" Width="220" MaxHeight="36" ItemsSource="{Binding Settings.Devices}" SelectedValue="{Binding Settings.Draft.InputDevice, Mode=TwoWay}" Placeholder="选择输入设备" EmptyText="没有匹配的设备" />
+                <arc:Combobox x:Name="DeviceBox" Width="320" MaxHeight="36" ItemsSource="{Binding Settings.Devices}" SelectedValue="{Binding Settings.Draft.InputDevice, Mode=TwoWay}" Placeholder="选择输入设备" EmptyText="没有匹配的设备" />
                 <TextBlock Text="设备枚举失败，当前使用默认设备。" FontSize="12" Foreground="{Binding Chrome.DangerBrush}" IsVisible="{Binding Settings.DevicesFailed}" />
               </StackPanel>
             </controls:SettingRow.Accessory>
@@ -95,25 +97,25 @@
           <TextBlock Text="语音唤醒（Voice Wake）" FontSize="14" FontWeight="SemiBold" Foreground="{Binding Chrome.InkBrush}" Margin="0,12,0,4" />
           <controls:SettingRow Title="唤醒词" Hint="多个词用逗号分隔，默认「小月」" Key="wake.words">
             <controls:SettingRow.Accessory>
-              <arc:Input Width="220" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.WakeWordsText, Mode=TwoWay}" Placeholder="小月" />
+              <arc:Input Width="320" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.WakeWordsText, Mode=TwoWay}" Placeholder="小月" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="发送命令词" Hint="整句说出任一命令词即可发送，多个词用逗号分隔" Key="commands.send">
             <controls:SettingRow.Accessory>
-              <arc:Input Width="220" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.SendWordsText, Mode=TwoWay}" Placeholder="发送, 提交" />
+              <arc:Input Width="320" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.SendWordsText, Mode=TwoWay}" Placeholder="发送, 提交" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="清空重写词" Hint="整句命中后清空当前草稿，多词用逗号分隔" Key="commands.clear">
-            <controls:SettingRow.Accessory><arc:Input Width="220" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.ClearWordsText, Mode=TwoWay}" Placeholder="清空重写, 清空重来" /></controls:SettingRow.Accessory>
+            <controls:SettingRow.Accessory><arc:Input Width="320" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.ClearWordsText, Mode=TwoWay}" Placeholder="清空重写, 清空重来" /></controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="退格词" Hint="删除当前草稿末尾一个字符，多词用逗号分隔" Key="commands.backspace">
-            <controls:SettingRow.Accessory><arc:Input Width="220" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.BackspaceWordsText, Mode=TwoWay}" Placeholder="退格, 删除一个字" /></controls:SettingRow.Accessory>
+            <controls:SettingRow.Accessory><arc:Input Width="320" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.BackspaceWordsText, Mode=TwoWay}" Placeholder="退格, 删除一个字" /></controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="中止口令" Hint="说出后立即终止本次转写并休眠，多词用逗号分隔" Key="commands.cancelSession">
-            <controls:SettingRow.Accessory><arc:Input Width="220" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.CancelSessionWordsText, Mode=TwoWay}" Placeholder="取消, 不说了, 退下" /></controls:SettingRow.Accessory>
+            <controls:SettingRow.Accessory><arc:Input Width="320" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.CancelSessionWordsText, Mode=TwoWay}" Placeholder="取消, 不说了, 退下" /></controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="逐句回退词" Hint="回退最近识别的一句话，多词用逗号分隔" Key="commands.undo">
-            <controls:SettingRow.Accessory><arc:Input Width="220" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.UndoWordsText, Mode=TwoWay}" Placeholder="回退, 撤销" /></controls:SettingRow.Accessory>
+            <controls:SettingRow.Accessory><arc:Input Width="320" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.UndoWordsText, Mode=TwoWay}" Placeholder="回退, 撤销" /></controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="唤醒阈值" Hint="KWS 置信阈值 0.05–0.5" Key="wake.threshold">
             <controls:SettingRow.Accessory>
@@ -188,26 +190,26 @@
           </controls:SettingRow>
           <controls:SettingRow Title="整理方式" Hint="本地不联网；线上走 OpenAI 兼容接口。切换后需重启应用" Key="polish.engine">
             <controls:SettingRow.Accessory>
-              <arc:Combobox x:Name="PolishEngineBox" Width="260" MaxHeight="36" ItemsSource="{Binding Settings.PolishEngines}" SelectedItem="{Binding Settings.Draft.PolishEngine, Mode=TwoWay}" Placeholder="选择整理方式" EmptyText="没有匹配项" />
+              <arc:Combobox x:Name="PolishEngineBox" Width="320" MaxHeight="36" ItemsSource="{Binding Settings.PolishEngines}" SelectedItem="{Binding Settings.Draft.PolishEngine, Mode=TwoWay}" Placeholder="选择整理方式" EmptyText="没有匹配项" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
           <StackPanel IsVisible="{Binding Settings.Draft.IsOnlinePolish}">
             <controls:SettingRow Title="Base URL" Hint="不填 /v1 会自动补上" Key="polish.onlineBaseUrl">
               <controls:SettingRow.Accessory>
-                <arc:Input Width="300" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.OnlineBaseUrl, Mode=TwoWay}" Placeholder="https://api.openai.com/v1" />
+                <arc:Input Width="320" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.OnlineBaseUrl, Mode=TwoWay}" Placeholder="https://api.openai.com/v1" />
               </controls:SettingRow.Accessory>
             </controls:SettingRow>
             <TextBlock Text="{x:Static settings:SettingLabels.OnlineBaseUrlHint}" FontSize="12" Foreground="{Binding Chrome.FaintBrush}" TextWrapping="Wrap" Margin="8,0,0,8" />
             <controls:SettingRow Title="API Key" Hint="明文保存在本机 config.json，不写日志" Key="polish.onlineApiKey">
               <controls:SettingRow.Accessory>
-                <arc:Input Width="300" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.OnlineApiKey, Mode=TwoWay}" Placeholder="sk-..." />
+                <arc:Input Width="320" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.OnlineApiKey, Mode=TwoWay}" Placeholder="sk-..." />
               </controls:SettingRow.Accessory>
             </controls:SettingRow>
             <controls:SettingRow Title="模型" Hint="{x:Static settings:SettingLabels.OnlineModelHint}" Key="polish.onlineModel">
               <controls:SettingRow.Accessory>
                  <StackPanel Orientation="Horizontal" Spacing="8">
-                   <arc:Combobox x:Name="OnlineModelBox" Width="300" MaxHeight="36" IsVisible="{Binding Settings.IsPickModelEntry}" ItemsSource="{Binding Settings.OnlineModels}" SelectedItem="{Binding Settings.Draft.OnlineModel, Mode=TwoWay}" Placeholder="{x:Static settings:SettingLabels.OnlineModelPlaceholder}" EmptyText="{x:Static settings:SettingLabels.OnlineModelEmptyText}" />
-                   <arc:Input Width="300" Height="36" MaxHeight="36" IsVisible="{Binding Settings.IsManualModelEntry}" Text="{Binding Settings.Draft.OnlineModel, Mode=TwoWay}" Placeholder="gpt-4o-mini" />
+                  <arc:Combobox x:Name="OnlineModelBox" Width="276" MaxHeight="36" IsVisible="{Binding Settings.IsPickModelEntry}" ItemsSource="{Binding Settings.OnlineModels}" SelectedItem="{Binding Settings.Draft.OnlineModel, Mode=TwoWay}" Placeholder="{x:Static settings:SettingLabels.OnlineModelPlaceholder}" EmptyText="{x:Static settings:SettingLabels.OnlineModelEmptyText}" />
+                  <arc:Input Width="276" Height="36" MaxHeight="36" IsVisible="{Binding Settings.IsManualModelEntry}" Text="{Binding Settings.Draft.OnlineModel, Mode=TwoWay}" Placeholder="gpt-4o-mini" />
                    <arc:Button Width="36" Height="36" MinWidth="0" MinHeight="0" Padding="0" Variant="Secondary" Command="{Binding Settings.FetchOnlineModelsCommand}" IsEnabled="{Binding !Settings.FetchingOnlineModels}" AutomationProperties.Name="{x:Static settings:SettingLabels.OnlineModelsFetch}" ToolTip.Tip="{x:Static settings:SettingLabels.OnlineModelsFetch}">
                      <arc:ArcGlyph Data="{x:Static arc:ArcIcons.RefreshCw}" Size="16" StrokeThickness="1.75" HorizontalAlignment="Center" VerticalAlignment="Center" />
                    </arc:Button>
@@ -255,12 +257,12 @@
           </controls:SettingRow>
           <controls:SettingRow Title="目标窗口标题" Hint="高级：仅注入匹配标题的窗口" Key="output.targetWindowTitle">
             <controls:SettingRow.Accessory>
-              <arc:Input Width="180" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.TargetWindowTitle, Mode=TwoWay}" Placeholder="空 = 任意" />
+              <arc:Input Width="320" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.TargetWindowTitle, Mode=TwoWay}" Placeholder="空 = 任意" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="目标输入框名" Hint="高级：仅注入匹配输入框" Key="output.targetInputName">
             <controls:SettingRow.Accessory>
-              <arc:Input Width="180" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.TargetInputName, Mode=TwoWay}" Placeholder="空 = 任意" />
+              <arc:Input Width="320" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.TargetInputName, Mode=TwoWay}" Placeholder="空 = 任意" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
           <TextBlock Margin="0,8,0,12" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Chrome.FaintBrush}" Text="系统不允许自动注入时，使用面板上的复制，再手动粘贴。" />
@@ -280,12 +282,12 @@
           </controls:SettingRow>
           <controls:SettingRow Title="合成后端" Hint="自动 / 跨平台 / 在线直连 / SAPI 降级" Key="speech.backend">
             <controls:SettingRow.Accessory>
-              <arc:Combobox x:Name="SpeechBox" Width="180" MaxHeight="36" ItemsSource="{Binding Settings.SpeechBackends}" SelectedItem="{Binding Settings.Draft.SpeechBackend, Mode=TwoWay}" Placeholder="选择后端" EmptyText="没有匹配项" />
+              <arc:Combobox x:Name="SpeechBox" Width="260" MaxHeight="36" ItemsSource="{Binding Settings.SpeechBackends}" SelectedItem="{Binding Settings.Draft.SpeechBackend, Mode=TwoWay}" Placeholder="选择后端" EmptyText="没有匹配项" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="API 密钥" Hint="明文显示，修改后点击保存生效" Key="speech.apiKey">
             <controls:SettingRow.Accessory>
-              <arc:Input Width="300" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.SpeechApiKey, Mode=TwoWay}" Placeholder="输入 TTS API Key" />
+              <arc:Input Width="320" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.SpeechApiKey, Mode=TwoWay}" Placeholder="输入 TTS API Key" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="语速" Hint="0.5–2.0" Key="speech.rate">
@@ -377,12 +379,12 @@
           </controls:SettingRow>
           <controls:SettingRow Title="面板字号" Hint="空 = 跟随系统字体" Key="ui.panelFontPx">
             <controls:SettingRow.Accessory>
-              <arc:Input Width="120" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.PanelFontPx, Mode=TwoWay}" Placeholder="空=跟随系统" />
+              <arc:Input Width="320" Height="36" MaxHeight="36" Text="{Binding Settings.Draft.PanelFontPx, Mode=TwoWay}" Placeholder="空=跟随系统" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="减少动画" Hint="跟随系统 / 强制减少 / 关闭" Key="ui.reduceMotion">
             <controls:SettingRow.Accessory>
-              <arc:Combobox x:Name="MotionBox" Width="180" MaxHeight="36" ItemsSource="{x:Static settings:SettingLabels.Motion}" SelectedItem="{Binding Settings.Draft.ReduceMotion, Mode=TwoWay}" Placeholder="跟随系统" EmptyText="没有匹配项" />
+              <arc:Combobox x:Name="MotionBox" Width="220" MaxHeight="36" ItemsSource="{x:Static settings:SettingLabels.Motion}" SelectedItem="{Binding Settings.Draft.ReduceMotion, Mode=TwoWay}" Placeholder="跟随系统" EmptyText="没有匹配项" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
         </StackPanel>
@@ -390,7 +392,7 @@
     </StackPanel>
 
     <StackPanel IsVisible="{Binding ShowSystem}">
-      <Border Background="{Binding Chrome.CardBrush}" BorderBrush="{Binding Chrome.LineBrush}" BorderThickness="1" CornerRadius="10" Padding="16,4">
+      <Border Background="{Binding Chrome.CardBrush}" BorderBrush="{Binding Chrome.LineBrush}" BorderThickness="1" CornerRadius="10" Padding="16,4" Margin="0,0,0,16">
         <StackPanel>
           <TextBlock Text="系统" FontSize="14" FontWeight="SemiBold" Foreground="{Binding Chrome.InkBrush}" Margin="0,12,0,4" />
           <controls:SettingRow Title="开机自启" Hint="写入系统启动项" Key="autostart">
@@ -399,7 +401,7 @@
           <TextBlock Text="{Binding Settings.AutostartMessage}" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Chrome.MutedBrush}" IsVisible="{Binding Settings.HasAutostartMessage}" Margin="0,0,0,8" />
           <controls:SettingRow Title="推理引擎" Hint="进程内 / 语音供应商 / HTTP 降级" Key="asr.engine">
             <controls:SettingRow.Accessory>
-              <arc:Combobox x:Name="EngineBox" Width="180" MaxHeight="36" ItemsSource="{Binding Settings.AsrEngines}" SelectedItem="{Binding Settings.Draft.AsrEngine, Mode=TwoWay}" Placeholder="选择引擎" EmptyText="没有匹配项" />
+              <arc:Combobox x:Name="EngineBox" Width="320" MaxHeight="36" ItemsSource="{Binding Settings.AsrEngines}" SelectedItem="{Binding Settings.Draft.AsrEngine, Mode=TwoWay}" Placeholder="选择引擎" EmptyText="没有匹配项" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="推理后端" Hint="保存后重启才切换" Key="asr.backend" IsVisible="{Binding Settings.Draft.IsInProcessInference}">
@@ -453,12 +455,21 @@
               </TextBlock.IsVisible>
             </TextBlock>
           </StackPanel>
-          <TextBlock Text="{Binding Settings.ActiveInferenceText}" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Chrome.MutedBrush}" Margin="0,4,0,8" />
-          <!-- 供应商参数区（05 §5）：DataContext 切到 Settings.ProviderSettings，表头仍由宿主提供。 -->
-          <ContentControl IsVisible="{Binding Settings.HasProviders}" Content="{Binding Settings.ProviderSettings}">
+          <TextBlock Text="{Binding Settings.ActiveInferenceText}" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Chrome.MutedBrush}" Margin="0,4,0,12" />
+        </StackPanel>
+      </Border>
+
+      <!-- 供应商参数区（05 §5、§7.1）单独一张卡片：原型里它是独立的 form-card，
+           与“系统”卡片混排会让行高与卡片边界对不齐。DataContext 切到 Settings.ProviderSettings。 -->
+      <Border IsVisible="{Binding Settings.HasProviders}"
+              Background="{Binding Chrome.CardBrush}" BorderBrush="{Binding Chrome.LineBrush}"
+              BorderThickness="1" CornerRadius="10" Padding="16,4">
+        <StackPanel>
+          <TextBlock Text="语音供应商" FontSize="14" FontWeight="SemiBold" Foreground="{Binding Chrome.InkBrush}" Margin="0,12,0,4" />
+          <ContentControl Content="{Binding Settings.ProviderSettings}">
             <ContentControl.ContentTemplate>
               <DataTemplate x:DataType="settings:ProviderSettingsViewModel">
-                <views:ProviderSettingsPanel />
+                <views:ProviderSettingsPanel Chrome="{Binding DataContext.Chrome, ElementName=SettingsRoot}" />
               </DataTemplate>
             </ContentControl.ContentTemplate>
           </ContentControl>

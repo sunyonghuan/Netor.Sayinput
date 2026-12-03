@@ -15,7 +15,8 @@ public sealed partial class ProviderFieldRow : Bindable
     public const string DefaultGroup = "通用";
 
     private string _text = string.Empty;
-    private double _number;
+    private decimal _number;
+
     private bool _flag;
     private ProviderEnumOption? _selected;
     private string _error = string.Empty;
@@ -60,6 +61,14 @@ public sealed partial class ProviderFieldRow : Bindable
 
     public bool IsInt => Type == ProviderFieldType.Int;
 
+    /// <summary>数字框下限；未声明时给一个很宽的范围，避免 Arc 把未设的值夹成 0。</summary>
+    public decimal Minimum => Field.Constraints?.Min ?? -1_000_000_000m;
+
+    /// <summary>数字框上限；未声明时给一个很宽的范围。</summary>
+    public decimal Maximum => Field.Constraints?.Max ?? 1_000_000_000m;
+
+
+
     public bool IsBool => Type == ProviderFieldType.Bool;
 
     public bool IsEnum => Type == ProviderFieldType.Enum;
@@ -94,16 +103,30 @@ public sealed partial class ProviderFieldRow : Bindable
         }
     }
 
-    public double Number
+    public decimal Number
+
     {
         get => _number;
         set
         {
-            if (SetField(ref _number, value))
+            if (!SetField(ref _number, value))
             {
-                ClearError();
+                return;
             }
+
+            OnPropertyChanged(nameof(NumberValue));
+            ClearError();
         }
+    }
+
+    /// <summary>
+    /// 数字框用的数值视图。设置页自有的 <c>NumberBox</c> 只认 <see cref="double"/>，
+    /// 这里做一个不丢精度的转发，避免在 AXAML 里引入转换器。
+    /// </summary>
+    public double NumberValue
+    {
+        get => (double)_number;
+        set => Number = (decimal)value;
     }
 
     public bool Flag
@@ -142,7 +165,8 @@ public sealed partial class ProviderFieldRow : Bindable
     /// <summary>把当前控件值还原成配置存储要求的运行期对象（05 §5.2）。</summary>
     public object? ReadValue() => Type switch
     {
-        ProviderFieldType.Int => (long)Math.Round(_number),
+        ProviderFieldType.Int => (long)decimal.Round(_number, MidpointRounding.AwayFromZero),
+
         ProviderFieldType.Bool => _flag,
         ProviderFieldType.Enum => _selected?.Value ?? string.Empty,
         ProviderFieldType.List => ParseList(_text),
@@ -190,7 +214,8 @@ public sealed partial class ProviderFieldRow : Bindable
         switch (Type)
         {
             case ProviderFieldType.Int:
-                _number = value is null ? 0 : Convert.ToDouble(value, CultureInfo.InvariantCulture);
+                _number = value is null ? 0m : Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+
                 break;
 
             case ProviderFieldType.Bool:
@@ -231,7 +256,8 @@ public sealed partial class ProviderFieldRow : Bindable
 
     private bool ValidateInt(ProviderFieldConstraints constraints)
     {
-        var value = (long)Math.Round(_number);
+        var value = (long)decimal.Round(_number, MidpointRounding.AwayFromZero);
+
         if (constraints.Min is { } min && value < min)
         {
             return Fail("不能小于 " + min);

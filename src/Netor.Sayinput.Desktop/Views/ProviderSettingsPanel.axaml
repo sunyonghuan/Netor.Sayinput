@@ -3,83 +3,130 @@
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              xmlns:conv="using:Avalonia.Data.Converters"
              xmlns:controls="using:Netor.Sayinput.Desktop.Controls"
-             xmlns:providers="using:Netor.Sayinput.Domain.Providers"
              xmlns:settings="using:Netor.Sayinput.Desktop.Settings"
              x:Class="Netor.Sayinput.Desktop.Views.ProviderSettingsPanel"
              x:DataType="settings:ProviderSettingsViewModel">
-  <!-- 供应商参数区（05 §5、§7.3）：控件完全由 manifest fields[] 决定，无 providerId 分支。 -->
-  <StackPanel Margin="0,4,0,8">
-    <controls:SettingRow Title="语音供应商" Hint="扫描 speechs/ 目录，不可用项也会列出并给出原因" Key="provider.active.asr">
-      <controls:SettingRow.Accessory>
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <ComboBox x:Name="ProviderBox" Width="280" Height="36" MinHeight="36" MaxHeight="36" CornerRadius="8" Padding="10,0"
-                    ItemsSource="{Binding Providers}"
-                    SelectedItem="{Binding Selected, Mode=TwoWay}"
-                    PlaceholderText="选择语音供应商">
-            <ComboBox.ItemTemplate>
-              <DataTemplate x:DataType="settings:ProviderChoice">
-                <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Detail}" />
-              </DataTemplate>
-            </ComboBox.ItemTemplate>
-            <ComboBox.SelectionBoxItemTemplate>
-              <DataTemplate x:DataType="settings:ProviderChoice">
-                <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Detail}" />
-              </DataTemplate>
-            </ComboBox.SelectionBoxItemTemplate>
-          </ComboBox>
-          <Button Content="选用" Command="{Binding UseProviderCommand}" Height="36" />
-          <Button Content="保存配置" Command="{Binding SaveCommand}" Height="36" IsEnabled="{Binding CanEdit}" />
+  <UserControl.Resources>
+    <!-- 与设置页其它行共用同一套行高，避免本区行距比别处紧。 -->
+    <x:Double x:Key="RowMinHeight">56</x:Double>
+  </UserControl.Resources>
+
+  <!-- 供应商参数区（05 §5、§7.1）：控件由 manifest fields[] 决定，无 providerId 分支。
+       行式布局与设置页其它卡片保持同一套：左侧「标题 / 说明 / 配置键」，右侧单个编辑器，
+       行间用 1px 分隔线。不用 Arc 的 Field 左标签列：左标签 + 独立外框会与本页网格错位。 -->
+  <StackPanel>
+
+    <!-- 供应商选择行：等价于 05 §7 表里的 provider.active.asr。
+         说明与状态文字都放左列，右列只放控件：状态右对齐会跑到卡片边缘外。 -->
+    <Border BorderBrush="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.LineBrush}"
+            BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="*,Auto" MinHeight="{StaticResource RowMinHeight}">
+        <StackPanel Spacing="2" VerticalAlignment="Center" Margin="0,10,16,10">
+          <TextBlock Text="当前选用"
+                     FontSize="13"
+                     Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.InkBrush}" />
+          <TextBlock Text="扫描 speechs/ 目录，不可用项也会列出并给出原因"
+                     FontSize="12" TextWrapping="Wrap"
+                     Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.FaintBrush}" />
+          <TextBlock Text="provider.active.asr"
+                     FontSize="12" FontFamily="Consolas"
+                     Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.BrandBrush}" />
+          <TextBlock Text="{Binding SelectedDetail}" IsVisible="{Binding HasSelection}"
+                     FontSize="12" TextWrapping="Wrap"
+                     Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.FaintBrush}" />
+          <TextBlock Text="{Binding StatusText}" IsVisible="{Binding ShowStatusOk}"
+                     FontSize="12" TextWrapping="Wrap"
+                     Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.MutedBrush}" />
+          <TextBlock Text="{Binding StatusText}" IsVisible="{Binding ShowStatusFailed}"
+                     FontSize="12" TextWrapping="Wrap"
+                     Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.DangerBrush}" />
         </StackPanel>
-      </controls:SettingRow.Accessory>
-    </controls:SettingRow>
 
-    <TextBlock Text="{Binding SelectedDetail}" TextWrapping="Wrap" FontSize="12" Foreground="#8A8A8A" Margin="0,0,0,4" />
-    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="12" Foreground="#8A8A8A" IsVisible="{Binding HasStatus}" Margin="0,0,0,8" />
+        <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Right">
+          <arc:Combobox Width="360" Height="36" MaxHeight="36"
+                        ItemsSource="{Binding Providers}"
+                        SelectedItem="{Binding Selected, Mode=TwoWay}"
+                        TextSelector="{x:Static settings:ProviderSettingsText.ChoiceText}"
+                        Placeholder="选择语音供应商"
+                        EmptyText="没有可用的供应商"
+                        IsEnabled="{Binding !Busy}" />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <arc:Button Content="保存配置" Variant="Secondary" Command="{Binding SaveCommand}" IsEnabled="{Binding CanEdit}" />
+            <!-- 选用是主操作：原型里主按钮为品牌色实心，Arc 默认主按钮是黑底。 -->
+            <arc:Button Content="选用"
+                        Background="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.BrandBrush}"
+                        Foreground="#FFFFFFFF"
+                        Command="{Binding UseProviderCommand}"
+                        IsEnabled="{Binding CanUse}" />
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+    </Border>
 
-    <!-- 表单：先普通分组，后「高级」折叠区（05 §5.4）。 -->
+    <!-- 字段分组：先普通分组，后「高级」（05 §5.4）。 -->
     <ItemsControl ItemsSource="{Binding Groups}" IsVisible="{Binding HasFields}">
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="settings:ProviderFieldGroup">
-          <StackPanel Margin="0,0,0,4">
-            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Margin="0,8,0,4" />
+          <StackPanel>
+            <TextBlock Text="{Binding Title}"
+                       FontSize="12" FontWeight="Bold" Margin="0,14,0,2"
+                       Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.FaintBrush}" />
             <ItemsControl ItemsSource="{Binding Rows}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="settings:ProviderFieldRow">
-                  <StackPanel Margin="0,0,0,6">
-                    <Grid ColumnDefinitions="220,*">
-                      <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Help}" />
-                      <Grid Grid.Column="1">
-                        <!-- string / path / list 共用单行输入；list 为逗号分隔。 -->
-                        <arc:Input Width="300" Height="36" MaxHeight="36" Text="{Binding Text, Mode=TwoWay}" Placeholder="{Binding Placeholder}">
-                          <arc:Input.IsVisible>
-                            <MultiBinding Converter="{x:Static conv:BoolConverters.Or}">
-                              <Binding Path="IsStringLike" />
-                              <Binding Path="IsText" />
-                            </MultiBinding>
-                          </arc:Input.IsVisible>
-                        </arc:Input>
-                        <!-- text：多行输入。 -->
-                         <TextBox Width="300" MinHeight="64" MaxHeight="160" AcceptsReturn="True" TextWrapping="Wrap"
-                                  Text="{Binding Text, Mode=TwoWay}" PlaceholderText="{Binding Placeholder}" IsVisible="{Binding IsText}" />
-                        <controls:NumberBox Number="{Binding Number, Mode=TwoWay}" IsVisible="{Binding IsInt}" />
-                        <controls:BrandSwitch IsChecked="{Binding Flag, Mode=TwoWay}" IsVisible="{Binding IsBool}" HorizontalAlignment="Left" />
-                        <!-- enum 固定选项，或 string + fields[].choices 运行时拉取（05 §5.2、§5.5）。 -->
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                          <ComboBox Width="300" Height="36" MinHeight="36" MaxHeight="36" CornerRadius="8" Padding="10,0"
-                                    ItemsSource="{Binding Options}" SelectedItem="{Binding Selected, Mode=TwoWay}"
-                                    PlaceholderText="{Binding Placeholder}" IsVisible="{Binding IsPicker}">
-                            <ComboBox.ItemTemplate>
-                              <DataTemplate x:DataType="providers:ProviderEnumOption">
-                                <TextBlock Text="{Binding Label}" />
-                              </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                            <ComboBox.SelectionBoxItemTemplate>
-                              <DataTemplate x:DataType="providers:ProviderEnumOption">
-                                <TextBlock Text="{Binding Label}" />
-                              </DataTemplate>
-                            </ComboBox.SelectionBoxItemTemplate>
-                          </ComboBox>
-                          <!-- fields[].choices：图标按钮跑命令拉取候选值（05 §5.5）。 -->
+                  <Border BorderBrush="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.LineBrush}"
+                          BorderThickness="0,0,0,1"
+                          IsEnabled="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).CanEdit}">
+                    <Grid ColumnDefinitions="*,Auto" MinHeight="{StaticResource RowMinHeight}">
+                      <StackPanel Spacing="2" VerticalAlignment="Center" Margin="0,10,16,10">
+                        <TextBlock Text="{Binding Label}"
+                                   FontSize="13"
+                                   Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.InkBrush}" />
+                        <TextBlock Text="{Binding Help}"
+                                   IsVisible="{Binding Help, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                   FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.FaintBrush}" />
+                        <TextBlock Text="{Binding Key}"
+                                   FontSize="12" FontFamily="Consolas"
+                                   Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.BrandBrush}" />
+                      </StackPanel>
+
+                      <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center" HorizontalAlignment="Right">
+
+                        <!-- string / path / list：单行文本 -->
+                        <arc:Input Width="320" Height="36" MaxHeight="36"
+                                   IsVisible="{Binding IsStringLike}"
+                                   Text="{Binding Text, Mode=TwoWay}"
+                                   Placeholder="{Binding Placeholder}" />
+
+                        <!-- text：多行，不显示拖拽手柄，避免撑破卡片 -->
+                        <arc:Textarea Width="320"
+                                      FrameMinHeight="80"
+                                      IsResizable="False"
+                                      IsVisible="{Binding IsText}"
+                                      Text="{Binding Text, Mode=TwoWay}"
+                                      Placeholder="{Binding Placeholder}" />
+
+                        <!-- int：与其它页同一个窄数字框 -->
+                        <controls:NumberBox IsVisible="{Binding IsInt}"
+                                            Number="{Binding NumberValue, Mode=TwoWay}"
+                                            HorizontalAlignment="Right" />
+
+                        <!-- bool：与其它页同一个开关 -->
+                        <controls:BrandSwitch IsVisible="{Binding IsBool}"
+                                              IsChecked="{Binding Flag, Mode=TwoWay}"
+                                              HorizontalAlignment="Right" />
+
+                        <!-- enum 固定选项，或 string + fields[].choices 运行时拉取（05 §5.2、§5.5） -->
+                        <StackPanel Orientation="Horizontal" Spacing="8"
+                                    HorizontalAlignment="Right"
+                                    IsVisible="{Binding IsPicker}">
+                          <arc:Combobox Width="276" Height="36" MaxHeight="36"
+                                        ItemsSource="{Binding Options}"
+                                        SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                        TextSelector="{x:Static settings:ProviderSettingsText.OptionText}"
+                                        Placeholder="{Binding Placeholder}"
+                                        EmptyText="还没有候选值，可点右侧按钮拉取" />
                           <arc:Button Width="36" Height="36" MinWidth="0" MinHeight="0" Padding="0"
                                       Variant="Secondary"
                                       IsVisible="{Binding HasFetchButton}"
@@ -90,11 +137,14 @@
                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
                           </arc:Button>
                         </StackPanel>
-                      </Grid>
+
+                        <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}"
+                                   FontSize="12" TextWrapping="Wrap" MaxWidth="320" TextAlignment="Right"
+                                   HorizontalAlignment="Right"
+                                   Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.DangerBrush}" />
+                      </StackPanel>
                     </Grid>
-                    <TextBlock Text="{Binding Help}" TextWrapping="Wrap" FontSize="12" Foreground="#9A9A9A" Margin="220,2,0,0" />
-                    <TextBlock Text="{Binding Error}" TextWrapping="Wrap" FontSize="12" Foreground="#C0392B" IsVisible="{Binding HasError}" Margin="220,2,0,0" />
-                  </StackPanel>
+                  </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -103,37 +153,40 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
 
-    <!-- 命令按钮由 manifest commands[] 生成（05 §6.1）。 -->
-    <ItemsControl ItemsSource="{Binding Commands}" Margin="0,8,0,4">
-      <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate>
-          <StackPanel Orientation="Horizontal" Spacing="8" />
-        </ItemsPanelTemplate>
-      </ItemsControl.ItemsPanel>
-      <ItemsControl.ItemTemplate>
-        <DataTemplate x:DataType="settings:ProviderCommandButton">
-          <Panel Margin="0,0,8,0">
-            <!-- 声明了合法 icon 时只画图标，否则回退文字按钮（05 §6.1）。 -->
-            <arc:Button Width="36" Height="36" MinWidth="0" MinHeight="0" Padding="0" Variant="Secondary"
-                        IsVisible="{Binding HasIcon}"
-                        Command="{Binding Execute}"
-                        ToolTip.Tip="{Binding Tooltip}"
-                        AutomationProperties.Name="{Binding Label}">
-              <arc:ArcGlyph Data="{Binding IconGeometry}" Size="16" StrokeThickness="1.75"
-                            HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </arc:Button>
-            <Button Content="{Binding Label}" Command="{Binding Execute}" ToolTip.Tip="{Binding Tooltip}" Height="32"
-                    IsVisible="{Binding !HasIcon}" />
-          </Panel>
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
+    <!-- 命令按钮由 manifest commands[] 生成（05 §6.1），右对齐成一行。 -->
+    <StackPanel Spacing="8" Margin="0,12,0,0" IsVisible="{Binding HasCommands}">
+      <ItemsControl ItemsSource="{Binding Commands}" HorizontalAlignment="Right">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Orientation="Horizontal" Spacing="8" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="settings:ProviderCommandButton">
+            <Panel>
+              <arc:Button Width="36" Height="36" MinWidth="0" MinHeight="0" Padding="0" Variant="Secondary"
+                          IsVisible="{Binding HasIcon}"
+                          Command="{Binding Execute}"
+                          ToolTip.Tip="{Binding Tooltip}"
+                          AutomationProperties.Name="{Binding Label}">
+                <arc:ArcGlyph Data="{Binding IconGeometry}" Size="16" StrokeThickness="1.75"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </arc:Button>
+              <arc:Button Content="{Binding Label}" Variant="Secondary"
+                          Command="{Binding Execute}" ToolTip.Tip="{Binding Tooltip}"
+                          IsVisible="{Binding !HasIcon}" />
+            </Panel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
 
-    <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" IsVisible="{Binding HasProgress}" Height="4" Margin="0,0,0,4" />
-    <!-- 命令结果：成功灰、失败报错红，用两个 TextBlock 互斥显示，避免多值转换器。 -->
-    <TextBlock Text="{Binding CommandResultText}" TextWrapping="Wrap" FontSize="12" Foreground="#8A8A8A"
-               IsVisible="{Binding ShowCommandResultOk}" Margin="0,0,0,8" />
-    <TextBlock Text="{Binding CommandResultText}" TextWrapping="Wrap" FontSize="12" Foreground="#C0392B"
-               IsVisible="{Binding ShowCommandResultFailed}" Margin="0,0,0,8" />
+      <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" IsVisible="{Binding HasProgress}" Height="4" />
+      <TextBlock Text="{Binding CommandResultText}" IsVisible="{Binding ShowCommandResultOk}"
+                 FontSize="12" TextWrapping="Wrap"
+                 Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.MutedBrush}" />
+      <TextBlock Text="{Binding CommandResultText}" IsVisible="{Binding ShowCommandResultFailed}"
+                 FontSize="12" TextWrapping="Wrap"
+                 Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.DangerBrush}" />
+    </StackPanel>
   </StackPanel>
 </UserControl>

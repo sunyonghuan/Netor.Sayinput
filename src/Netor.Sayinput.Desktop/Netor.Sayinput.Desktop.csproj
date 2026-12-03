@@ -57,4 +57,18 @@
     <Exec Command="cmd /c if not exist &quot;$(_OutKws)&quot; mklink /J &quot;$(_OutKws)&quot; &quot;$(_RepoModels)\kws-model&quot;" Condition="Exists('$(_RepoModels)\kws-model')" />
   </Target>
 
+  <!-- 开发期 speechs/：安装目录取自 AppContext.BaseDirectory，dotnet run 下指向 bin/.../net10.0/，
+       仓库根 speechs/ 不在那里，供应商下拉就会是空的。故构建后把仓库 speechs/ 挂到输出目录。
+       只挂链接不复制：manifest 与已发布子进程始终以仓库为准。链接已存在时不动。 -->
+  <Target Name="LinkLocalSpeechs" AfterTargets="Build">
+    <PropertyGroup>
+      <_RepoSpeechs>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\speechs'))</_RepoSpeechs>
+      <_OutSpeechs>$(TargetDir)speechs</_OutSpeechs>
+    </PropertyGroup>
+    <Exec Command="cmd /c if not exist &quot;$(_OutSpeechs)&quot; mklink /J &quot;$(_OutSpeechs)&quot; &quot;$(_RepoSpeechs)&quot;"
+          Condition="$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(_RepoSpeechs)')" />
+    <Exec Command="ln -sfn &quot;$(_RepoSpeechs)&quot; &quot;$(_OutSpeechs)&quot;"
+          Condition="!$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(_RepoSpeechs)')" />
+  </Target>
+
 </Project>

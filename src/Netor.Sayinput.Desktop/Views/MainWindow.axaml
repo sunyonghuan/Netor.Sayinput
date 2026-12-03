@@ -75,13 +75,26 @@
           <TextBlock Text="{Binding PageTitle}" FontSize="20" FontWeight="Bold" Foreground="{Binding Chrome.InkBrush}" />
           <TextBlock Text="{Binding PageHint}" FontSize="13" Foreground="{Binding Chrome.MutedBrush}" TextWrapping="Wrap" />
         </StackPanel>
-        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="12" Margin="0,12,0,0">
-          <arc:Button Content="保存" Variant="Primary" Command="{Binding Settings.SaveCommand}" AutomationProperties.Name="保存设置" />
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="12" Margin="0,12,0,0"
+                    IsVisible="{Binding ShowSaveButton}">
+          <!-- 原型里主按钮是品牌色实心，Arc 默认主按钮是黑底；这里显式取品牌色，跟着深浅色主题走。 -->
+          <arc:Button Content="保存"
+                      Background="{Binding Chrome.BrandBrush}"
+                      Foreground="#FFFFFFFF"
+                      Command="{Binding Settings.SaveCommand}"
+                      AutomationProperties.Name="保存设置" />
           <TextBlock Text="{Binding Settings.SaveFailedText}" IsVisible="{Binding Settings.SaveFailed}" Foreground="{Binding Chrome.DangerBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
         </StackPanel>
-        <ScrollViewer>
+        <!-- 右侧留出滚动条宽度：否则滚动条压在卡片右边框上，看起来像边框断了一截。 -->
+        <ScrollViewer x:Name="BodyScroll" Padding="0,0,12,0">
           <Panel>
             <local:SettingsBody IsVisible="{Binding !ShowHistory}" />
+            <!-- 历史空态：没有记录时给一句说明，否则整页空白看起来像没加载出来。 -->
+            <TextBlock Text="还没有历史记录。按热键说一句话并回填后，这里会按天分组列出。"
+                       IsVisible="{Binding ShowHistoryEmpty}"
+                       TextWrapping="Wrap" MaxWidth="560"
+                       HorizontalAlignment="Left" VerticalAlignment="Top"
+                       FontSize="13" Foreground="{Binding Chrome.MutedBrush}" />
             <ListBox ItemsSource="{Binding HistoryDays}" Background="Transparent" BorderThickness="0" Padding="0" IsVisible="{Binding ShowHistory}" AutomationProperties.Name="历史记录">
               <ListBox.ItemsPanel>
                 <ItemsPanelTemplate>

@@ -25,6 +25,12 @@ public static class SettingLabels
     public const string GpuInventoryEmpty = "未探测到可用的推理显卡。";
     public const string ActiveInferenceExternal = "当前引擎：外部 HTTP 服务";
     public const string ActiveInferenceNotReady = "当前模型尚未就绪";
+    public const string ActiveInferenceProviderPending = "当前引擎：语音供应商（尚未选用具体供应商，转写会回落进程内）";
+
+    /// <summary>已选用供应商时的生效说明。参数：供应商 id。</summary>
+    public static string ActiveInferenceProvider(string providerId) =>
+        "当前引擎：语音供应商。所选 " + providerId + " 不可用时，转写自动回落进程内推理。";
+
     public const string TermsWriteFailedDefault = "热词写入失败。";
 
     /// <summary>可用逻辑处理器与 CPU 线程的说明。</summary>

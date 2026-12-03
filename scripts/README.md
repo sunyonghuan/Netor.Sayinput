@@ -13,10 +13,11 @@
 | `new-pinyin-table.py` | 生成并校验 `res/kws/pinyin-table.bin`（汉字读音表） | 已创建，已实测 |
 | `new-app-icons.py` | 生成应用图标候选并落地选定的 `res/icons/app.ico` 与 `app.png` | 已创建，已实测 |
 | `release.ps1` | 发布实现：递增版本号、逐平台 AOT 发布、打包（含 zip Unix 权限位）、模型包内容寻址上传、推送 | 已创建，已实测（`0.1.0`–`0.1.2`） |
-| `run.ps1` | 启动调试，拉起本地运行环境 | 待创建，视项目启动入口而定 |
+| `dev-providers.ps1` | 为宿主 RID 发布 `speechs/<id>/<rid>/provider(.exe)`，供 `dotnet run` 调试期看到供应商下拉与命令按钮 | 已创建，已实测（`win-x64`：echo + mosslive） |
+| `debug.ps1` | 一键构建并启动调试实例：环境/单实例/供应商产物自检 → 构建 → 启动 → 打印日志尾部与 ERROR 摘要 | 已创建，已实测（`win-x64`，Debug，后台启动成功） |
 | 其他 | 验证、初始化、模型校验等 | 按需新增 |
 
-当前有 `new-pinyin-table.py`、`new-app-icons.py` 与 `release.ps1` 三个脚本。
+当前有 `new-pinyin-table.py`、`new-app-icons.py`、`release.ps1`、`dev-providers.ps1` 与 `debug.ps1` 五个脚本。
 
 ## `new-app-icons.py`
 
@@ -49,6 +50,42 @@
 | 幂等 | 是；同一 pypinyin 版本重复执行产出逐字节相同 |
 
 自检 4 项：全量逐字比对、`charMap` 越界检查、固定样本逐字节比对（`小月` → `x iǎo y uè`）、模型存在时校验 1379 个音节全部被 `tokens.txt` 覆盖。
+
+## `dev-providers.ps1`
+
+为**宿主 RID** 发布 `speechs/` 下所有供应商子进程，产物落到 `speechs/<id>/<rid>/provider(.exe)`（与 `release.ps1` 同一位置，已被 `.gitignore` 忽略）。
+
+**为何需要它**：开发期 `dotnet run` 的安装目录是 `AppContext.BaseDirectory`，即 `src/Netor.Sayinput.Desktop/bin/<Config>/net10.0/`。那里原本只有 `terms.txt` 与 `models` / `kws-model` 两个 junction，没有 `speechs/`，`ProviderRegistry` 扫出「可用 0，不可用 0」，设置页的供应商下拉是空的。`Netor.Sayinput.Desktop.csproj` 的 `LinkLocalSpeechs` target 已把仓库 `speechs/` 挂到输出目录；本脚本补齐另一半——当前 RID 的 `provider` 产物本身不在仓库里。
+
+| 项 | 内容 |
+| --- | --- |
+| 前置条件 | .NET 10 SDK；`speechs/<id>/manifest.json` 存在 |
+| 参数 | `-ProviderId <id>`（可重复，缺省全部）；`-Force`（重发已存在的产物） |
+| 执行目录 | 仓库根 |
+| 退出码 | 0 成功；1 无法映射 RID、工程缺失、`dotnet publish` 失败、产物含托管运行时或入口未生成 |
+| 副作用 | 写 `speechs/<id>/<rid>/`；临时目录 `.tmp/dev-providers/` 用完即删；不联网、不入库 |
+| 幂等 | 是；已存在默认跳过，`-Force` 重新发布同样内容 |
+
+只发布宿主 RID：交叉 RID 的产物无法在本机执行，也不参与本机验证。发布后重启 `dotnet run` 即可在设置页看到供应商与字段下拉。
+
+## `debug.ps1`
+
+开发期一键启动：构建并拉起 Debug 实例，顺带把「看起来没启动」「供应商下拉是空的」「只出托盘没主界面」这三类误判挡在前面。根目录 `debug.cmd` 是薄入口。
+
+执行顺序：环境自检（SDK、Desktop 工程、`models/` 关键资产）→ 单实例自检（已有进程默认拦下）→ 供应商产物自检（缺 `speechs/<id>/<rid>/provider(.exe)` 时自动调 `dev-providers.ps1` 补齐）→ `dotnet build` → 启动 `bin/<Config>/net10.0/Sayinput(.exe)` → 打印最后 400 行里的 ERROR 摘要与日志尾部。
+
+启动前会把 `%LOCALAPPDATA%\Sayinput\.launch-count` 临时置为 `1`，让本次启动直接打开主界面（启动次数 ≥ 2 时只出托盘与胶囊）；脚本结束（含 Ctrl+C）把原值写回。
+
+| 项 | 内容 |
+| --- | --- |
+| 前置条件 | .NET 10 SDK；PowerShell 7（`pwsh`）；`models/` 关键资产（缺失只告警，进程内推理不可用） |
+| 参数 | `-Configuration Debug\|Release`（默认 Debug）；`-Detached` 后台启动；`-Kill` 先结束已有实例；`-SkipProviders` 跳过供应商自检；`-ForceProviders` 强制重发子进程；`-NoBuild` 跳过构建；`-KeepLaunchCounter` 不改启动计数；`-LogTail <n>` 日志尾部行数（默认 40，0 关闭） |
+| 执行目录 | 仓库根（也可直接双击 `debug.cmd`） |
+| 退出码 | 0 成功；1 环境缺失、已有实例、供应商补齐失败、构建失败或进程启动即退出 |
+| 副作用 | 写 `bin/<Config>/`；可能触发 `dev-providers.ps1` 的 AOT 发布；临时改写并还原 `.launch-count`；不联网 |
+| 幂等 | 是；可反复执行，已发布的供应商产物默认跳过 |
+
+已知输出：本机默认录音设备取不到时，日志会连续出现 `WASAPI 采集线程异常退出（0x80070490）`，脚本会打印系统里处于 ACTIVE 状态的录音设备与设备 ID，便于填进 `audio.inputDevice`。
 
 ## 使用方式
 

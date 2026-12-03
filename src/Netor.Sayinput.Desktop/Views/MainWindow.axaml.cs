@@ -63,11 +63,32 @@ public partial class MainWindow : ArcWindow
 
     private void Nav_Click(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is ShellViewModel viewModel && sender is Control control && control.Tag is string text && int.TryParse(text, out var index))
+        if (DataContext is not ShellViewModel viewModel
+            || sender is not Control control
+            || control.Tag is not string text
+            || !int.TryParse(text, out var index))
         {
-            viewModel.NavIndex = index;
-            MarkNav(index);
+            return;
         }
+
+        viewModel.NavIndex = index;
+        MarkNav(index);
+        ScrollBodyToTop();
+    }
+
+    /// <summary>
+    /// 切页后把正文回到顶部。必须等新页完成布局再改偏移：
+    /// 立刻改会被上一页的实测高度夹住，偏移仍停在旧位置，看起来就是内容串位。
+    /// </summary>
+    private void ScrollBodyToTop()
+    {
+        void OnLaidOut(object? sender, EventArgs e)
+        {
+            BodyScroll.LayoutUpdated -= OnLaidOut;
+            BodyScroll.Offset = default;
+        }
+
+        BodyScroll.LayoutUpdated += OnLaidOut;
     }
 
     private void MarkNav(int index)

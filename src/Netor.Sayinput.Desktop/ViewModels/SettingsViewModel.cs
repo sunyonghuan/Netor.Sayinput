@@ -5,6 +5,7 @@ using Netor.Sayinput.Desktop.Settings;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
+using Netor.Sayinput.Domain.Providers;
 
 namespace Netor.Sayinput.Desktop.ViewModels;
 
@@ -116,10 +117,24 @@ public sealed partial class SettingsViewModel : Bindable
 
     public string CpuCapacityText => SettingLabels.CpuCapacity(Environment.ProcessorCount);
 
-    public string ActiveInferenceText => _host is null ? SettingLabels.ActiveInferenceExternal
+    public string ActiveInferenceText => _settings.Current.Asr.Engine == AsrEngineKind.Provider
+        ? ProviderActiveText()
+        : _host is null ? SettingLabels.ActiveInferenceExternal
         : _host.ActiveBackend is { } backend
             ? SettingLabels.ActiveInferenceEffective(SettingLabels.Choice(backend), _host.ActiveDetail)
             : SettingLabels.ActiveInferenceNotReady;
+
+    /// <summary>
+    /// 选了供应商引擎时的生效说明。未选用具体供应商时进程内引擎仍会兜底，
+    /// 必须写出来，否则界面只有一句“当前模型尚未就绪”会让人以为整体挂了。
+    /// </summary>
+    private string ProviderActiveText()
+    {
+        var active = _settings.Current.Provider.ActiveFor(ProviderSlot.Asr);
+        return active.Length == 0
+            ? SettingLabels.ActiveInferenceProviderPending
+            : SettingLabels.ActiveInferenceProvider(active);
+    }
 
     /// <summary>
     /// 保存前的线上整理校验。返回 null 表示可保存，否则是给用户看的拒绝原因。
