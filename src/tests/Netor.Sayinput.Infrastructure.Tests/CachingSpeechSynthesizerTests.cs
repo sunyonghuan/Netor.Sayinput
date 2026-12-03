@@ -97,6 +97,35 @@ public sealed class CachingSpeechSynthesizerTests
         Assert.AreEqual(2, inner.Calls, "换语速必须重新合成");
     }
 
+    /// <summary>
+    /// 回归：单次覆盖的后端同样要进缓存键。
+    /// 否则用户把合成后端从 Edge 切到 Windows SAPI，仍会命中 Edge 写下的音频，听起来“换了没效果”。
+    /// </summary>
+    [TestMethod]
+    public async Task 单次覆盖的后端不同也算不同缓存()
+    {
+        var inner = new CountingSynth();
+        var synth = Create(inner);
+
+        await synth.SynthesizeAsync("我来了", new SynthesisOptions(), CancellationToken.None);
+        await synth.SynthesizeAsync("我来了", new SynthesisOptions(Backend: "WindowsSapi"), CancellationToken.None);
+
+        Assert.AreEqual(2, inner.Calls, "切到别的后端必须重新合成，不能命中旧后端的缓存");
+    }
+
+    /// <summary>反过来也要成立：先试听 WindowsSapi，再正式播报（后端仍是配置里的 Edge）必须重新合成。</summary>
+    [TestMethod]
+    public async Task 试听里换的后端不会污染正式播报()
+    {
+        var inner = new CountingSynth();
+        var synth = Create(inner);
+
+        await synth.SynthesizeAsync("我来了", new SynthesisOptions(Backend: "WindowsSapi"), CancellationToken.None);
+        await synth.SynthesizeAsync("我来了", new SynthesisOptions(), CancellationToken.None);
+
+        Assert.AreEqual(2, inner.Calls, "正式播报不能命中试听时用别的后端合成的音频");
+    }
+
     [TestMethod]
     public async Task 合成失败不写缓存且不抛异常()
     {

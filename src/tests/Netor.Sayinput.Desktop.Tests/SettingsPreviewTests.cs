@@ -31,7 +31,7 @@ public sealed class SettingsPreviewTests
 
         Assert.AreEqual(1, speech.Calls);
         Assert.IsFalse(viewModel.PreviewFailed, "出声了不该显示失败");
-        Assert.IsFalse(viewModel.HasPreviewMessage, "刚听完不该再刷一行提示");
+        Assert.IsTrue(viewModel.HasPreviewMessage, "出声后要报实际生效的后端，否则用户不知道选择有没有生效");
         Assert.IsFalse(viewModel.Previewing, "结束后必须退出播放中状态");
     }
 
@@ -47,7 +47,7 @@ public sealed class SettingsPreviewTests
         Assert.AreEqual(SettingLabels.PreviewFailed, viewModel.PreviewMessage);
     }
 
-    /// <summary>草稿里的语速要跟着一起送过去，否则试听听不出刚拖的语速。</summary>
+    /// <summary>草稿里的语速与后端要跟着一起送过去，否则试听听不出刚拖的语速、也换不了后端。</summary>
     [TestMethod]
     public async Task 试听用的是草稿语速()
     {
@@ -61,6 +61,32 @@ public sealed class SettingsPreviewTests
         Assert.IsFalse(speech.LastOptions.Cache, "试听不得写缓存");
     }
 
+    /// <summary>回归：合成后端下拉改了却没传给试听，试哪一项都是同一个声音，用户会以为选项坏了。</summary>
+    [TestMethod]
+    public async Task 试听把草稿后端一起送过去()
+    {
+        var speech = new RecordingSpeech { Result = true };
+        var viewModel = Create(speech);
+        viewModel.Draft.SpeechBackend = "WindowsSapi";
+
+        await viewModel.PreviewAsync();
+
+        Assert.AreEqual("WindowsSapi", speech.LastOptions!.Backend, "草稿选的合成后端必须传给试听");
+    }
+
+    /// <summary>出声后要报实际后端：选了会降级的选项时，用户必须知道最终用的是哪个。</summary>
+    [TestMethod]
+    public async Task 出声后显示实际后端()
+    {
+        var speech = new RecordingSpeech { Result = true, Backend = "WindowsSapi" };
+        var viewModel = Create(speech);
+
+        await viewModel.PreviewAsync();
+
+        StringAssert.Contains(viewModel.PreviewMessage, "Windows 系统语音");
+        Assert.IsTrue(viewModel.PreviewSucceeded, "成功提示要用中灰色而不是危险色");
+    }
+
     [TestMethod]
     public async Task 播报开关关着时不调用合成并发提示()
     {
@@ -72,6 +98,7 @@ public sealed class SettingsPreviewTests
 
         Assert.AreEqual(0, speech.Calls, "开关关着不该出声");
         Assert.IsTrue(viewModel.PreviewFailed);
+        Assert.IsFalse(viewModel.PreviewSucceeded, "失败提示不能同时被当成成功提示");
         Assert.AreEqual(SettingLabels.PreviewDisabled, viewModel.PreviewMessage);
     }
 
@@ -126,6 +153,9 @@ public sealed class SettingsPreviewTests
     {
         public bool Result { get; init; }
 
+        /// <summary>实际出声的后端名，模拟合成链降级后的真实落点。</summary>
+        public string Backend { get; init; } = "Edge";
+
         public int Calls { get; private set; }
 
         public SynthesisOptions? LastOptions { get; private set; }
@@ -138,14 +168,14 @@ public sealed class SettingsPreviewTests
 
         public Task SpeakAsync(string text, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public Task<bool> PreviewAsync(
+        public Task<PreviewResult> PreviewAsync(
             string text,
             SynthesisOptions options,
             CancellationToken cancellationToken)
         {
             Calls++;
             LastOptions = options;
-            return Task.FromResult(Result);
+            return Task.FromResult(Result ? new PreviewResult(true, Backend) : PreviewResult.Silent);
         }
 
         public Task PreloadAsync(IEnumerable<string> texts, CancellationToken cancellationToken) =>

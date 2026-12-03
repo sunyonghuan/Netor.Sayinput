@@ -146,6 +146,45 @@ public sealed class SpeechSynthesizerTests
         Assert.IsNull(await enabled.SynthesizeAsync("   ", new SynthesisOptions(), CancellationToken.None));
         Assert.AreEqual(0, ((ScriptedSynth)factory.Primary!).Calls);
     }
+    /// <summary>
+    /// 回归（用户反馈“选了后台合成模式，声音没变”）：
+    /// 单次覆盖的后端必须真的进到解析和建链，而不只是被抄进 merged 然后照旧用 speech.backend。
+    /// 这里让工厂记录收到的后端种类：已保存为 Auto，单次请求传 WindowsSapi，应当看到 WindowsSapi。
+    /// </summary>
+    [TestMethod]
+    public async Task Composite_PerRequestBackendOverridesSaved()
+    {
+        var factory = new ChainSpyFactory(new ScriptedSynth("WindowsSapi", SampleWav()));
+        var synth = new CompositeSpeechSynthesizer(
+            new FixedSettings(new SpeechOptions { Backend = "Auto" }),
+            factory);
+
+        await synth.SynthesizeAsync(
+            "到点了",
+            new SynthesisOptions(Backend: "WindowsSapi"),
+            CancellationToken.None);
+
+        Assert.AreEqual(
+            SpeechBackendKind.WindowsSapi,
+            factory.LastKind,
+            "单次覆盖的后端必须真的用于建链，否则试听换后端也是同一个声音");
+    }
+
+    /// <summary>没给覆盖值时仍按已保存的 speech.backend 建链。</summary>
+    [TestMethod]
+    public async Task Composite_BlankBackendFollowsSaved()
+    {
+        var factory = new ChainSpyFactory(new ScriptedSynth("Edge", SampleWav()));
+        var synth = new CompositeSpeechSynthesizer(
+            new FixedSettings(new SpeechOptions { Backend = "WindowsSapi" }),
+            factory);
+
+        await synth.SynthesizeAsync("到点了", new SynthesisOptions(), CancellationToken.None);
+
+        Assert.AreEqual(SpeechBackendKind.WindowsSapi, factory.LastKind, "空覆盖必须回落到已保存配置");
+    }
+
+
 
     [TestMethod]
     public void Wav_RoundTrip_AndRejectsGarbage()
@@ -229,6 +268,26 @@ public sealed class SpeechSynthesizerTests
         public ISpeechSynthesizer? Primary { get; } = primary;
         public ISpeechSynthesizer? CreatePrimary(SpeechBackendKind kind, SpeechOptions speech) => Primary;
         public ISpeechSynthesizer? CreateFallback(SpeechBackendKind kind, SpeechOptions speech) => fallback;
+    }
+
+    /// <summary>记录建链时收到的后端种类，用来验证单次覆盖真的生效。</summary>
+    private sealed class ChainSpyFactory(ISpeechSynthesizer synth) : ISpeechBackendFactory
+    {
+        public SpeechBackendKind? LastKind { get; private set; }
+
+        public ISpeechSynthesizer? CreatePrimary(SpeechBackendKind kind, SpeechOptions speech)
+        {
+            LastKind = kind;
+            return synth;
+        }
+
+        public ISpeechSynthesizer? CreateFallback(SpeechBackendKind kind, SpeechOptions speech) => null;
+
+        public IReadOnlyList<ISpeechSynthesizer> CreateChain(SpeechBackendKind kind, SpeechOptions speech)
+        {
+            LastKind = kind;
+            return [synth];
+        }
     }
 
     private sealed class ScriptedSynth : ISpeechSynthesizer

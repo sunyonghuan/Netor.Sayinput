@@ -51,7 +51,10 @@ internal sealed class CompositeSpeechSynthesizer : ISpeechSynthesizer
             options.Rate > 0 ? options.Rate : speech.Rate,
             // 缓存开关必须原样带下去：试听走 Cache=false，中间层丢掉它就会误写提示音缓存。
             options.Cache);
-        var kind = SpeechBackend.Parse(speech.Backend);
+        // 单次覆盖优先：设置页试听要能试不同的合成后端，而不必先保存再试。
+        // 空值表示“跟随配置”，此时用已保存的 speech.backend。
+        var backend = string.IsNullOrWhiteSpace(options.Backend) ? speech.Backend : options.Backend;
+        var kind = SpeechBackend.Parse(backend);
         var chain = _factory.CreateChain(kind, speech);
         var retries = Math.Clamp(speech.RetryCount, 0, 2);
 

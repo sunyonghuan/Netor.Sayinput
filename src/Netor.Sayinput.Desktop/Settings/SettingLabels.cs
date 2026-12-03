@@ -35,6 +35,26 @@ public static class SettingLabels
     /// <summary>合成失败、后端全挂或没有可用音色时显示。必须与“正在播放”区分开。</summary>
     public const string PreviewFailed = "没有出声：当前后端合成失败，已记日志。请换后端或检查网络。";
 
+    /// <summary>
+    /// 出声成功后必须回报“实际用的是哪个后端”。
+    /// 合成链会按配置降级，用户选了 CrossPlatform 而机器上没装 espeak-ng 时，
+    /// 实际出声的仍是在线直连——不报实际后端，用户会以为选项没生效。
+    /// </summary>
+    public static string PreviewSpoke(string backend) =>
+        "已出声，实际使用：" + BackendName(backend) + "。";
+
+    /// <summary>把合成器的实际后端名译成界面文字。未知值原样返回，便于发现新后端。</summary>
+    public static string BackendName(string backend) => backend switch
+    {
+        "Edge" => "在线直连（微软朗读）",
+        "Http" => "自建合成服务",
+        "WindowsSapi" => "Windows 系统语音",
+        "Espeak" => "espeak 本地合成",
+        "Say" => "macOS say",
+        "" or "None" => "无（没有后端出声）",
+        _ => backend,
+    };
+
     public const string PreviewDisabled = "没有出声：播报开关已关闭。请先打开「启用播报」。";
 
     public const string PreviewEmptyText = "请先输入要试听的文字。";

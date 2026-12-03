@@ -281,8 +281,8 @@ public sealed class SpeechServiceTests
 
         public Task SpeakAsync(string text, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public Task<bool> PreviewAsync(string text, SynthesisOptions options, CancellationToken cancellationToken) =>
-            Task.FromResult(false);
+        public Task<PreviewResult> PreviewAsync(string text, SynthesisOptions options, CancellationToken cancellationToken) =>
+            Task.FromResult(PreviewResult.Silent);
 
         public Task PreloadAsync(IEnumerable<string> texts, CancellationToken cancellationToken) => Task.CompletedTask;
 

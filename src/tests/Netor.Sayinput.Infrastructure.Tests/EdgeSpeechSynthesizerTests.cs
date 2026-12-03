@@ -194,6 +194,37 @@ public sealed class EdgeSpeechSynthesizerTests
         Assert.IsTrue(mp3.Length > 0);
     }
 
+    /// <summary>
+    /// 回归（用户反馈“选了后台合成模式没效果”）：
+    /// 单次覆盖的后端必须真正改变合成链，不能只把字段一路带到合成器又被忽略。
+    /// 这里把已保存的后端设为 Edge，单次请求改成 WindowsSapi，
+    /// 链里就不能再出现 Edge，否则试听换后端仍是同一个声音。
+    /// </summary>
+    [TestMethod]
+    public void Chain_UsesPerRequestBackendOverSavedOne()
+    {
+        var saved = new SpeechOptions { Backend = "Edge" };
+        var factory = new SpeechBackendFactory(new FixedSettings(saved));
+
+        // 空后端 → 跟随已保存配置。
+        var fallback = factory.CreateChain(SpeechBackend.Parse(saved.Backend), saved)
+            .Select(s => s.ActiveBackend)
+            .ToArray();
+        Assert.AreEqual("Edge", fallback[0], "未覆盖时仍按已保存后端");
+
+        // 覆盖为 WindowsSapi → 纯离线链，不得含网络后端。
+        var overridden = factory.CreateChain(SpeechBackend.Parse("WindowsSapi"), saved)
+            .Select(s => s.ActiveBackend)
+            .ToArray();
+        foreach (var name in overridden)
+        {
+            Assert.AreNotEqual("Edge", name, "单次覆盖为 SAPI 后不得再走在线直连");
+            Assert.AreNotEqual("Http", name, "单次覆盖为 SAPI 后不得再走自建服务端");
+        }
+
+        Assert.IsTrue(overridden.Length > 0, "Windows 上 SAPI 链至少要有 SAPI 一级");
+    }
+
     private sealed class FixedSettings(SpeechOptions speech) : IAppSettings
     {
         public AppOptions Current { get; } = new() { Speech = speech };

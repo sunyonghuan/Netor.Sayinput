@@ -43,6 +43,7 @@ public sealed partial class SettingsViewModel
             if (SetField(ref _previewMessage, value))
             {
                 OnPropertyChanged(nameof(HasPreviewMessage));
+                OnPropertyChanged(nameof(PreviewSucceeded));
             }
         }
     }
@@ -53,8 +54,21 @@ public sealed partial class SettingsViewModel
     public bool PreviewFailed
     {
         get => _previewFailed;
-        private set => SetField(ref _previewFailed, value);
+        private set
+        {
+            if (SetField(ref _previewFailed, value))
+            {
+                OnPropertyChanged(nameof(PreviewSucceeded));
+            }
+        }
     }
+
+    /// <summary>
+    /// 上一次试听出了声且有话要说（当前是报告实际后端）。
+    /// 与 <see cref="PreviewFailed"/> 互斥：两个提示行共用 <see cref="PreviewMessage"/>，
+    /// 同一条文字不能同时又用危险色又用中灰色显示。
+    /// </summary>
+    public bool PreviewSucceeded => !_previewFailed && _previewMessage.Length > 0;
 
     /// <summary>是否正在试听。按钮文字与可用性跟它联动，避免连点堆一串播放。</summary>
     public bool Previewing
@@ -119,12 +133,14 @@ public sealed partial class SettingsViewModel
         _previewCancellation = cancellation;
         try
         {
+            // 语速、后端都取草稿：试听的意义就是“改了以后会怎样”，不能只看已保存值。
             var options = new SynthesisOptions(
                 VoiceName: _settings.Current.Speech.VoiceName,
                 Rate: Draft.SpeechRate,
-                Cache: false);
+                Cache: false,
+                Backend: Draft.SpeechBackend);
 
-            var spoke = await speech
+            var result = await speech
                 .PreviewAsync(text, options, cancellation.Token)
                 .ConfigureAwait(true);
 
@@ -135,8 +151,10 @@ public sealed partial class SettingsViewModel
 
             // 出声了就不再刷“试听结束”，避免刚听完又被一行提示打扰；
             // 没出声必须明确说出来，否则用户以为是自己音量的问题。
-            PreviewFailed = !spoke;
-            PreviewMessage = spoke ? "" : SettingLabels.PreviewFailed;
+            PreviewFailed = !result.Spoke;
+            PreviewMessage = result.Spoke
+                ? SettingLabels.PreviewSpoke(result.Backend)
+                : SettingLabels.PreviewFailed;
         }
         catch (OperationCanceledException)
         {

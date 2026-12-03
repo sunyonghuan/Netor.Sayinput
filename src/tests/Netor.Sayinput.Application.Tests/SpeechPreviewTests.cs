@@ -57,7 +57,7 @@ public sealed class SpeechPreviewTests
 
         var spoke = await service.PreviewAsync("你好", new SynthesisOptions(), CancellationToken.None);
 
-        Assert.IsFalse(spoke);
+        Assert.IsFalse(spoke.Spoke);
         Assert.AreEqual(0, synth.Calls, "关掉播报后不应再调合成器");
     }
 
@@ -69,7 +69,7 @@ public sealed class SpeechPreviewTests
 
         var spoke = await service.PreviewAsync("你好", new SynthesisOptions(), CancellationToken.None);
 
-        Assert.IsFalse(spoke, "合成失败要让界面能显示“没有出声”");
+        Assert.IsFalse(spoke.Spoke, "合成失败要让界面能显示“没有出声”");
     }
 
     /// <summary>试听是用户主动点按，不在录音链路上，不参与回声抑制。</summary>
@@ -95,7 +95,8 @@ public sealed class SpeechPreviewTests
 
         var spoke = await service.PreviewAsync("   ", new SynthesisOptions(), CancellationToken.None);
 
-        Assert.IsFalse(spoke);
+        Assert.IsFalse(spoke.Spoke);
+        Assert.AreEqual(0, synth.Calls);
         Assert.AreEqual(0, synth.Calls);
     }
 
@@ -114,9 +115,53 @@ public sealed class SpeechPreviewTests
         synth.Release();
         var results = await Task.WhenAll(first, second);
 
-        Assert.IsFalse(results[0], "被后一次打断的那次不算出声");
-        Assert.IsTrue(results[1], "后一次应当正常出声");
+        Assert.IsFalse(results[0].Spoke, "被后一次打断的那次不算出声");
+        Assert.IsTrue(results[1].Spoke, "后一次应当正常出声");
         Assert.AreEqual(2, synth.Calls);
+    }
+    [TestMethod]
+    public async Task 试听把草稿后端传下去()
+    {
+        var synth = new RecordingSynth();
+        var settings = new HolderSettings(new AppOptions
+        {
+            Speech = new SpeechOptions { Backend = "Edge" },
+        });
+        await using var service = Create(synth, new PassPlayer(), settings);
+
+        // 草稿选了 WindowsSapi，已保存值还是 Edge：试听必须按草稿走。
+        await service.PreviewAsync("你好", new SynthesisOptions(Backend: "WindowsSapi", Cache: false), CancellationToken.None);
+
+        Assert.AreEqual("WindowsSapi", synth.Options[0].Backend, "草稿选的后端必须透传到合成器");
+    }
+
+    /// <summary>草稿没选后端（空）时不能把空串当覆盖值，否则合成器会走到 Auto。</summary>
+    [TestMethod]
+    public async Task 试听后端为空时不覆盖已保存值()
+    {
+        var synth = new RecordingSynth();
+        var settings = new HolderSettings(new AppOptions
+        {
+            Speech = new SpeechOptions { Backend = "Edge" },
+        });
+        await using var service = Create(synth, new PassPlayer(), settings);
+
+        await service.PreviewAsync("你好", new SynthesisOptions(Rate: 1.2), CancellationToken.None);
+
+        Assert.IsNull(synth.Options[0].Backend, "空后端应保持透明，由合成器回落到已保存配置");
+    }
+
+    /// <summary>实际出声的后端要回传给界面：选 Auto 时会沿链降级，用户必须知道真实落点。</summary>
+    [TestMethod]
+    public async Task 试听返回实际出声的后端()
+    {
+        var settings = new HolderSettings(new AppOptions());
+        await using var service = Create(new RecordingSynth(), new PassPlayer(), settings);
+
+        var result = await service.PreviewAsync("你好", new SynthesisOptions(), CancellationToken.None);
+
+        Assert.IsTrue(result.Spoke);
+        Assert.AreEqual("Fake", result.Backend);
     }
 
     private static SpeechService Create(ISpeechSynthesizer synth, IAudioPlayer player, IAppSettings settings) =>

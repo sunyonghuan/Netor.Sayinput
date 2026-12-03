@@ -85,7 +85,7 @@ internal sealed class CachingSpeechSynthesizer : ISpeechSynthesizer
         }
 
         if (cacheable && audio.Format == AudioFormat.WavPcm16)
-            await TryStoreAsync(key, text, audio, cancellationToken).ConfigureAwait(false);
+            await TryStoreAsync(key, text, options, audio, cancellationToken).ConfigureAwait(false);
 
         return audio;
     }
@@ -116,7 +116,16 @@ internal sealed class CachingSpeechSynthesizer : ISpeechSynthesizer
         }
     }
 
-    private async Task TryStoreAsync(string key, string text, SynthesizedAudio audio, CancellationToken cancellationToken)
+    /// <summary>
+    /// 写入缓存。meta 里的 backend 要记“本次实际生效的后端”，
+    /// 而不是配置里那个，否则排查时看到的与实际出声的不一致。
+    /// </summary>
+    private async Task TryStoreAsync(
+        string key,
+        string text,
+        SynthesisOptions options,
+        SynthesizedAudio audio,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -128,7 +137,7 @@ internal sealed class CachingSpeechSynthesizer : ISpeechSynthesizer
 
             var meta = string.Join('\n',
                 "format=WavPcm16",
-                "backend=" + _backend().ToString(),
+                "backend=" + EffectiveBackend(options).ToString(),
                 "created=" + DateTimeOffset.UtcNow.ToString("O"),
                 "text=" + text.Replace("\r", " ").Replace("\n", " "));
             await File.WriteAllTextAsync(MetaPath(key), meta, cancellationToken).ConfigureAwait(false);
@@ -210,7 +219,16 @@ internal sealed class CachingSpeechSynthesizer : ISpeechSynthesizer
             text.Trim(),
             rate.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
             voice ?? string.Empty,
-            _backend().ToString());
+            EffectiveBackend(options).ToString());
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
     }
+
+    /// <summary>
+    /// 本次请求实际生效的后端。单次覆盖优先于已保存配置：
+    /// 试听一定要能试不同后端，否则试哪个都是同一段音频。
+    /// </summary>
+    private SpeechBackendKind EffectiveBackend(SynthesisOptions options) =>
+        string.IsNullOrWhiteSpace(options.Backend)
+            ? _backend()
+            : SpeechBackend.Parse(options.Backend);
 }

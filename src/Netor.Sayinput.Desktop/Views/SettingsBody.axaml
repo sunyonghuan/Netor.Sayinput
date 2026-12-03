@@ -323,6 +323,11 @@
                 <TextBlock Text="{Binding Settings.PreviewMessage}" FontSize="12" TextWrapping="Wrap" Width="344"
                            Foreground="{Binding Chrome.DangerBrush}"
                            IsVisible="{Binding Settings.PreviewFailed}" />
+                <!-- 已出声时改用中灰而不是危险色，并直接报实际后端：
+                     选 CrossPlatform 而降级到在线直连时，不报实际后端用户会以为选项没生效。 -->
+                <TextBlock Text="{Binding Settings.PreviewMessage}" FontSize="12" TextWrapping="Wrap" Width="344"
+                           Foreground="{Binding Chrome.MutedBrush}"
+                           IsVisible="{Binding Settings.PreviewSucceeded}" />
               </StackPanel>
             </controls:SettingRow.Accessory>
           </controls:SettingRow>

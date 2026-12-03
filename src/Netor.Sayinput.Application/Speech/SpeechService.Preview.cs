@@ -15,10 +15,10 @@ public sealed partial class SpeechService
 {
     /// <summary>
     /// 试听。同一时刻只允许一条：后一次调用会先打断前一次。
-    /// 语速、音色为空时回落到已保存配置，便于只改一个字段也能试听。
-    /// 返回 false 表示没有出声，由界面如实提示。
+    /// 语速、音色、后端为空时回落到已保存配置，便于只改一个字段也能试听。
+    /// 返回的 <see cref="PreviewResult.Backend"/> 是实际出声的后端，可能不是用户选的那个（选了 Auto 会沿合成链降级）。
     /// </summary>
-    public async Task<bool> PreviewAsync(
+    public async Task<PreviewResult> PreviewAsync(
         string text,
         SynthesisOptions options,
         CancellationToken cancellationToken)
@@ -26,13 +26,13 @@ public sealed partial class SpeechService
         ArgumentNullException.ThrowIfNull(options);
         var trimmed = text?.Trim() ?? string.Empty;
         if (trimmed.Length == 0)
-            return false;
+            return PreviewResult.Silent;
 
         // 试听也要尊重已保存的播报开关：关掉播报后点试听不该出声。
         if (Volatile.Read(ref _disposed) == 1 || !IsEnabled)
         {
             _logger?.LogInformation("[Speech] 试听被跳过：播报未启用。");
-            return false;
+            return PreviewResult.Silent;
         }
 
         var speech = _settings.Current.Speech;
@@ -41,7 +41,9 @@ public sealed partial class SpeechService
             VoiceName: string.IsNullOrWhiteSpace(options.VoiceName) ? speech.VoiceName : options.VoiceName,
             Rate: options.Rate > 0 ? options.Rate : speech.Rate,
             // 草稿参数不写缓存，避免污染预加载的提示音。
-            Cache: false);
+            Cache: false,
+            // 试听要能试“换了后端会怎样”，所以草稿选的后端必须传下去。
+            Backend: string.IsNullOrWhiteSpace(options.Backend) ? null : options.Backend);
 
         PreviewStop();
 
@@ -64,32 +66,34 @@ public sealed partial class SpeechService
                 _logger?.LogWarning(
                     "[Speech] 试听合成失败（后端 {Backend}，{Elapsed}ms）：'{Text}'",
                     _synthesizer.ActiveBackend, sw.ElapsedMilliseconds, trimmed);
-                return false;
+                return PreviewResult.Silent;
             }
 
             if (audio.Format != AudioFormat.WavPcm16)
             {
                 _logger?.LogWarning("[Speech] 试听音频格式 {Format} 不可播放：'{Text}'", audio.Format, trimmed);
-                return false;
+                return PreviewResult.Silent;
             }
 
             linked.Token.ThrowIfCancellationRequested();
+            // 合成成功后 ActiveBackend 才是真实落点：选 Auto 时可能已降级到别的后端。
+            var backend = _synthesizer.ActiveBackend;
             _logger?.LogInformation(
                 "[Speech] 试听开始：'{Text}'，语速 {Rate}，后端 {Backend}，{Bytes} 字节",
-                trimmed, merged.Rate, _synthesizer.ActiveBackend, audio.Data.Length);
+                trimmed, merged.Rate, backend, audio.Data.Length);
             await _player.PlayAsync(audio, linked.Token).ConfigureAwait(false);
             _logger?.LogInformation("[Speech] 试听结束：'{Text}'", trimmed);
-            return true;
+            return new PreviewResult(true, backend);
         }
         catch (OperationCanceledException)
         {
             // 用户连点或页面切走，属正常路径，不算失败。
-            return false;
+            return PreviewResult.Silent;
         }
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "[Speech] 试听失败：'{Text}'", trimmed);
-            return false;
+            return PreviewResult.Silent;
         }
         finally
         {
