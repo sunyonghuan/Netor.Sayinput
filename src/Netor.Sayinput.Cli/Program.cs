@@ -17,6 +17,8 @@ internal static class Program
             Console.WriteLine("  --crash-test <日志目录>");
             Console.WriteLine("  --crash-check <日志目录>");
             Console.WriteLine("  --config-smoke <验证目录>");
+            Console.WriteLine("无麦克风验证链路：");
+            Console.WriteLine("  " + ReplayCommand.Usage);
             return 0;
         }
 
@@ -26,6 +28,7 @@ internal static class Program
             "--crash-test" => RunCrashTest(args),
             "--crash-check" => RunCrashCheck(args),
             "--config-smoke" => RunConfigSmoke(args),
+            ReplayCommand.Argument => ReplayCommand.Run(args),
             _ => 2,
         };
     }

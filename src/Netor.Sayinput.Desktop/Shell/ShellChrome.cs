@@ -24,6 +24,10 @@ public sealed class ShellChrome : Bindable
     private string _mutedBrush = "#FF6B7684";
     private string _faintBrush = "#FF9AA4B2";
     private string _brandBrush = "#FF14B8A6";
+    private string _brandTextBrush = "#FF0D9488";
+    private string _brandSoftBrush = "#FFECFDF9";
+    private string _successBrush = "#FF228B22";
+    private string _onBrandBrush = "#FFFFFFFF";
     private string _lineBrush = "#FFE2E6EC";
 
     public string CardBrush => _cardBrush;
@@ -62,6 +66,18 @@ public sealed class ShellChrome : Bindable
 
     public string BrandBrush => _brandBrush;
 
+    /// <summary>品牌色的文字版：<see cref="BrandBrush"/> 当文字用对比度不足（浅色底约 2.4:1）。</summary>
+    public string BrandTextBrush => _brandTextBrush;
+
+    /// <summary>品牌色的浅色底：选中行、按下态用这个，不铺满品牌主色。</summary>
+    public string BrandSoftBrush => _brandSoftBrush;
+
+    /// <summary>「成功 / 就绪」的语义色。品牌青不能兼做成功态：一个颜色只表达一个意思。</summary>
+    public string SuccessBrush => _successBrush;
+
+    /// <summary>品牌实心底上的文字。深色主题下品牌变亮，文字不能再纯白。</summary>
+    public string OnBrandBrush => _onBrandBrush;
+
     public string LineBrush => _lineBrush;
 
     public void Apply(bool dark, UiOptions ui)
@@ -91,15 +107,20 @@ public sealed class ShellChrome : Bindable
         Set(ref _navBrush, dark ? "#FF1A2233" : "#FFF7F9FB", nameof(NavBrush));
         Set(ref _inkBrush, dark ? "#FFE2E8F2" : "#FF1F2733", nameof(InkBrush));
         Set(ref _mutedBrush, dark ? "#FFA7B1C2" : "#FF6B7684", nameof(MutedBrush));
-        Set(ref _faintBrush, dark ? "#FF6D7890" : "#FF9AA4B2", nameof(FaintBrush));
         Set(ref _lineBrush, dark ? "#FF2A3346" : "#FFE2E6EC", nameof(LineBrush));
+        // 品牌色的文字版：浅色用 brand-600，深色下品牌变亮，用 brand-300 才读得清。
+        Set(ref _brandTextBrush, dark ? "#FF6EE7D4" : "#FF0D9488", nameof(BrandTextBrush));
+        Set(ref _brandSoftBrush, dark ? "#FF14332F" : "#FFECFDF9", nameof(BrandSoftBrush));
+        // 品牌实心底上的文字：浅色底配白字（约 3.4:1），深色底配深字。
+        Set(ref _onBrandBrush, dark ? "#FF062B27" : "#FFFFFFFF", nameof(OnBrandBrush));
+        // 成功态：浅色用 ok（#228B22），深色要提亮才看得见。
+        Set(ref _successBrush, dark ? "#FF7EE08A" : "#FF228B22", nameof(SuccessBrush));
         Set(ref _cardBrush, high ? card : (dark ? "#FF161D2C" : "#FFFFFFFF"), nameof(CardBrush));
         ShellPalette.Apply(dark);
     }
 
     private void Set(ref string field, string value, string name) => SetField(ref field, value, name);
 }
-
 internal static class ColorText
 {
     public static bool IsDefaultTint(string? tint) =>

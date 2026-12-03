@@ -23,7 +23,8 @@
         <Setter Property="Background" Value="{Binding Chrome.GlassBorder}" />
       </Style>
       <Style Selector="arc|Button:pressed">
-        <Setter Property="Background" Value="{Binding Chrome.BrandBrush}" />
+        <!-- 按下给品牌色的浅色版：直接铺满 BrandBrush 会把深色的图标字滤掉。 -->
+        <Setter Property="Background" Value="{Binding Chrome.BrandSoftBrush}" />
         <Setter Property="Opacity" Value="0.72" />
       </Style>
     </Border.Styles>
@@ -32,17 +33,18 @@
         <Ellipse Width="7" Height="7" Fill="{Binding Chrome.BrandBrush}" VerticalAlignment="Center" IsVisible="{Binding IsWorking}" />
 
         <TextBlock Grid.Column="1" Margin="3,0" VerticalAlignment="Center" FontSize="10" Text="{Binding PanelStatus}" Foreground="{Binding Chrome.HintBrush}" />
+        <!-- 面板底栏是低强调图标动作：Ghost 而不是默认 Primary，否则 hover 会露出主按钮的黑底。 -->
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
-          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding SendCommand}" AutomationProperties.Name="发送" ToolTip.Tip="发送">
+          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Variant="Ghost" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding SendCommand}" AutomationProperties.Name="发送" ToolTip.Tip="发送">
             <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Send}" Size="14" StrokeThickness="1.75" />
           </arc:Button>
-          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding PolishCommand}" AutomationProperties.Name="整理" ToolTip.Tip="整理">
+          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Variant="Ghost" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding PolishCommand}" AutomationProperties.Name="整理" ToolTip.Tip="整理">
             <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="14" StrokeThickness="1.75" />
           </arc:Button>
-          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding ClearCommand}" AutomationProperties.Name="清空" ToolTip.Tip="清空">
+          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Variant="Ghost" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding ClearCommand}" AutomationProperties.Name="清空" ToolTip.Tip="清空">
             <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Trash2}" Size="14" StrokeThickness="1.75" />
           </arc:Button>
-          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding CopyCommand}" AutomationProperties.Name="复制文本" ToolTip.Tip="复制文本">
+          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Variant="Ghost" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding CopyCommand}" AutomationProperties.Name="复制文本" ToolTip.Tip="复制文本">
             <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Copy}" Size="14" StrokeThickness="1.75" />
           </arc:Button>
         </StackPanel>

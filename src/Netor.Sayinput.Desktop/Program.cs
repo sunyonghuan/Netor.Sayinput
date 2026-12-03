@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Microsoft.Extensions.Logging.Abstractions;
 using Netor.Sayinput.Desktop.Composition;
+using Netor.Sayinput.Desktop.Shell;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
@@ -46,7 +47,13 @@ public static class Program
 
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()
-            .UseArc(arc => arc.UseArcControls().WithTheme(theme => theme.Appearance(ArcAppearance.System)))
+            // 品牌色交给 Arc 的 accent 家族：主按钮底色、描边、悬停与焦点环都由它派生，
+            // XAML 里不再手写按钮底色，也就不会出现「品牌色底 + 主题黑边框」这种混搭（05 §9.1）。
+            .UseArc(arc => arc
+                .UseArcControls()
+                .WithTheme(theme => theme
+                    .Appearance(ArcAppearance.System)
+                    .Accent(BrandAccent.Seed)))
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();

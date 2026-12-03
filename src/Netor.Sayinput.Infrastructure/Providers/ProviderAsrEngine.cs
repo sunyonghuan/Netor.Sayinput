@@ -20,16 +20,25 @@ public sealed class ProviderAsrEngine : IAsrEngine
     private readonly ISpeechStreamClient _stream;
     private readonly IAsrEngine? _fallback;
     private readonly ILogger<ProviderAsrEngine> _logger;
+    private readonly TimeProvider _time;
+
+    /// <summary>回落后的首次重试间隔；随后翻倍，上限 <see cref="MaxRetryDelay"/>。</summary>
+    private static readonly TimeSpan MinRetryDelay = TimeSpan.FromSeconds(5);
+
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(60);
 
     private volatile bool _usingFallback;
     private string? _fallbackReason;
+    private DateTimeOffset _retryAt = DateTimeOffset.MinValue;
+    private TimeSpan _retryDelay = MinRetryDelay;
     private int _disposed;
 
     public ProviderAsrEngine(
         IProviderRegistry registry,
         ISpeechStreamClient stream,
         ILogger<ProviderAsrEngine> logger,
-        IAsrEngine? fallback = null)
+        IAsrEngine? fallback = null,
+        TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(stream);
@@ -38,11 +47,8 @@ public sealed class ProviderAsrEngine : IAsrEngine
         _stream = stream;
         _logger = logger;
         _fallback = fallback;
+        _time = time ?? TimeProvider.System;
     }
-
-    /// <summary>最近一次回落原因；恢复供应商后清空。供设置页提示「所选供应商不可用」。</summary>
-    public string? FallbackReason => _fallbackReason;
-
     /// <summary>当前是否在用进程内推理兜底。</summary>
     public bool IsUsingFallback => _usingFallback;
 
@@ -88,6 +94,8 @@ public sealed class ProviderAsrEngine : IAsrEngine
 
         _usingFallback = false;
         _fallbackReason = null;
+        _retryDelay = MinRetryDelay;
+        _retryAt = DateTimeOffset.MinValue;
         _logger.LogInformation("供应商 {Id} 已就绪，转写走适配子进程", provider.Id);
     }
 
@@ -105,9 +113,23 @@ public sealed class ProviderAsrEngine : IAsrEngine
 
         if (_usingFallback)
         {
-            return await TranscribeWithFallbackAsync(samples, biasContext, ct).ConfigureAwait(false);
+            // 回落后不能永久粘在兜底引擎上：供应商恢复后用户不该重启程序才生效。
+            // 到点先重试一次供应商，失败就按退避推后，避免转述时一直重拉起子进程。
+            if (_time.GetUtcNow() < _retryAt)
+            {
+                return await TranscribeWithFallbackAsync(samples, biasContext, ct).ConfigureAwait(false);
+            }
+
+            _logger.LogInformation("转写重试供应商，上一次回落原因：{Reason}", _fallbackReason);
+            await WarmupAsync(ct).ConfigureAwait(false);
+
+            if (_usingFallback)
+            {
+                return await TranscribeWithFallbackAsync(samples, biasContext, ct).ConfigureAwait(false);
+            }
         }
 
+        // 未回落但子进程不在 Ready：会话前再拉一次（覆盖子进程被外部杀掉的情形）。
         if (State != EngineState.Ready)
         {
             await WarmupAsync(ct).ConfigureAwait(false);
@@ -250,9 +272,14 @@ public sealed class ProviderAsrEngine : IAsrEngine
             throw new AsrLoadException(reason);
         }
 
-        _logger.LogWarning("转写回落到进程内推理：{Reason}", reason);
+        _logger.LogWarning("转写回落到进程内推理：{Reason}；{Delay:0} 秒后重试供应商", reason, _retryDelay.TotalSeconds);
         _usingFallback = true;
         _fallbackReason = reason;
+
+        // 退避：供应商刚挂时不反复拉起子进程；后面逐次翻倍、封顶 60 秒，
+        // 这样供应商恢复后最多一分钟内自动重新用上，不需要用户重启。
+        _retryAt = _time.GetUtcNow() + _retryDelay;
+        _retryDelay = TimeSpan.FromTicks(Math.Min(_retryDelay.Ticks * 2, MaxRetryDelay.Ticks));
 
         try
         {

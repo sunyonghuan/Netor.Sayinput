@@ -10,7 +10,8 @@
       <TextBlock Text="{Binding Title, ElementName=Root}" FontSize="13" Foreground="{Binding Chrome.InkBrush}" />
       <TextBlock Text="{Binding Hint, ElementName=Root}" FontSize="12" Foreground="{Binding Chrome.FaintBrush}"
                  IsVisible="{Binding Hint, ElementName=Root, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" />
-      <TextBlock Text="{Binding Key, ElementName=Root}" FontSize="12" Foreground="{Binding Chrome.BrandBrush}"
+      <!-- 配置键名是文字，用品牌色的文字版而不是 BrandBrush：后者在浅色底上对比度只有约 2.4:1。 -->
+      <TextBlock Text="{Binding Key, ElementName=Root}" FontSize="12" Foreground="{Binding Chrome.BrandTextBrush}"
                  FontFamily="Consolas"
                  IsVisible="{Binding Key, ElementName=Root, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
     </StackPanel>

@@ -14,6 +14,7 @@ public sealed partial class SettingsViewModel : Bindable
     private readonly IAppSettings _settings;
     private readonly IAudioSource _audio;
     private readonly AsrOptions _startupAsr;
+    private readonly IAudioCapture? _capture;
     private readonly PolishOptions _startupPolish;
     private readonly IGlobalHotkey _hotkey;
     private readonly IAutostart _autostart;
@@ -36,10 +37,11 @@ public sealed partial class SettingsViewModel : Bindable
     private bool _listeningForHotkey;
     private string? _captureHint;
 
-    public SettingsViewModel(IAppSettings settings, IAudioSource audio, IGlobalHotkey hotkey, IAutostart autostart, IComputeDeviceProbe computeDevices, AsrOptions startupAsr, IInferenceHost? host, IStaticTermStore staticTerms, ProviderSettingsViewModel? providers = null, IOnlineModelCatalog? models = null)
+    public SettingsViewModel(IAppSettings settings, IAudioSource audio, IGlobalHotkey hotkey, IAutostart autostart, IComputeDeviceProbe computeDevices, AsrOptions startupAsr, IInferenceHost? host, IStaticTermStore staticTerms, ProviderSettingsViewModel? providers = null, IOnlineModelCatalog? models = null, IAudioCapture? capture = null)
     {
         _settings = settings;
         _audio = audio;
+        _capture = capture;
         _hotkey = hotkey;
         _autostart = autostart;
         _computeDevices = computeDevices;
@@ -305,6 +307,8 @@ public sealed partial class SettingsViewModel : Bindable
         try
         {
             var previous = _settings.Current.Autostart;
+            // 保存会就地替换 Current，所以「旧设备」必须在写盘前取，否则比较永远相等。
+            var previousDevice = _settings.Current.Audio.InputDevice ?? "";
             var next = Draft.ToOptions(_settings.Current);
 
             // 线上整理没填齐时不能写盘：否则重启后引擎拿不到地址与 Key，整理、提词、提醒解析一起失效。
@@ -316,6 +320,7 @@ public sealed partial class SettingsViewModel : Bindable
             }
 
             await _settings.SaveAsync(next, CancellationToken.None).ConfigureAwait(true);
+            await ApplyInputDeviceAsync(previousDevice, next.Audio.InputDevice ?? "").ConfigureAwait(true);
             var applied = _autostart.Apply(next.Autostart);
             if (!applied.Succeeded)
             {
@@ -343,5 +348,35 @@ public sealed partial class SettingsViewModel : Bindable
         {
             SaveFailed = true;
         }
+    }
+
+    /// <summary>
+    private async Task ApplyInputDeviceAsync(string previousDevice, string wanted)
+    {
+        if (_capture is null)
+        {
+            return;
+        }
+
+        if (string.Equals(previousDevice, wanted, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        try
+        {
+            await _capture.SwitchDeviceAsync(
+                string.IsNullOrWhiteSpace(wanted) ? null : wanted,
+                CancellationToken.None).ConfigureAwait(true);
+            _deviceSwitchFailed = false;
+        }
+        catch (Exception)
+        {
+            // 切不过去不能让保存失败：配置已经落盘，采集泵会按退避重试并在恢复后自动接上。
+            _deviceSwitchFailed = true;
+        }
+
+        DropDevices(LoadDevices());
+        OnPropertyChanged(nameof(DeviceSwitchFailed));
     }
 }

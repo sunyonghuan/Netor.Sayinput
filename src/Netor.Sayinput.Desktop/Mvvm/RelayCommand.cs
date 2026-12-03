@@ -36,7 +36,13 @@ public sealed class AsyncRelayCommand : ICommand
 
     public bool CanExecute(object? parameter) => !_busy;
 
-    public async void Execute(object? parameter)
+    public async void Execute(object? parameter) => await ExecuteAsync(parameter).ConfigureAwait(true);
+
+    /// <summary>
+    /// 与 <see cref="Execute"/> 同一条路径，但可以 await。
+    /// 界面用 Execute 即发即忘，测试需要知道保存真做完了才能断言。
+    /// </summary>
+    public async Task ExecuteAsync(object? parameter)
     {
         if (_busy)
         {

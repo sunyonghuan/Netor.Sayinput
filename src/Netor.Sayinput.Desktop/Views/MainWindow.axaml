@@ -77,10 +77,11 @@
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="12" Margin="0,12,0,0"
                     IsVisible="{Binding ShowSaveButton}">
-          <!-- 原型里主按钮是品牌色实心，Arc 默认主按钮是黑底；这里显式取品牌色，跟着深浅色主题走。 -->
+          <!-- 主按钮就是 Arc 的 Primary：底色、描边、悬停与焦点环都来自 accent 家族。
+               以前手工写 Background 覆盖品牌色，只盖住底色、盖不住主题自带的 BorderBrush，
+               于是出现「品牌青底 + 纯黑描边」这种不属于任何配色体系的按钮（05 §9.1）。 -->
           <arc:Button Content="保存"
-                      Background="{Binding Chrome.BrandBrush}"
-                      Foreground="#FFFFFFFF"
+                      Variant="Primary"
                       Command="{Binding Settings.SaveCommand}"
                       AutomationProperties.Name="保存设置" />
           <TextBlock Text="{Binding Settings.SaveFailedText}" IsVisible="{Binding Settings.SaveFailed}" Foreground="{Binding Chrome.DangerBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />

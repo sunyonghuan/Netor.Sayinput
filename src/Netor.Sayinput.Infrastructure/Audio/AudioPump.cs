@@ -33,6 +33,10 @@ public sealed class AudioPump
     private long _reportedDrops;
     private bool _deviceMissingReported;
 
+    /// <summary>设备缺失时上报给界面的提示。只在故障段首次与恢复后各报一次，不刷屏。</summary>
+    private static readonly TimeSpan DeviceMissingWarnDuration = TimeSpan.FromSeconds(8);
+
+
     public AudioPump(AudioCapture capture, ISpeechSegmenter segmenter, IPipelineEventIngress events)
         : this(capture, segmenter, events, null)
     {
@@ -164,6 +168,11 @@ public sealed class AudioPump
                 {
                     _deviceMissingReported = true;
                     _logger?.LogWarning(ex, "[AudioPump] 没有可用的录音设备，暂停重试直到设备恢复。");
+                    // 只写日志的话用户看到的是卡在「正在说话…」而不知道原因（FR-AUDIO-09）。
+                    // 同一故障段只报一次，恢复后 _deviceMissingReported 会被复位。
+                    _events.TryPost(new WarningRaisedEvent(
+                        AudioWarnings.DeviceMissing,
+                        DeviceMissingWarnDuration));
                 }
 
                 return;
@@ -174,6 +183,15 @@ public sealed class AudioPump
                 ex,
                 "[AudioPump] 采集重启失败，{Delay:0} 秒后再试。",
                 _backoff.Delay.TotalSeconds);
+            if (!_deviceMissingReported)
+            {
+                // 设备还在但打不开（被独占、权限、驱动异常）：和「设备不在」是不同的原因，
+                // 用户要能做的是去关其它占用程序，不是找麦克风。
+                _deviceMissingReported = true;
+                _events.TryPost(new WarningRaisedEvent(
+                    AudioWarnings.DeviceOpenFailed,
+                    DeviceMissingWarnDuration));
+            }
         }
         finally
         {

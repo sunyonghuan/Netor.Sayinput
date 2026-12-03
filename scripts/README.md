@@ -91,6 +91,28 @@
   脚本会区分「注册表 ACTIVE 条目数」与「应用实际枚举到的端点数」：两者不一致时提示当前可能是远程桌面会话且未开麦克风重定向（mstsc → 本地资源 → 远程音频 → 录音）。
 - **采集线程异常退出**：旧版本会打印每秒一条的 `0x80070490` ERROR；当前版本只在 `WASAPI 采集线程异常退出` 时给出该项提示。
 
+## 无麦克风的链路验证（`Netor.Sayinput.Cli --replay-wav`）
+
+不是脚本，是 CLI 子命令。没有录音端点时用它验证「采集之后」的整条链路：门控 → 入队 → VAD 切句 → 转写 → 过滤 → 整理。回放源按真实时间节奏推块，切句器与门控都是生产实例，唯一被替换的是采样来源。
+
+前置条件：.NET 10 SDK；`models/` 下的 ASR GGUF、mmproj、`silero_vad.onnx`（整理另需 `polish_lora`）；一个 16 位 PCM WAV。
+
+参数：WAV 路径（必填，只接受一个）；`--polish <Light\|Deep\|Mail\|GenZ\|Tech\|Spec\|Review>`（默认不整理）；`--install <目录>`（默认可执行文件目录）；`--user-data <目录>`（默认 `%LOCALAPPDATA%\Sayinput`）；`--timeout <秒>`（默认 900）；`--verbose`。
+
+执行目录：`src/`。强制进程内推理，HTTP 与供应商会被换回 `InProcess`，避免把外部进程的不确定性叠进调试路径。
+
+```powershell
+cd E:\Netor.me\Netor.Sayinput\src
+dotnet run --project Netor.Sayinput.Cli -c Debug --no-build -- --replay-wav ..\.tmp\moss\speech.wav --install .. --timeout 900
+```
+
+退出码：`0` 至少一段转写成功；`1` 切出段但全被过滤；`2` 参数或 WAV 文件错误；`3` 引擎失败或超时；`4` 一段都没切出（通常是 VAD 阈值或门控的问题，不能当通过）。
+
+实际跑通的例子（4.86 秒样本，Vulkan 后端）：原文「今天下午三点开会，记得带上季度报告。」，加 `--polish Light` 整理为「今天下午3点开会，记得带上季度报告。」。
+
+它不覆盖回填注入：那一步需要前台输入框。
+
+
 ## 使用方式
 
 无可用命令。规范要求所有脚本文档化以下内容，新建脚本时必须一并写入本节：

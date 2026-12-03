@@ -16,8 +16,9 @@
                MaxWidth="424"
                AutomationProperties.Name="确认说明" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
-      <arc:Button Content="取消" Click="Cancel_Click" AutomationProperties.Name="取消" />
-      <arc:Button Content="确认" Click="Confirm_Click" AutomationProperties.Name="确认" />
+      <!-- 一个面只留一个 Primary：确认才是主操作，取消降到 Secondary（05 §9.1）。 -->
+      <arc:Button Content="取消" Variant="Secondary" Click="Cancel_Click" AutomationProperties.Name="取消" />
+      <arc:Button Content="确认" Variant="Primary" Click="Confirm_Click" AutomationProperties.Name="确认" />
     </StackPanel>
   </StackPanel>
 </arc:ArcWindow>

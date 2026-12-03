@@ -19,9 +19,10 @@
       <Border Width="72" Height="4" CornerRadius="2" Background="#D7DDE3" IsVisible="{Binding !ShowStep3}" />
     </StackPanel>
     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,20,0,0">
-      <arc:Button Content="上一步" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}" AutomationProperties.Name="上一步" />
-      <arc:Button Content="跳过" Command="{Binding SkipCommand}" AutomationProperties.Name="跳过引导" />
-      <arc:Button Content="{Binding NextLabel}" Command="{Binding NextCommand}" AutomationProperties.Name="下一步" />
+      <!-- 同一个面只能有一个 Primary：下一步是主操作，上一步与跳过降为 Secondary（05 §9.1）。 -->
+      <arc:Button Content="上一步" Variant="Secondary" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}" AutomationProperties.Name="上一步" />
+      <arc:Button Content="跳过" Variant="Secondary" Command="{Binding SkipCommand}" AutomationProperties.Name="跳过引导" />
+      <arc:Button Content="{Binding NextLabel}" Variant="Primary" Command="{Binding NextCommand}" AutomationProperties.Name="下一步" />
     </StackPanel>
     <StackPanel Spacing="8">
       <TextBlock Text="{Binding Title}" FontSize="20" />

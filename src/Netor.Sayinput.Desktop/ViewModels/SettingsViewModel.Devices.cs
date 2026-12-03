@@ -11,6 +11,10 @@ public sealed partial class SettingsViewModel
 {
     private bool _noInputDevice;
     private bool _noDefaultInputDevice;
+    private bool _deviceSwitchFailed;
+
+    /// <summary>上一次保存切换输入设备是否失败。配置已经落盘，采集泵会自己重试。</summary>
+    public bool DeviceSwitchFailed => _deviceSwitchFailed;
 
     /// <summary>系统一个录音端点都没有：多半是没插麦克风，或被隐私设置禁用。</summary>
     public bool NoInputDevice => _noInputDevice;
@@ -25,7 +29,11 @@ public sealed partial class SettingsViewModel
     public bool HasInputDeviceHint => InputDeviceHint.Length > 0;
 
     /// <summary>重新枚举设备。用户插上麦克风后不需要重启软件。</summary>
-    public void RescanDevices() => DropDevices(LoadDevices());
+    public void RescanDevices()
+    {
+        _deviceSwitchFailed = false;
+        DropDevices(LoadDevices());
+    }
 
     private void DropDevices(IReadOnlyList<AudioDevice> devices)
     {

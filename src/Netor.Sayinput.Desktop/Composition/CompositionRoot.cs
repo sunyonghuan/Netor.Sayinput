@@ -100,7 +100,9 @@ public static class CompositionRoot
             sp.GetService<IInferenceHost>(),
             sp.GetRequiredService<IStaticTermStore>(),
             sp.GetRequiredService<ProviderSettingsViewModel>(),
-            sp.GetService<IOnlineModelCatalog>()));
+            sp.GetService<IOnlineModelCatalog>(),
+            // 输入设备即存即生效：没注入采集器就只能等重启，用户会以为选了没用。
+            sp.GetRequiredService<IAudioCapture>()));
         services.AddSingleton(sp => new ShellViewModel(
             sp.GetRequiredService<AppStateMachine>(),
             sp.GetRequiredService<ITextBufferService>(),
