@@ -72,7 +72,7 @@ internal sealed class WaylandPortalKeySource : KeyEdgeSourceBase
                 "CreateSession",
                 "a{sv}",
                 EmptyOptions());
-            var session = DBusWriter.ReadObjectPath(created);
+            var session = DBusWriter.ReadObjectPath(created.Body);
             if (session.Length == 0)
             {
                 Fail("Wayland 门户没有返回会话");

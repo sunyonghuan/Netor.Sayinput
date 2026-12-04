@@ -71,4 +71,24 @@ public sealed class ShellPagesOutputHintTests
 
         StringAssert.Contains(hint, "日志");
     }
+
+    [TestMethod]
+    public void 门户未授权时指出要去系统弹窗允许()
+    {
+        var hint = ShellPages.OutputHint(InjectOutcome.PortalPermissionRequired, copied: true);
+
+        StringAssert.Contains(hint, "授权");
+        StringAssert.Contains(hint, "已复制");
+    }
+
+    [TestMethod]
+    public void 门户未授权与发送失败的文案不同()
+    {
+        // 两者修法完全不同：前者去授权，后者查桌面环境。共用一句就无法指导用户。
+        var portal = ShellPages.OutputHint(InjectOutcome.PortalPermissionRequired, copied: false);
+        var send = ShellPages.OutputHint(InjectOutcome.SendInputFailed, copied: false);
+
+        Assert.AreNotEqual(portal, send);
+        StringAssert.Contains(portal, "Wayland");
+    }
 }

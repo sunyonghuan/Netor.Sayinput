@@ -302,13 +302,14 @@ internal sealed class ConfigFile : IDisposable
         string? endpoint = "wss://127.0.0.1:9/realtime",
         string? apiKey = "sk-test-not-a-real-key",
         string? model = "moss-live-1.0",
-        int? drainTimeoutMs = 800) =>
-        WriteContent(Build(endpoint, apiKey, model, drainTimeoutMs));
+        int? drainTimeoutMs = 800,
+        bool? trace = null) =>
+        WriteContent(Build(endpoint, apiKey, model, drainTimeoutMs, trace));
 
     /// <summary>写一份原始文本（用于损坏 JSON 场景）。</summary>
     public static ConfigFile WriteRaw(string content) => WriteContent(content);
 
-    private static string Build(string? endpoint, string? apiKey, string? model, int? drainTimeoutMs)
+    private static string Build(string? endpoint, string? apiKey, string? model, int? drainTimeoutMs, bool? trace)
     {
         var payload = new Dictionary<string, object>();
 
@@ -330,6 +331,11 @@ internal sealed class ConfigFile : IDisposable
         if (drainTimeoutMs is not null)
         {
             payload["drainTimeoutMs"] = drainTimeoutMs.Value;
+        }
+
+        if (trace is not null)
+        {
+            payload["traceUpstream"] = trace.Value;
         }
 
         return JsonSerializer.Serialize(payload);

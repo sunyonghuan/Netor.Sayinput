@@ -261,10 +261,6 @@ public sealed class AudioReplayRunner
         }
     }
 
-    private static float[] Resample(float[] source, int sourceRate, int targetRate)
-    {
-        var target = new List<float>((source.Length * targetRate / sourceRate) + 1);
-        AudioResampler.AppendMono(target, source, sourceRate, targetRate);
-        return [.. target];
-    }
+    private static float[] Resample(float[] source, int sourceRate, int targetRate) =>
+        ((ReadOnlySpan<float>)source).ResampleMono(sourceRate, targetRate);
 }

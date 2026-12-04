@@ -71,20 +71,26 @@ public static class Program
     /// 双层标题栏的修法：ArcWindow 默认把客户区伸进装饰区并自绘 Arc 标题栏，
     /// 而 X11 后端的 <c>X11PlatformOptions.EnableDrawnDecorations</c> 默认是 null，
     /// 即「Avalonia 不接管装饰」，窗口管理器仍会画一层系统标题栏，于是出现两层。
-    /// 打开该开关后由 Avalonia 接管装饰，ArcWindow 的空装饰主题（s_noDrawnDecorations）生效，
-    /// 只留 Arc 自己画的那一条。Arc 文档对 IsTitleBarVisible 的说明也要求两者成对处理。
+    /// <para>
+    /// 默认策略是打开该开关（由 Avalonia 接管装饰），ArcWindow 的空装饰主题生效，
+    /// 只留 Arc 自己画的那一条。但各家窗口管理器的 CSD 支持程度不一致，
+    /// 所以策略可由 <c>SAYINPUT_X11_CSD</c> 改为交回窗口管理器——真机发现仍然双层时不用重新编译。
+    /// </para>
+    /// <para>
     /// 单独一个 NoInlining 方法：<c>X11PlatformOptions</c> 在 Avalonia.X11 程序集里，
     /// Windows/macOS 的发布产物可能不带它，不能让 JIT 在非 Linux 平台上解析这个类型。
-    /// <para>
-    /// Avalonia 12.1.6 把这个开关标为实验性（AVALONIA_X11_CSD）。当前仓库把警告当错误，
-    /// 所以只能就地关闭该诊断：去掉它 Linux 上就退回双层标题栏，这是已知取舍。
+    /// Avalonia 12.1.6 把这个开关标为实验性（AVALONIA_X11_CSD），仓库把警告当错误，故就地关闭该诊断。
     /// </para>
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static AppBuilder ApplyLinuxPlatform(AppBuilder builder)
     {
 #pragma warning disable AVALONIA_X11_CSD
-        return builder.With(new X11PlatformOptions { EnableDrawnDecorations = true });
+        var mode = X11DecorationPolicy.Current();
+        return builder.With(new X11PlatformOptions
+        {
+            EnableDrawnDecorations = X11DecorationPolicy.UsesDrawnDecorations(mode),
+        });
 #pragma warning restore AVALONIA_X11_CSD
     }
 

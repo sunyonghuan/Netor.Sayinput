@@ -30,6 +30,9 @@ internal sealed record MossConfig
     /// <summary>发出 <c>SessionEnd</c> 后等待上游终稿的上限；超时用最后一个快照收尾。</summary>
     public int DrainTimeoutMs { get; init; } = DefaultDrainTimeoutMs;
 
+    /// <summary>是否把上游报文写进 stderr。默认关闭，只在排查协议问题时打开。</summary>
+    public bool TraceUpstream { get; init; }
+
     /// <summary>当前模型是否属于已知不接受实时控制事件的模型族。</summary>
     public bool UsesUnsupportedModel => RealtimeModels.IsKnownUnsupported(Model);
 
@@ -48,7 +51,7 @@ internal sealed record MossConfig
     }
 
     /// <summary>
-    /// 读取并校验配置。失败时返回面向用户的原因，**不含任何配置值**（03 §9 硬性约定 9）。
+    /// 读取并校验配置。失败时返回面向用户的原因，<b>不含任何配置值</b>（03 §9 硬性约定 9）。
     /// </summary>
     /// <param name="validateModel">
     /// 为 false 时跳过模型兼容性校验。只有 <c>models</c> 命令这么用：用户正是因为模型选错才要拉列表，
@@ -84,6 +87,7 @@ internal sealed record MossConfig
             var model = ReadString(root, "model") ?? DefaultModel;
             var instructions = ReadString(root, "instructions") ?? DefaultInstructions;
             var drain = ReadInt(root, "drainTimeoutMs") ?? DefaultDrainTimeoutMs;
+            var trace = ReadBool(root, "traceUpstream") ?? false;
 
             if (string.IsNullOrWhiteSpace(apiKey))
             {
@@ -113,6 +117,9 @@ internal sealed record MossConfig
 
             var drainTimeout = Math.Clamp(drain, MinDrainTimeoutMs, MaxDrainTimeoutMs);
 
+            // 追踪开关随配置生效：会话建立时读一次，重连沿用同一份配置。
+            UpstreamTrace.Apply(trace);
+
             return (new MossConfig
             {
                 Endpoint = endpoint,
@@ -120,6 +127,7 @@ internal sealed record MossConfig
                 Model = model,
                 Instructions = instructions,
                 DrainTimeoutMs = drainTimeout,
+                TraceUpstream = trace,
             }, null);
         }
     }
@@ -140,6 +148,22 @@ internal sealed record MossConfig
         {
             JsonValueKind.Number when value.TryGetInt32(out var number) => number,
             JsonValueKind.String when int.TryParse(value.GetString(), out var parsed) => parsed,
+            _ => null,
+        };
+    }
+
+    private static bool? ReadBool(JsonElement root, string key)
+    {
+        if (!root.TryGetProperty(key, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.String when bool.TryParse(value.GetString(), out var parsed) => parsed,
             _ => null,
         };
     }

@@ -78,6 +78,17 @@
       "default": 2500,
       "help": "松开后等待服务端终稿的毫秒数；超时用最后一次快照收尾",
       "constraints": { "min": 500, "max": 8000 }
+    },
+    {
+      "key": "traceUpstream",
+      "label": "记录上游报文",
+      "type": "bool",
+      "group": "高级",
+      "order": 20,
+      "required": false,
+      "advanced": true,
+      "default": false,
+      "help": "开启后把上下行报文写入子进程 stderr（不含 API Key），用于排查协议类报错"
     }
   ],
   "commands": [

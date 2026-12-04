@@ -40,6 +40,10 @@ public static class ShellPages
             "剪贴板不可用，文本没能复制。Linux 需要安装 wl-clipboard 或 xclip。",
         Netor.Sayinput.Domain.Models.InjectOutcome.CancelledBeforeDispatch => "发送已取消。",
         Netor.Sayinput.Domain.Models.InjectOutcome.NothingToSend => "缓冲里没有可发送的文字。",
+        Netor.Sayinput.Domain.Models.InjectOutcome.PortalPermissionRequired when copied =>
+            "Wayland 需要授权「远程输入」才能自动粘贴。文本已复制到剪贴板，请手动粘贴，或在系统弹窗里允许后重试。",
+        Netor.Sayinput.Domain.Models.InjectOutcome.PortalPermissionRequired =>
+            "Wayland 需要授权「远程输入」才能自动粘贴；文本也没能复制，请检查剪贴板工具。",
         _ when copied => "自动粘贴不可用，文本已复制到剪贴板，请手动粘贴。",
         _ => "发送失败，请手动复制。",
     };

@@ -15,6 +15,9 @@ internal sealed unsafe class WasapiCaptureSession : IDisposable
     private readonly int _sourceRate;
     private readonly List<float> _pending = [];
 
+    /// <summary>跨包保留相位与前瞻采样：每包各自从 0 重算会让包边界重复计点、末尾出现台阶。</summary>
+    private readonly AudioResampler _resampler;
+
     public int SampleRate => _targetRate;
 
     private WasapiCaptureSession(nint client, nint capture, int channels, int bits, bool floating, int sourceRate)
@@ -26,6 +29,7 @@ internal sealed unsafe class WasapiCaptureSession : IDisposable
         _floating = floating;
         _targetRate = 16000;
         _sourceRate = sourceRate < 1 ? _targetRate : sourceRate;
+        _resampler = new AudioResampler(_sourceRate, _targetRate);
         WasapiInterop.ThrowOnFailure(WasapiInterop.AudioClient.Start(_client));
     }
 
@@ -277,7 +281,7 @@ internal sealed unsafe class WasapiCaptureSession : IDisposable
             mono[i] = sum / _channels;
         }
 
-        AudioResampler.AppendMono(_pending, mono, _sourceRate, _targetRate);
+        _resampler.Append(_pending, mono);
     }
 
     private float ReadSample(nint address)

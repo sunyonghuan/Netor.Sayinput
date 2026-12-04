@@ -1,66 +1,122 @@
-using System.Runtime.InteropServices;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Infrastructure.Platform.Injection;
 
-/// <summary>X11 用 XTest 发送 Ctrl+V。Wayland 没有显示连接时返回未派发，交给复制降级。</summary>
-public sealed partial class LinuxTextInjector : ITextInjector
+/// <summary>
+/// Linux 注入器：按会话类型选通道。
+/// <list type="bullet">
+/// <item>X11（或 Wayland 下同时有可用 DISPLAY）：XTest 合成 Ctrl+V，最轻量。</item>
+/// <item>纯 Wayland：走 xdg-desktop-portal 的 RemoteDesktop，这是唯一能进原生 Wayland 窗口的通道。</item>
+/// </list>
+/// <para>
+/// 必须区分「没有权限注入」与「找不到目标窗口」：报 TargetNotFound 会把用户引去查焦点，
+/// 而真正原因往往是 Wayland 没有远程输入授权。
+/// </para>
+/// </summary>
+internal sealed class LinuxTextInjector : ITextInjector
 {
+    private readonly WaylandTextInjector _portal;
+
+    public LinuxTextInjector(WaylandTextInjector? portal = null) =>
+        _portal = portal ?? new WaylandTextInjector();
+
+    /// <summary>X11 与 Wayland 都靠剪贴板 + 粘贴快捷键，注入器自己不承载文本。</summary>
     public bool RequiresClipboardForDeferredPaste => true;
 
-    public Task<InjectResult> InjectAsync(
+    /// <summary>Wayland 会话判定：有 WAYLAND_DISPLAY 或 XDG_SESSION_TYPE=wayland。</summary>
+    internal static bool IsWaylandSession() =>
+        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+        || string.Equals(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 有 DISPLAY 就有 XWayland，能覆盖 X11 客户端；纯 Wayland 客户端收不到 XTest 事件。
+    /// 因此先试门户，门户不可用且存在 DISPLAY 时再补一次 XTest。
+    /// </summary>
+    internal static bool CanUseX11() =>
+        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"));
+
+    public async Task<InjectResult> InjectAsync(
         string text,
         ClipboardWriteReceipt? clipboardReceipt,
         InjectOptions options,
         CancellationToken ct)
     {
-        _ = text;
-        _ = clipboardReceipt;
-        _ = options;
         ct.ThrowIfCancellationRequested();
+
         if (!OperatingSystem.IsLinux())
         {
-            return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.SendInputFailed, "Linux injector unavailable."));
+            return InjectResult.NotDispatched(InjectOutcome.SendInputFailed, "Linux injector unavailable.");
         }
 
+        // 纯 Wayland 优先门户：XWayland 的 XTest 进不了原生 Wayland 窗口。
         if (IsWaylandSession())
         {
-            // 语义必须准确：这里不是「找不到目标窗口」，而是「无法注入」。
-            // 报 TargetNotFound 会把用户引去查焦点，而真正的原因是 Wayland 禁止合成按键，
-            // 面板于是显示“找不到目标输入框”，与实际原因完全不一致。
-            return Task.FromResult(InjectResult.NotDispatched(
-                InjectOutcome.SendInputFailed,
-                "Wayland session: key injection is not permitted without a portal/libei session."));
+            var viaPortal = await _portal.InjectAsync(text, clipboardReceipt, options, ct).ConfigureAwait(false);
+            if (viaPortal.Outcome == InjectOutcome.Succeeded)
+            {
+                return viaPortal;
+            }
+
+            // 门户失败但存在 XWayland 时再试一次：部分桌面把焦点窗口跑在 XWayland 里。
+            if (!CanUseX11())
+            {
+                return viaPortal;
+            }
+
+            try
+            {
+                var viaX11 = SendChord(X11KeySender.ControlLeft, X11KeySender.V);
+                return viaX11.Outcome == InjectOutcome.Succeeded ? viaX11 : viaPortal;
+            }
+            catch (DllNotFoundException)
+            {
+                // X11 库不在也正常：这里只是末次尝试，保留门户给出的原因更有指导性。
+                return viaPortal;
+            }
         }
 
         try
         {
-            return Task.FromResult(SendChord(0xffe3, 0x0076));
+            return SendChord(X11KeySender.ControlLeft, X11KeySender.V);
         }
         catch (DllNotFoundException)
         {
-            return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.SendInputFailed, "X11 keyboard library unavailable."));
+            return InjectResult.NotDispatched(
+                InjectOutcome.SendInputFailed,
+                "缺少 libX11/libXtst：请安装 libx11-6 与 libxtst6。");
         }
     }
-
-    /// <summary>Wayland 会话判定：有 WAYLAND_DISPLAY 或 XDG_SESSION_TYPE=wayland。</summary>
-    private static bool IsWaylandSession() =>
-        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
-        || string.Equals(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase);
 
     public Task<bool> SendEnterAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult(SendTap(0xff0d));
+        if (IsWaylandSession())
+        {
+            return _portal.SendEnterAsync(ct);
+        }
+
+        using var sender = X11KeySender.TryOpen();
+        return Task.FromResult(sender is not null && sender.Tap(X11KeySender.Return));
     }
 
     public Task SendBackspaceAsync(int count, CancellationToken ct)
     {
+        if (IsWaylandSession())
+        {
+            return _portal.SendBackspaceAsync(count, ct);
+        }
+
+        using var sender = X11KeySender.TryOpen();
+        if (sender is null)
+        {
+            return Task.CompletedTask;
+        }
+
         for (var i = 0; i < count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            SendTap(0xff08);
+            sender.Tap(X11KeySender.BackSpace);
         }
 
         return Task.CompletedTask;
@@ -73,68 +129,21 @@ public sealed partial class LinuxTextInjector : ITextInjector
         return Task.FromResult(false);
     }
 
+    /// <summary>清掉门户的授权拒绝冷却，下一次注入会重新弹系统授权窗。</summary>
+    public void ResetPortalAuthorization() => _portal.ResetAuthorization();
+
     private static InjectResult SendChord(uint modifier, uint key)
     {
-        var display = XOpenDisplay(0);
-        if (display == 0) return InjectResult.NotDispatched(InjectOutcome.TargetNotFound);
-        try
+        using var sender = X11KeySender.TryOpen();
+        if (sender is null)
         {
-            var ctrl = XKeysymToKeycode(display, modifier);
-            var v = XKeysymToKeycode(display, key);
-            if (ctrl == 0 || v == 0 || XTestFakeKeyEvent(display, ctrl, 1, 0) == 0)
-                return InjectResult.NotDispatched(InjectOutcome.SendInputFailed);
-            var keyDown = XTestFakeKeyEvent(display, v, 1, 0) != 0;
-            var keyUp = !keyDown || XTestFakeKeyEvent(display, v, 0, 0) != 0;
-            var ctrlUp = XTestFakeKeyEvent(display, ctrl, 0, 0) != 0;
-            XFlush(display);
-            return keyDown && keyUp && ctrlUp ? InjectResult.PasteDispatched : InjectResult.Unknown("Partial Ctrl+V dispatch.");
+            return InjectResult.NotDispatched(
+                InjectOutcome.TargetNotFound,
+                "没有可用的 X11 显示连接（DISPLAY 未设置或无法打开）。");
         }
-        finally
-        {
-            XCloseDisplay(display);
-        }
+
+        return sender.Chord(modifier, key)
+            ? InjectResult.PasteDispatched
+            : InjectResult.Unknown("Partial Ctrl+V dispatch.");
     }
-
-    private static bool SendTap(uint keysym) => Send(keysym, 1) && Send(keysym, 0);
-
-    private static bool Send(uint keysym, int press)
-    {
-        var display = XOpenDisplay(0);
-        if (display == 0)
-        {
-            return false;
-        }
-
-        try
-        {
-            var code = XKeysymToKeycode(display, keysym);
-            if (code == 0)
-            {
-                return false;
-            }
-
-            XTestFakeKeyEvent(display, code, press, 0);
-            XFlush(display);
-            return true;
-        }
-        finally
-        {
-            XCloseDisplay(display);
-        }
-    }
-
-    [LibraryImport("libX11.so.6")]
-    private static partial nint XOpenDisplay(nint name);
-
-    [LibraryImport("libX11.so.6")]
-    private static partial int XCloseDisplay(nint display);
-
-    [LibraryImport("libX11.so.6")]
-    private static partial int XFlush(nint display);
-
-    [LibraryImport("libX11.so.6")]
-    private static partial byte XKeysymToKeycode(nint display, uint keysym);
-
-    [LibraryImport("libXtst.so.6")]
-    private static partial int XTestFakeKeyEvent(nint display, uint keycode, int isPress, ulong delay);
 }
