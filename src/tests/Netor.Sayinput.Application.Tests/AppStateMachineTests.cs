@@ -128,6 +128,9 @@ public sealed class AppStateMachineTests
         }
 
         yield return ("TC-SM-52", AppState.Warming, new WarmupStartedEvent(42), AppState.Warming, "", false);
+        // 收尾必须永远可达：Faulted 以前没有任何出边，一旦落到故障态托盘「退出」和命令词「退出」全部失效。
+        yield return ("TC-SM-53", AppState.Faulted, quit, AppState.Stopping, "BeginShutdown", false);
+        yield return ("TC-SM-54", AppState.Bootstrapping, quit, AppState.Stopping, "BeginShutdown", false);
     }
 
     [TestMethod]

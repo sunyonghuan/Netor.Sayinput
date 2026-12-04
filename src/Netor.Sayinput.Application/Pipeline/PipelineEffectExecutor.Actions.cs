@@ -59,7 +59,7 @@ public sealed partial class PipelineEffectExecutor
         {
             _logger.LogWarning("[Executor] Inject: no content to inject");
             Post(new InjectFailedEvent(
-                InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "没有可回填的文本。"),
+                InjectResult.NotDispatched(InjectOutcome.NothingToSend, "没有可回填的文本。"),
                 effect.RequestId));
             return;
         }

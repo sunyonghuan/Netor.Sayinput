@@ -6,6 +6,6 @@ namespace Netor.Sayinput.Domain.Events;
 public sealed record IdleTimeoutEvent(string Reason) : PipelineEvent
 {
     public override AppStateSnapshot Apply(AppStateSnapshot snapshot) =>
-        snapshot with { IsSpeaking = false };
+        snapshot with { IsSpeaking = false, TranscriptionFailure = null, TranscriptionFailureDetail = null };
 }
 

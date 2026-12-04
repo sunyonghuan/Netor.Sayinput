@@ -199,9 +199,12 @@ public sealed partial class ShellViewModel : Bindable
 
     public bool IsWorking => _status is AppState.Listening or AppState.Transcribing or AppState.Polishing or AppState.Injecting;
 
-    public bool IsCapturing => _speaking
-        || _status == AppState.Transcribing
-        || IsVoiceWakeListening;
+    /// <summary>
+    /// 正在进行一次可感知的采集/处理：按下说话、转写、整理、回填。
+    /// 不包含「语音唤醒模式下的 Listening」——那是一个可以持续几分钟的常驻态，
+    /// 把它算成采集中会让面板从开机起就一直占屏，并把胶囊顶掉（胶囊是打开设置与退出的唯一入口）。
+    /// </summary>
+    public bool IsCapturing => _speaking || IsTranscribing;
 
 
     public bool IsDegraded => _status is AppState.Degraded or AppState.Faulted;
@@ -218,13 +221,9 @@ public sealed partial class ShellViewModel : Bindable
 
     public bool IsLowConfidence => _lowConfidence;
 
+    /// <summary>缓冲里确实有字。面板是否显示看 <see cref="IsPanelVisible"/>，不能把「在采集」混进来。</summary>
     public bool HasPanelContent =>
-        !string.IsNullOrWhiteSpace(_frozen) || !string.IsNullOrWhiteSpace(_clean) || !string.IsNullOrWhiteSpace(_raw) || IsCapturing;
-
-
-
-    private bool IsVoiceWakeListening =>
-        _status == AppState.Listening && Settings.Current.InputMode == InputMode.VoiceWake;
+        !string.IsNullOrWhiteSpace(_frozen) || !string.IsNullOrWhiteSpace(_clean) || !string.IsNullOrWhiteSpace(_raw);
 
     public int CharCount => (_frozen + _clean + _raw).Length;
 
@@ -260,6 +259,9 @@ public sealed partial class ShellViewModel : Bindable
             OnPropertyChanged(nameof(IsCapturing));
             OnPropertyChanged(nameof(PanelStatus));
             OnPropertyChanged(nameof(HasPanelContent));
+            OnPropertyChanged(nameof(IsPanelVisible));
+            OnPropertyChanged(nameof(ShowPanelEmptyHint));
+            OnPropertyChanged(nameof(ShowPasteHint));
         }
 
         SetIf(ref _speaking, snapshot.IsSpeaking, nameof(IsSpeaking));
@@ -274,61 +276,34 @@ public sealed partial class ShellViewModel : Bindable
             SetIf(ref _lowConfidence, panel.IsLowConfidence, nameof(IsLowConfidence));
             OnPropertyChanged(nameof(HasPanelContent));
             OnPropertyChanged(nameof(CharCount));
+            OnPropertyChanged(nameof(IsPanelVisible));
+            OnPropertyChanged(nameof(ShowPanelEmptyHint));
+            OnPropertyChanged(nameof(ShowPasteHint));
         }
 
-        SetIf(ref _deliveryHint, panel.IsEmpty ? string.Empty : ShellPages.OutputHint(snapshot.OutputFailure), nameof(DeliveryHint));
+        SyncTranscriptionHint(snapshot);
+        SetIf(ref _deliveryHint, panel.IsEmpty ? string.Empty : ShellPages.OutputHint(snapshot.OutputFailure, snapshot.OutputCopiedToClipboard), nameof(DeliveryHint));
+        SyncPanelDismiss();
         Motion.Observe(_status, HasPanelContent, _editing, snapshot.Warning);
     }
 
+    /// <summary>
+    /// 面板「发送」按钮。缓冲为空时不投递：以前照样投递，InjectAsync 读到空文本只能报
+    /// 「找不到目标输入框」，与真实原因无关，用户会被引去查焦点。
+    /// </summary>
     private void RequestSend()
     {
+        if (_buffer.GetFinalText().Length == 0)
+        {
+            return;
+        }
+
         var enter = Settings.Draft.OutputAutoEnter;
         _ingress.TryPost(new SendRequestedEvent(enter, SendSource.PanelButton, Guid.NewGuid().ToString("N")));
     }
 
     private void Clear() => _buffer.Clear();
 
-    private void BeginEdit()
-    {
-        if (_editing)
-        {
-            return;
-        }
-
-        if (_buffer.BeginEdit() is not TextBufferEdit edit)
-        {
-            return;
-        }
-
-        _edit = edit;
-        _editing = true;
-        _editText = _buffer.GetFinalText();
-        OnPropertyChanged(nameof(IsEditing));
-        OnPropertyChanged(nameof(EditText));
-    }
-
-    private void CommitEdit(bool save)
-    {
-        if (_edit is null)
-        {
-            return;
-        }
-
-        if (save)
-        {
-            _edit.Save(_editText);
-        }
-        else
-        {
-            _edit.Dispose();
-        }
-
-        _edit = null;
-        _editing = false;
-        OnPropertyChanged(nameof(IsEditing));
-    }
-
-    private void CancelEdit() => CommitEdit(false);
 
     private void RequestSleep()
     {

@@ -24,6 +24,7 @@ public sealed partial class DesktopSession : IDisposable
     private readonly TrayIcon _tray;
     private OverlayWindow? _overlay;
     private PanelWindow? _panel;
+    private bool _panelShown;
     private MainWindow? _main;
     private bool _quitPosted;
 
@@ -69,7 +70,8 @@ public sealed partial class DesktopSession : IDisposable
         Shell.OpenMainRequested += (_, _) => ShowMain();
         Shell.QuitRequested += (_, _) => _ = ConfirmQuitAsync();
         _overlay.Show();
-        _panel.Show();
+        // 面板不在这里 Show：Show 会把窗口直接映射到屏幕，而开头那一刻缓冲是空的，
+        // 于是用户一启动就看到一个透明空面板，还盖住胶囊。改成首次真需要显示时再 Show（见 SyncPanel）。
         _tray.IsVisible = true;
         var launch = LaunchCounter.Begin(_host.UserDataDirectory);
         if (launch.ShowGuide)
@@ -141,19 +143,37 @@ public sealed partial class DesktopSession : IDisposable
 
     private async Task ConfirmQuitAsync()
     {
-        var dialog = new ConfirmWindow("\u9000\u51fa\u540e\u4f1a\u505c\u6b62\u542c\u5199\u3002\u786e\u8ba4\u9000\u51fa\uff1f");
-        Window? owner = _main ?? (Window?)_overlay;
+        var dialog = new ConfirmWindow(ShellPages.QuitConfirm);
+        var owner = PrimaryOwner();
         if (owner is null)
         {
             RequestQuit();
             return;
         }
 
+        // 面板常显时悬浮窗是隐藏的，ShowDialog 的 owner 不可见会让对话框自己也不显示、
+        // 或者被面板遮住，用户点「退出」后什么也没发生。所以 owner 取「当前真的在显示」的窗口。
         var accepted = await dialog.ShowDialog<bool?>(owner);
         if (accepted == true)
         {
             RequestQuit();
         }
+    }
+
+    /// <summary>当前可用的对话框宿主：优先可见的窗口，都不可见时退到悬浮窗。</summary>
+    private Window? PrimaryOwner()
+    {
+        if (_main is { IsVisible: true } main)
+        {
+            return main;
+        }
+
+        if (_panel is { IsVisible: true } panel)
+        {
+            return panel;
+        }
+
+        return _overlay ?? (Window?)_panel;
     }
 
     private void RequestQuit()
@@ -214,6 +234,19 @@ public sealed partial class DesktopSession : IDisposable
             return;
         }
 
+        // 面板懒创建：未显示过就只在需要时 Show 一次。以前启动就 Show，
+        // 于是开机即见一个透明空面板，还会把胶囊顶掉（胶囊是打开设置与退出的入口）。
+        if (!_panelShown)
+        {
+            if (!Shell.IsPanelVisible)
+            {
+                return;
+            }
+
+            _panel.Show();
+            _panelShown = true;
+        }
+
         var reduce = MotionPreference.Reduce(Settings.Current.Ui.ReduceMotion, Shell.Settings.Draft.PanelFontPx);
         Shell.Chrome.Apply(Shell.IsDark, Settings.Current.Ui);
         _panel.Advance(Shell, reduce, seconds);
@@ -221,6 +254,7 @@ public sealed partial class DesktopSession : IDisposable
         {
             return;
         }
+
 
         var screen = _overlay.Screens.ScreenFromWindow(_overlay) ?? _overlay.Screens.Primary;
         if (screen is null || _panel.Bounds.Width < 1)
@@ -337,7 +371,7 @@ public sealed partial class DesktopSession : IDisposable
 
     private async Task<bool> ConfirmCoreAsync(string message)
     {
-        var owner = _main ?? (Window?)_overlay;
+        var owner = PrimaryOwner();
         if (owner is null)
         {
             return false;
@@ -346,6 +380,7 @@ public sealed partial class DesktopSession : IDisposable
         var dialog = new ConfirmWindow(message);
         return await dialog.ShowDialog<bool?>(owner).ConfigureAwait(true) == true;
     }
+
 
 
 

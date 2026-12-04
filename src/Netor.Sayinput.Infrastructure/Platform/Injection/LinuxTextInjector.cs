@@ -21,12 +21,19 @@ public sealed partial class LinuxTextInjector : ITextInjector
         ct.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsLinux())
         {
-            return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "Linux injector unavailable."));
+            return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.SendInputFailed, "Linux injector unavailable."));
         }
 
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")) ||
-            string.Equals(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.TargetNotFound, "Wayland paste shortcut unavailable."));
+        if (IsWaylandSession())
+        {
+            // 语义必须准确：这里不是「找不到目标窗口」，而是「无法注入」。
+            // 报 TargetNotFound 会把用户引去查焦点，而真正的原因是 Wayland 禁止合成按键，
+            // 面板于是显示“找不到目标输入框”，与实际原因完全不一致。
+            return Task.FromResult(InjectResult.NotDispatched(
+                InjectOutcome.SendInputFailed,
+                "Wayland session: key injection is not permitted without a portal/libei session."));
+        }
+
         try
         {
             return Task.FromResult(SendChord(0xffe3, 0x0076));
@@ -36,6 +43,11 @@ public sealed partial class LinuxTextInjector : ITextInjector
             return Task.FromResult(InjectResult.NotDispatched(InjectOutcome.SendInputFailed, "X11 keyboard library unavailable."));
         }
     }
+
+    /// <summary>Wayland 会话判定：有 WAYLAND_DISPLAY 或 XDG_SESSION_TYPE=wayland。</summary>
+    private static bool IsWaylandSession() =>
+        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+        || string.Equals(Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase);
 
     public Task<bool> SendEnterAsync(CancellationToken ct)
     {

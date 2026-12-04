@@ -44,4 +44,18 @@ public sealed class InjectContractTests
         Assert.AreEqual(InjectDeliveryState.NotDispatched, result.Delivery);
         Assert.IsFalse(result.IsSuccess);
     }
+
+    /// <summary>
+    /// 「缓冲为空」与「找不到窗口」是两件事。以前两者都报 TargetNotFound，
+    /// 面板于是说“找不到目标输入框”，把用户引去查焦点而不是看缓冲。
+    /// </summary>
+    [TestMethod]
+    public void NothingToSend_IsADistinctOutcome()
+    {
+        var result = InjectResult.NotDispatched(InjectOutcome.NothingToSend);
+
+        Assert.AreEqual(InjectOutcome.NothingToSend, result.Outcome);
+        Assert.AreNotEqual(InjectOutcome.TargetNotFound, result.Outcome);
+        Assert.IsFalse(result.IsSuccess);
+    }
 }

@@ -61,6 +61,18 @@ internal static class TransitionTable
             AppState.Stopping,
             static (_, _, _) => [new BeginShutdownEffect()]));
 
+        // 故障态以前没有任何出边：一旦落到 Faulted，QuitRequestedEvent 被 Ignored，
+        // 托盘「退出」、命令词「退出」全部失效，用户只能杀进程。收尾必须永远可达。
+        Add(AppState.Faulted, typeof(QuitRequestedEvent), TransitionRule.To(
+            AppState.Stopping,
+            static (_, _, _) => [new BeginShutdownEffect()]));
+
+        // 启动自检期间也可能要退出（缺件提示窗口上点退出）：此时采集尚未启动，
+        // BeginShutdownEffect 内部对 IsRunning 已做判空，直接走收尾是安全的。
+        Add(AppState.Bootstrapping, typeof(QuitRequestedEvent), TransitionRule.To(
+            AppState.Stopping,
+            static (_, _, _) => [new BeginShutdownEffect()]));
+
         Add(AppState.Sleeping, typeof(WarmupRequestedEvent), TransitionRule.To(
             AppState.Warming,
             static (machine, _, _) =>

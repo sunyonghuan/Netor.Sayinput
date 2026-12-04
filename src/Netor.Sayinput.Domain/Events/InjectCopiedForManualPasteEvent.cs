@@ -5,5 +5,6 @@ namespace Netor.Sayinput.Domain.Events;
 
 public sealed record InjectCopiedForManualPasteEvent(string Text, string RequestId, InjectOutcome FailureCause = InjectOutcome.SendInputFailed) : PipelineEvent
 {
-    public override AppStateSnapshot Apply(AppStateSnapshot snapshot) => snapshot with { OutputFailure = FailureCause };
+    public override AppStateSnapshot Apply(AppStateSnapshot snapshot) =>
+        snapshot with { OutputFailure = FailureCause, OutputCopiedToClipboard = true };
 }

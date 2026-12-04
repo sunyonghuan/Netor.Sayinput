@@ -50,7 +50,9 @@ public partial class PanelWindow : Window
     {
         var dt = Math.Clamp(seconds - _lastSeconds, 0, 0.05);
         _lastSeconds = seconds;
-        var show = viewModel.Settings.Draft.PanelEnabled && (viewModel.HasPanelContent || viewModel.IsCapturing);
+        // 显隐判据全部集中在 ViewModel（IsPanelVisible）：窗口自己不再重复拼条件，
+        // 否则 VoiceWake 常驻 Listening 会被两处分别当成「正在采集」，面板就永远收不起来。
+        var show = viewModel.IsPanelVisible;
         if (!show)
         {
             HasCustomPosition = false;

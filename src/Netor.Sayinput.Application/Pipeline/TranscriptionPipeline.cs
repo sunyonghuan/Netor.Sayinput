@@ -72,7 +72,9 @@ public sealed class TranscriptionPipeline
         }
         catch (Exception ex) when (ex is AsrInferenceException or AsrLoadException)
         {
-            return new TranscriptionOutcome.Dropped(DropReason.EngineError, ex.GetType().Name);
+            // 只留异常类型名会让日志里 74 条 EngineError 全部一模一样，无法判断是供应商空结果、
+            // 会话启动失败还是进程内兜底没加载。消息一并带出，面板与日志都能看到真实原因。
+            return new TranscriptionOutcome.Dropped(DropReason.EngineError, Describe(ex));
         }
 
         var text = (result.Text ?? string.Empty).Trim();
@@ -140,6 +142,10 @@ public sealed class TranscriptionPipeline
             Volatile.Write(ref _screenRefreshRunning, 0);
         }
     }
+
+    /// <summary>异常类型 + 消息：类型区分引擎/加载，消息给出供应商原文或失败原因。</summary>
+    private static string Describe(Exception ex) =>
+        string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : $"{ex.GetType().Name}: {ex.Message}";
 
     private string BuildBias()
     {

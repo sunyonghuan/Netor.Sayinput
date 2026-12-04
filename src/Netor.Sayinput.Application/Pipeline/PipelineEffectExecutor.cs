@@ -293,8 +293,10 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
 
         if (outcome is TranscriptionOutcome.Dropped dropped)
         {
-            _logger.LogWarning("[Executor] Transcription dropped: {Reason}", dropped.Reason);
-            Post(new TranscriptionFailedEvent(dropped.Reason.ToString()));
+            // 以前只记 Reason，日志里 74 条 EngineError 完全同形，看不出是供应商空结果、
+            // 会话启动失败还是兜底引擎未加载。Detail 同时进日志和面板，用户与排查都有据可依。
+            _logger.LogWarning("[Executor] Transcription dropped: {Reason} / {Detail}", dropped.Reason, dropped.Detail);
+            Post(new TranscriptionFailedEvent(dropped.Reason.ToString(), dropped.Detail));
             return;
         }
 
@@ -310,10 +312,9 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
             return;
         }
 
-        if (_options.Ui.PanelEnabled)
-        {
-            _buffer.Add(text);
-        }
+        // 面板只是显示层：关掉面板不等于关掉回填。以前文本只在 PanelEnabled 时才进缓冲，
+        // 关面板后 InjectAsync 读到空文本，报了「找不到目标输入框」，把整条回填链路堵死。
+        _buffer.Add(text);
 
         Post(new TranscriptionSucceededEvent(success.Result, segment));
         if (!_options.Ui.PanelEnabled)

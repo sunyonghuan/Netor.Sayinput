@@ -85,4 +85,66 @@ public sealed class PipelineEventTests
         Assert.IsFalse(released.IsSpeaking);
     }
 
+    /// <summary>
+    /// 复制降级必须与「连复制都失败」分开：面板文案靠这个标记决定说「已复制，去粘贴」
+    /// 还是说「没复制成功」。两者以前共用同一个 OutputFailure，只能笼统报发送失败。
+    /// </summary>
+    [TestMethod]
+    public void InjectCopiedForManualPasteEvent_MarksClipboardHoldingText()
+    {
+        var updated = new InjectCopiedForManualPasteEvent("text", "req", InjectOutcome.SendInputFailed)
+            .Apply(new AppStateSnapshot());
+
+        Assert.IsTrue(updated.OutputCopiedToClipboard);
+        Assert.AreEqual(InjectOutcome.SendInputFailed, updated.OutputFailure);
+    }
+
+    [TestMethod]
+    public void InjectFailedEvent_WithoutCopiedOutcome_DoesNotClaimClipboard()
+    {
+        var failed = new InjectFailedEvent(InjectResult.NotDispatched(InjectOutcome.ClipboardFailed), "req")
+            .Apply(new AppStateSnapshot());
+
+        Assert.IsFalse(failed.OutputCopiedToClipboard);
+        Assert.AreEqual(InjectOutcome.ClipboardFailed, failed.OutputFailure);
+    }
+
+    /// <summary>成功必须把上一次的「已复制」状态清掉，否则下一句失败时面板会错报上一句。</summary>
+    [TestMethod]
+    public void InjectSucceededEvent_ClearsFailureAndCopiedFlag()
+    {
+        var dirty = new AppStateSnapshot
+        {
+            OutputFailure = InjectOutcome.SendInputFailed,
+            OutputCopiedToClipboard = true,
+        };
+
+        var updated = new InjectSucceededEvent("req").Apply(dirty);
+
+        Assert.IsNull(updated.OutputFailure);
+        Assert.IsFalse(updated.OutputCopiedToClipboard);
+    }
+
+    /// <summary>转写失败原因必须落到快照上，面板才有话可说（以前只进日志）。</summary>
+    [TestMethod]
+    public void TranscriptionFailedEvent_CarriesReasonAndDetail()
+    {
+        var failed = new TranscriptionFailedEvent("EngineError", "AsrInferenceException: 供应商未能返回识别文本。")
+            .Apply(new AppStateSnapshot());
+
+        Assert.AreEqual("EngineError", failed.TranscriptionFailure);
+        var recovered = new TranscriptionSucceededEvent(
+            new TranscriptionResult { Text = "好的" },
+            new AudioSegment
+            {
+                Samples = new float[] { 0.1f },
+                SampleRate = 16_000,
+                CapturedAt = DateTimeOffset.UnixEpoch,
+                VoicedSeconds = 0.2,
+            })
+            .Apply(failed);
+
+        Assert.IsNull(recovered.TranscriptionFailure);
+        Assert.IsNull(recovered.TranscriptionFailureDetail);
+    }
 }

@@ -13,23 +13,70 @@ public static class ShellPages
 
     public const string PolishTimedOut = "整理超时，已保留原文。请检查网络与线上整理超时设置。";
 
-    public static string OutputHint(Netor.Sayinput.Domain.Models.InjectOutcome? failure) => failure switch
+    /// <summary>退出确认。以前这串文案写成 \uXXXX 转义放在调用点，屏幕上是乱码。</summary>
+    public const string QuitConfirm = "退出后会停止听写。确认退出？";
+
+    /// <summary>胶囊右键菜单项。Linux 上托盘不可靠，这条菜单是打开设置与退出的备用入口。</summary>
+    public const string MenuSettings = "打开设置";
+
+    public const string MenuSleep = "立即休眠";
+
+    public const string MenuQuit = "退出";
+
+    /// <summary>
+    /// 回填失败的原因文案。<paramref name="copied"/> 表示文本已经进系统剪贴板：
+    /// 这时用户手里有内容，文案必须告诉他去粘贴，而不是笼统报「发送失败」（用户会以为复制也失败了）。
+    /// </summary>
+    public static string OutputHint(Netor.Sayinput.Domain.Models.InjectOutcome? failure, bool copied) => failure switch
     {
         null => string.Empty,
-        Netor.Sayinput.Domain.Models.InjectOutcome.TargetNotFound or Netor.Sayinput.Domain.Models.InjectOutcome.TargetIsSelf => "找不到目标输入框，请手动复制。",
-        Netor.Sayinput.Domain.Models.InjectOutcome.DeliveryUnknown => "无法确认是否已发送，请先查看输入框，避免重复粘贴。",
+        Netor.Sayinput.Domain.Models.InjectOutcome.TargetNotFound or Netor.Sayinput.Domain.Models.InjectOutcome.TargetIsSelf when copied =>
+            "找不到目标输入框，文本已复制到剪贴板，请手动粘贴。",
+        Netor.Sayinput.Domain.Models.InjectOutcome.TargetNotFound or Netor.Sayinput.Domain.Models.InjectOutcome.TargetIsSelf =>
+            "找不到目标输入框，文本也没能复制，请检查剪贴板工具。",
+        Netor.Sayinput.Domain.Models.InjectOutcome.DeliveryUnknown =>
+            "无法确认是否已发送，请先查看输入框，避免重复粘贴。",
+        Netor.Sayinput.Domain.Models.InjectOutcome.ClipboardFailed =>
+            "剪贴板不可用，文本没能复制。Linux 需要安装 wl-clipboard 或 xclip。",
+        Netor.Sayinput.Domain.Models.InjectOutcome.CancelledBeforeDispatch => "发送已取消。",
+        Netor.Sayinput.Domain.Models.InjectOutcome.NothingToSend => "缓冲里没有可发送的文字。",
+        _ when copied => "自动粘贴不可用，文本已复制到剪贴板，请手动粘贴。",
         _ => "发送失败，请手动复制。",
     };
 
-    public static string Theme(bool dark) => dark ? "深色" : "浅色";
-    public const string SpeakingPanelStatus = "正在说话…";
-    public const string TranscribingPanelStatus = "正在转写…";
-    public const string InjectingPanelStatus = "正在回填…";
-    public const string PolishingPanelStatus = "正在整理…";
+    /// <summary>转写失败原因的中文说明：面板与日志共用一份映射，避免两边措辞不一致。</summary>
+    public static string TranscriptionHint(string? reason, string? detail) => reason switch
+    {
+        null or "" => string.Empty,
+        "LowPeak" => "没检测到有效语音，请靠近麦克风再说一次。",
+        "NoValidChars" => "这一句没识别出文字。",
+        "JapaneseOrKorean" => "识别到日文或韩文，已按设置丢弃。",
+        "LowConfidence" => "置信度太低，已丢弃。",
+        "EngineError" when detail is { Length: > 0 } => "转写引擎出错：" + detail,
+        "EngineError" => "转写引擎出错，请查看运行日志。",
+        _ => "转写失败：" + reason,
+    };
 
+    public static string Theme(bool dark) => dark ? "深色" : "浅色";
+
+    public const string SpeakingPanelStatus = "正在说话…";
+
+    public const string TranscribingPanelStatus = "正在转写…";
+
+    public const string InjectingPanelStatus = "正在回填…";
+
+    public const string PolishingPanelStatus = "正在整理…";
 
     public static string Panel(bool transcribing, bool hasContent) =>
         transcribing ? "正在整理…" : hasContent ? "缓冲" : "";
+
+    /// <summary>
+    /// 面板空着时的说明。以前空面板一个像素不变、也不给一句话，
+    /// 用户看到的是一个“卡住了”的透明窗，无法判断是在等语音还是已经挂了。
+    /// </summary>
+    public static string PanelEmptyHint(bool autoPaste) => autoPaste
+        ? "在等语音。说完会自动转写并回填到这里。"
+        : "在等语音。当前不自动粘贴，转写后请手动复制。";
 
     public static string InputMode(bool wake) => wake ? "语音唤醒" : "按住说话";
 
