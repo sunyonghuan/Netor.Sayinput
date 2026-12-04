@@ -145,6 +145,13 @@ internal sealed partial class MossLiveClient : IAsyncDisposable
             writer.WriteEndObject();
         }
 
+        // 上行 JSON 落 stderr：服务端只回一句 invalid control event 时，没有请求内容无法定位是哪一步。
+        if (UpstreamTrace.Enabled)
+        {
+            await Console.Error.WriteLineAsync("mosslive -> " + System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan))
+                .ConfigureAwait(false);
+        }
+
         await _socket.SendAsync(
             buffer.WrittenMemory,
             WebSocketMessageType.Text,

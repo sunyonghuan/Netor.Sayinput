@@ -24,7 +24,8 @@ internal static class ModelsCommand
             return ExitArgument;
         }
 
-        var (config, error) = MossConfig.Load(configPath);
+        // 模型列表是「改正错误模型」的入口：不能用会因模型不兼容而拒绝的校验。
+        var (config, error) = MossConfig.Load(configPath, validateModel: false);
         if (config is null)
         {
             WriteResult(ok: false, message: error ?? "配置不可用", data: null);
@@ -51,13 +52,13 @@ internal static class ModelsCommand
             if (!response.IsSuccessStatusCode)
             {
                 // 状态码而非响应体：401/403 的响应体可能回显密钥片段。
-                var message = (int)response.StatusCode switch
+                var failure = (int)response.StatusCode switch
                 {
                     401 or 403 => "鉴权失败，请检查 API Key",
                     _ => "服务端返回 HTTP " + (int)response.StatusCode,
                 };
 
-                WriteResult(ok: false, message: message, data: null);
+                WriteResult(ok: false, message: failure, data: null);
                 return (int)response.StatusCode is 401 or 403 ? ExitConfigInvalid : ExitNetwork;
             }
 
@@ -70,14 +71,18 @@ internal static class ModelsCommand
                 return ExitConfigInvalid;
             }
 
-            WriteResult(
-                ok: true,
-                message: "已取回 " + ids.Count + " 个可用模型",
-                data: new ModelsCommandData
-                {
-                    Choices = ids.Select(id => new ModelChoice { Value = id, Label = id }).ToArray(),
-                });
+            // 列表里混着识别、TTS、图像等模型，直接全给下拉等于让用户踩坑：
+            // 选了已知不兼容的实时视觉模型，服务端只回 close 1002 invalid control event。
+            // 但也不能只留白名单：moss-live-1.0 是文档给出的实时对话 ID，却不在这个列表里。
+            // 做法是：推荐模型补到首位（列表里没有也补），已知不兼容的排到末尾并标注。
+            var choices = RealtimeModels.BuildChoices(ids);
+            var hidden = ids.Count(RealtimeModels.IsKnownUnsupported);
 
+            var summary = hidden > 0
+                ? $"已取回 {choices.Length} 个模型，其中 {hidden} 个不支持实时转写（已标注）"
+                : $"已取回 {choices.Length} 个模型";
+
+            WriteResult(ok: true, message: summary, data: new ModelsCommandData { Choices = choices });
             return ExitOk;
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)

@@ -12,12 +12,17 @@ namespace Netor.Sayinput.Infrastructure.Audio;
 /// 三条自愈约束（03 §8、§14、FR-AUDIO-09）：
 /// 1. 单块切句异常只丢弃该块并复位切句器，泵本身不退出；
 /// 2. 采集线程异常退出（设备失效、COM 报错）后由本循环判活并重启；
-/// 3. 门控打开却长时间读不到块时，视为采集假死，重启一次。
+/// 3. 采集回调长时间不再被调用时，视为设备假死，重启一次。
 /// 泵一旦退出就没有音频流入，界面会永久停在「正在说话…」。
 /// </summary>
+/// <remarks>
+/// 判活必须看 <see cref="AudioCapture.CallbackCount"/>（设备回调次数），不能看队列是否为空：
+/// 录音时队列被切句循环持续抽干，队列为空是正常状态。早期版本用「队列空满 5 秒」判假死，
+/// 结果每次正常说话都可能触发一次多余的重启。
+/// </remarks>
 public sealed class AudioPump
 {
-    /// <summary>门控打开但这么久没有音频块，判定采集假死。</summary>
+    /// <summary>采集回调这么久没有发生，判定设备假死。按实际块时长（≥ 20 ms）留足余量。</summary>
     private static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(5);
 
     private static readonly TimeSpan IdlePollInterval = TimeSpan.FromMilliseconds(10);
@@ -26,16 +31,16 @@ public sealed class AudioPump
     private readonly ISpeechSegmenter _segmenter;
     private readonly IPipelineEventIngress _events;
     private readonly ILogger<AudioPump>? _logger;
-    private readonly Stopwatch _sinceLastBlock = Stopwatch.StartNew();
+    private readonly Stopwatch _sinceLastCallback = Stopwatch.StartNew();
     private readonly Stopwatch _sinceLastCheck = Stopwatch.StartNew();
     private readonly Stopwatch _sinceLastRestart = Stopwatch.StartNew();
     private readonly CaptureBackoff _backoff = new();
+    private long _lastCallbackCount;
     private long _reportedDrops;
     private bool _deviceMissingReported;
 
     /// <summary>设备缺失时上报给界面的提示。只在故障段首次与恢复后各报一次，不刷屏。</summary>
     private static readonly TimeSpan DeviceMissingWarnDuration = TimeSpan.FromSeconds(8);
-
 
     public AudioPump(AudioCapture capture, ISpeechSegmenter segmenter, IPipelineEventIngress events)
         : this(capture, segmenter, events, null)
@@ -55,6 +60,7 @@ public sealed class AudioPump
         _segmenter = segmenter;
         _events = events;
         _logger = logger;
+        _lastCallbackCount = capture.CallbackCount;
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -63,14 +69,18 @@ public sealed class AudioPump
         {
             while (!cancellationToken.IsCancellationRequested)
             {
+                ObserveCallback();
+
                 if (!_capture.Queue.TryRead(out var block))
                 {
                     await SuperviseAsync(cancellationToken).ConfigureAwait(false);
                     await Task.Delay(IdlePollInterval, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
-                _sinceLastBlock.Restart();
+
                 MarkCaptureHealthy();
+
+                // 门控关着（休眠 / 预热）时队列里可能还有唤醒期残留块，直接丢掉。
                 if (!_capture.PttGate || block.Samples.IsEmpty)
                 {
                     continue;
@@ -89,6 +99,23 @@ public sealed class AudioPump
         }
     }
 
+    /// <summary>
+    /// 以采集回调为心跳更新「设备是否还在出声」。回调计数只在 <see cref="AudioCapture.Accept"/> 里递增，
+    /// 被门控丢弃的块也计数，所以不用担心休眠态把正常设备判成假死。
+    /// </summary>
+    private void ObserveCallback()
+    {
+        var count = _capture.CallbackCount;
+        if (count == Interlocked.Read(ref _lastCallbackCount))
+        {
+            return;
+        }
+
+        Interlocked.Exchange(ref _lastCallbackCount, count);
+        _sinceLastCallback.Restart();
+        MarkCaptureHealthy();
+    }
+
     /// <summary>采集判活与假死重启。只在队列为空时执行，不抢切句。</summary>
     private async Task SuperviseAsync(CancellationToken cancellationToken)
     {
@@ -102,7 +129,7 @@ public sealed class AudioPump
         if (!_capture.IsRunning)
         {
             // 设备被拔掉时每秒重试一次毫无意义，只会把同一行错误刷满日志。
-            // 按退避递增，设插回后最多 30 秒内一定会重试到（FR-AUDIO-09）。
+            // 按退避递增，插回后最多 30 秒内一定会重试到（FR-AUDIO-09）。
             if (!_backoff.IsReady(_sinceLastRestart.Elapsed))
             {
                 return;
@@ -116,19 +143,19 @@ public sealed class AudioPump
             return;
         }
 
-        // 门控关着时（休眠 / 预热）本来就不该有块，不能当假死处理。
-        if (!_capture.PttGate || _sinceLastBlock.Elapsed < StallLimit)
+        // 门控关着时（休眠 / 预热）本来就不该有回调，不能当假死处理。
+        if (!_capture.PttGate || _sinceLastCallback.Elapsed < StallLimit)
         {
             return;
         }
 
         _logger?.LogWarning(
-            "[AudioPump] 门控已开但 {Seconds:0} 秒没有音频块，判定采集假死，重启采集。",
-            _sinceLastBlock.Elapsed.TotalSeconds);
+            "[AudioPump] 门控已开但采集回调 {Seconds:0} 秒没有触发，判定设备假死，重启采集。",
+            _sinceLastCallback.Elapsed.TotalSeconds);
         await RestartAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>收到音频块：采集恢复正常，退避归零，并允许下次设备丢失重新播报。</summary>
+    /// <summary>收到音频块或回调心跳：采集恢复正常，退避归零，并允许下次设备丢失重新播报。</summary>
     private void MarkCaptureHealthy()
     {
         if (_backoff.Failures > 0)
@@ -195,7 +222,9 @@ public sealed class AudioPump
         }
         finally
         {
-            _sinceLastBlock.Restart();
+            // 重启后重新计时，避免紧接着又判一次假死。
+            _sinceLastCallback.Restart();
+            Interlocked.Exchange(ref _lastCallbackCount, _capture.CallbackCount);
         }
     }
 

@@ -52,7 +52,7 @@
       "required": true,
       "default": "moss-live-1.0",
       "placeholder": "moss-live-1.0",
-      "help": "点右侧按钮从服务端拉取可用模型；也可直接填写",
+      "help": "必须是实时对话模型（如 moss-live-1.0）。点右侧按钮从服务端拉取；moss-vl-realtime 等其它接口模型会被服务端拒绝",
       "choices": { "command": "models", "label": "拉取可用模型" },
       "constraints": { "pattern": "^[a-z0-9][a-z0-9.\\-]{1,63}$", "maxLength": 64 }
     },

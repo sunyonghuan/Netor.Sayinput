@@ -24,6 +24,7 @@ public sealed class AudioCapture : IAudioCapture
     private int _keywordSpottingEnabled;
     private int _prependPending = 1;
     private int _disposed;
+    private long _callbackCount;
 
     public AudioCapture(IAudioSource source, AudioOptions? options = null)
         : this(source, new AudioBlockQueue(NormalizeCapacity(options)))
@@ -75,6 +76,13 @@ public sealed class AudioCapture : IAudioCapture
 
     public long DroppedCount => _queue.DroppedCount;
 
+    /// <summary>
+    /// 采集回调累计进入次数（含被门控或回声丢掉的块）。这是「设备是否在出声」的唯一依据：
+    /// 队列为空只能说明暂时没有可用音频，不能说明设备死了——PTT 期间队列被快速抽干，
+    /// 用队列空来判断假死会把正常录音当成故障并重启采集（03 §8、FR-AUDIO-09）。
+    /// </summary>
+    public long CallbackCount => Interlocked.Read(ref _callbackCount);
+
     public IReadOnlyList<AudioDevice> EnumerateDevices() => _source.EnumerateDevices();
 
     public Task StartAsync(CancellationToken ct)
@@ -110,6 +118,9 @@ public sealed class AudioCapture : IAudioCapture
     /// </summary>
     internal bool Accept(AudioBlock block)
     {
+        // 先计数：设备活着的证据比是否被门控更早、更可靠。
+        Interlocked.Increment(ref _callbackCount);
+
         if (_echo?.IsMutedAt(block.CapturedAt) == true)
             return false;
 

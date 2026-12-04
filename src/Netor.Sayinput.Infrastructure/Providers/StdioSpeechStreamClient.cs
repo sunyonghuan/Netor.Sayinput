@@ -117,7 +117,6 @@ public sealed class StdioSpeechStreamClient : ISpeechStreamClient
 
         var sessionId = options.SessionId ?? Guid.NewGuid().ToString("n");
         process.CurrentSessionId = sessionId;
-        process.CurrentSessionId = sessionId;
 
         // 先启上行写入（含 SessionStart），再按顺序从常驻下行通道取本会话事件，读到 Closed 即止。
         var writer = process.WriteLoopAsync(options, sessionId, audio, cancellationToken);
@@ -129,6 +128,13 @@ public sealed class StdioSpeechStreamClient : ISpeechStreamClient
                 if (!process.Reader.TryRead(out var evt))
                 {
                     continue;
+                }
+
+                // 失败时必须落盘子进程 stderr：主进程只能拿到一句面向用户的短句，
+                // 而根因（模型不兼容、鉴权、协议不符）只在子进程 stderr 里，且它是 Debug 级不写文件。
+                if (evt is SpeechStreamEvent.Failed)
+                {
+                    process.LogRecentStderr("会话失败帧");
                 }
 
                 yield return evt;

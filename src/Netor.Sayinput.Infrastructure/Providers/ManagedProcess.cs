@@ -16,6 +16,13 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
 {
     private const int MaxStderrBytes = 1024 * 1024;
 
+    /// <summary>保留最近多少行 stderr，供失败时一次性提升为 Warning。</summary>
+    private const int RecentStderrLimit = 20;
+
+    /// <summary>最近 stderr 行。只在失败时输出，避免正常帧日志被刷屏。</summary>
+    private readonly Queue<string> _recentStderr = new();
+    private readonly object _stderrGate = new();
+
     private readonly ProviderDescriptor _provider;
     private readonly ILogger _logger;
     private readonly Stream _stdin;
@@ -177,13 +184,53 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                     continue;
                 }
 
-                _logger.LogDebug("供应商 {Id} stderr: {Line}", _provider.Id, StderrRedactor.Redact(line));
+                var redacted = StderrRedactor.Redact(line);
+                RememberStderr(redacted);
+                _logger.LogDebug("供应商 {Id} stderr: {Line}", _provider.Id, redacted);
             }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
         {
             // 进程结束时的正常中断。
         }
+    }
+    /// <summary>记住最近若干行 stderr（已脱敏），失败时一次性输出。</summary>
+    private void RememberStderr(string line)
+    {
+        lock (_stderrGate)
+        {
+            _recentStderr.Enqueue(line);
+            while (_recentStderr.Count > RecentStderrLimit)
+            {
+                _recentStderr.Dequeue();
+            }
+        }
+    }
+
+    /// <summary>
+    /// 会话失败时把最近的子进程 stderr 提到 Warning：用户看到的面板提示只有一句
+    /// 「语音服务已断开」，真正的根因（模型不兼容、鉴权失败、帧协议不符）全在子进程 stderr 里。
+    /// Debug 级别默认不写入日志文件，等于现场没有证据。
+    /// </summary>
+    public void LogRecentStderr(string? reason = null)
+    {
+        string[] lines;
+        lock (_stderrGate)
+        {
+            if (_recentStderr.Count == 0)
+            {
+                return;
+            }
+
+            lines = _recentStderr.ToArray();
+        }
+
+        _logger.LogWarning(
+            "供应商 {Id} 最近 {Count} 行 stderr（原因：{Reason}）：\n{Detail}",
+            _provider.Id,
+            lines.Length,
+            reason ?? "会话失败",
+            string.Join('\n', lines));
     }
 
     public async ValueTask DisposeAsync()

@@ -42,6 +42,8 @@ internal sealed partial class MossLiveClient
     private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
     {
         var buffer = new byte[16 * 1024];
+        string? closeDetail = null;
+        WebSocketCloseStatus? closeStatus = null;
 
         try
         {
@@ -51,6 +53,12 @@ internal sealed partial class MossLiveClient
 
                 if (result.MessageType == WebSocketMessageType.Close)
                 {
+                    // 服务端关闭原因必须落到 stderr：只回一句「语音服务已断开」时，
+                    // 用户与排查都分不清是模型 ID 错、密钥权限不足还是服务端限流。
+                    closeDetail = DescribeClose(result.CloseStatus, result.CloseStatusDescription);
+                    closeStatus = result.CloseStatus;
+                    await Console.Error.WriteLineAsync("mosslive 服务端关闭连接：" + closeDetail)
+                        .ConfigureAwait(false);
                     break;
                 }
 
@@ -66,19 +74,67 @@ internal sealed partial class MossLiveClient
         }
         catch (WebSocketException ex)
         {
+            // 原始异常文本不含请求头与密钥，可以留在适配器日志里。
+            closeDetail = string.IsNullOrWhiteSpace(ex.Message) ? null : ex.Message;
+            await Console.Error.WriteLineAsync("mosslive 下行读取中断：" + ex.Message).ConfigureAwait(false);
             _events.Writer.TryWrite(new MossEvent(MossEventKind.Error, string.Empty, ex.Message));
         }
         finally
         {
-            CompleteAll(new MossUpstreamException(SpeechErrorCode.UpstreamClosed, "语音服务已断开"));
+            var message = string.IsNullOrWhiteSpace(closeDetail)
+                ? "语音服务已断开"
+                : "语音服务已断开（" + closeDetail + "）";
+            CompleteAll(BuildDisconnect(closeStatus, message));
             _events.Writer.TryWrite(new MossEvent(MossEventKind.Disconnected, string.Empty, string.Empty));
             _events.Writer.TryComplete();
         }
     }
 
+    /// <summary>
+    /// 断线异常的错误码：<c>1002 ProtocolError</c> 且原因为 <c>invalid control event</c> 不是网络问题，
+    /// 而是服务端根本不认这些控制事件——典型原因是模型 ID 选了非实时对话模型。
+    /// 归到 <see cref="SpeechErrorCode.ProviderConfigInvalid"/>，主进程与界面才会提示改配置，而不是让用户重试。
+    /// </summary>
+    private static MossUpstreamException BuildDisconnect(WebSocketCloseStatus? status, string message)
+    {
+        if (status == WebSocketCloseStatus.ProtocolError)
+        {
+            return new MossUpstreamException(
+                SpeechErrorCode.ProviderConfigInvalid,
+                message + "；模型 ID 必须选实时对话模型（moss-live-*），流式识别模型不支持控制事件");
+        }
+
+        return new MossUpstreamException(SpeechErrorCode.UpstreamClosed, message);
+    }
+
+
+    /// <summary>把关闭码与原因拼成一行诊断文本；两者都缺失时返回空串。</summary>
+    private static string DescribeClose(WebSocketCloseStatus? status, string? description)
+    {
+        var hasStatus = status is not null and not WebSocketCloseStatus.Empty;
+        var hasText = !string.IsNullOrWhiteSpace(description);
+
+        if (!hasStatus && !hasText)
+        {
+            return string.Empty;
+        }
+
+        if (hasStatus && hasText)
+        {
+            return $"关闭码 {(int)status!.Value} {status}, 原因 {description}";
+        }
+
+        return hasStatus ? $"关闭码 {(int)status!.Value} {status}" : description!;
+    }
+
     /// <summary>解析一条服务端 JSON 事件。只关心上行转写与握手应答，其余忽略。</summary>
     private void Dispatch(ReadOnlySpan<byte> json)
     {
+        if (UpstreamTrace.Enabled)
+        {
+            Console.Error.WriteLine("mosslive <- " + System.Text.Encoding.UTF8.GetString(json));
+        }
+
         JsonDocument document;
         try
         {
@@ -159,6 +215,7 @@ internal sealed partial class MossLiveClient
 
     private static void LogIfError(JsonElement data, string action)
     {
+    /// <summary>服务端下发的 error 事件同时写 stderr：主进程只能看到一句面向用户的短句，细节要留在适配器日志。</summary>
         var error = ReadString(data, "error");
         if (!string.IsNullOrEmpty(error))
         {
@@ -188,6 +245,7 @@ internal sealed partial class MossLiveClient
         };
 
         CompleteAll(new MossUpstreamException(SpeechErrorCode.ProviderInternal, friendly));
+        Console.Error.WriteLine($"mosslive 服务端 error 事件 code={code} message={message}");
         _events.Writer.TryWrite(new MossEvent(MossEventKind.Error, friendly, code));
     }
 

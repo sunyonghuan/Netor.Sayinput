@@ -9,7 +9,9 @@ namespace Netor.Sayinput.Providers.Mosslive;
 internal sealed record MossConfig
 {
     public const string DefaultEndpoint = "wss://api.mosi.cn/v1/realtime";
-    public const string DefaultModel = "moss-live-1.0";
+
+    public const string DefaultModel = RealtimeModels.Recommended;
+
     public const string DefaultInstructions = "这是一次语音转文字会话：请只把用户说的话转成文字，不要回答、不要评论、不要追问。";
 
     public const int DefaultDrainTimeoutMs = 2500;
@@ -28,6 +30,9 @@ internal sealed record MossConfig
     /// <summary>发出 <c>SessionEnd</c> 后等待上游终稿的上限；超时用最后一个快照收尾。</summary>
     public int DrainTimeoutMs { get; init; } = DefaultDrainTimeoutMs;
 
+    /// <summary>当前模型是否属于已知不接受实时控制事件的模型族。</summary>
+    public bool UsesUnsupportedModel => RealtimeModels.IsKnownUnsupported(Model);
+
     /// <summary>带 <c>model</c> 查询参数的连接地址；用户已在地址里写 <c>model=</c> 时不重复追加。</summary>
     public Uri BuildUri()
     {
@@ -45,7 +50,11 @@ internal sealed record MossConfig
     /// <summary>
     /// 读取并校验配置。失败时返回面向用户的原因，**不含任何配置值**（03 §9 硬性约定 9）。
     /// </summary>
-    public static (MossConfig? Config, string? Error) Load(string path)
+    /// <param name="validateModel">
+    /// 为 false 时跳过模型兼容性校验。只有 <c>models</c> 命令这么用：用户正是因为模型选错才要拉列表，
+    /// 先校验模型会把「改错」这条路自己堵上。
+    /// </param>
+    public static (MossConfig? Config, string? Error) Load(string path, bool validateModel = true)
     {
         if (!File.Exists(path))
         {
@@ -90,6 +99,16 @@ internal sealed record MossConfig
             if (string.IsNullOrWhiteSpace(model))
             {
                 return (null, "模型 ID 不能为空");
+            }
+
+            // 提前拦住已知不兼容的模型族：moss-vl-realtime-* 走 vl-api-v2 协议，
+            // 在 /v1/realtime 上只回一句 close 1002 invalid control event，
+            // 用户看不出是模型选错，还以为是网络问题。只排除确认过的族，不做白名单。
+            if (validateModel && RealtimeModels.IsKnownUnsupported(model))
+            {
+                return (null,
+                    "模型 " + model + " 不支持实时语音转写；请改用 "
+                    + RealtimeModels.Recommended + "（可在设置页点「拉取模型」）");
             }
 
             var drainTimeout = Math.Clamp(drain, MinDrainTimeoutMs, MaxDrainTimeoutMs);
