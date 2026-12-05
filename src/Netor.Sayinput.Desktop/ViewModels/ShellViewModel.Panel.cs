@@ -11,6 +11,26 @@ public sealed partial class ShellViewModel
     private bool _voiceAwakeLatched;
     private string _transcriptionFailure = string.Empty;
     private string _transcriptionDetail = string.Empty;
+    private string _previewText = string.Empty;
+    private bool _previewing;
+    private long _previewAt;
+
+    /// <summary>草稿上屏的最小间隔。低于它就让位给下一帧，见 <see cref="SyncPreview"/>。</summary>
+    private const int PreviewThrottleMs = 60;
+
+
+    /// <summary>
+    /// 未定稿草稿（覆盖式）。与 <see cref="RawPreview"/> 严格分开：它不进缓冲，也不是结果。
+    /// <para>
+    /// 建议每 60 ms 至多刷一次：供应商快照 40 ms 就跑一条，每帧都重排版面会让行高与
+    /// 自动换行处持续抳动，观感比慢半个字瘴得多。
+    /// </para>
+    /// </summary>
+    public string PreviewText => _previewText;
+
+    /// <summary>是否正在出声。预览层的显隐只看它，不看长度（空草稿时玻璃不能脉动）。</summary>
+    public bool IsPreviewing => _previewing;
+
 
     public string PanelStatus => _status switch
     {
@@ -183,6 +203,61 @@ public sealed partial class ShellViewModel
         if (_panelDismissed && failure.Length > 0)
         {
             _panelDismissed = false;
+            OnPropertyChanged(nameof(IsPanelVisible));
+        }
+    }
+
+    /// <summary>
+    /// 把域层的未定稿草稿同步到 <see cref="PreviewText"/>，按 60 ms 节流取最新快照、丢弃中间态。
+    /// <para>
+    /// 节流的是<b>写入</b>而不是<b>取值</b>：面板每帧仍然读一次快照，但只有越过间隔才通知界面，
+    /// 否则 40 ms 一条快照会让自动换行处持续抳动。
+    /// </para>
+    /// <para>
+    /// 结束预览不节流：那一帧必须立刻让预览层退场，否则会看到「定稿已上屏、草稿还挂在下面」的重复文字。
+    /// </para>
+    /// </summary>
+    private void SyncPreview(PanelSnapshot panel)
+    {
+        if (!_previewing && !panel.IsPreviewing)
+        {
+            return;
+        }
+
+        if (!panel.IsPreviewing)
+        {
+            _previewing = false;
+            _previewText = string.Empty;
+            _previewAt = 0;
+            OnPropertyChanged(nameof(IsPreviewing));
+            OnPropertyChanged(nameof(PreviewText));
+            OnPropertyChanged(nameof(IsPanelVisible));
+            return;
+        }
+
+        // 窗口内的更新直接丢弃：下一帧（16 ms 后）会拿当时的最新快照补上，
+        // 不需要缓存中间态——供应商给的就是覆盖式快照。
+        var now = Environment.TickCount64;
+        if (_previewing && now - _previewAt < PreviewThrottleMs)
+        {
+            return;
+        }
+
+        // 草稿只保留末尾若干字：它是覆盖式快照，越说越长，而面板正文高度有上限且草稿不可滚动回读。
+        var text = PanelPreviewText.Tail(panel.PreviewText);
+        var textChanged = SetField(ref _previewText, text, nameof(PreviewText));
+        var wasPreviewing = _previewing;
+        _previewing = true;
+        _previewAt = now;
+        if (!wasPreviewing)
+        {
+            OnPropertyChanged(nameof(IsPreviewing));
+            OnPropertyChanged(nameof(IsPanelVisible));
+        }
+
+        if (textChanged)
+        {
+            // 预览也会撑高面板，尺寸变了定位得重算。
             OnPropertyChanged(nameof(IsPanelVisible));
         }
     }

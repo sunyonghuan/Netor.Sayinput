@@ -73,6 +73,9 @@ public static class CompositionRoot
         services.AddSingleton<AppStateMachine>();
         services.AddSingleton<IPipelineEffectSink, NullPipelineEffectSink>();
         services.AddSingleton<ITextBufferService, TextBufferService>();
+        // 同一实例既是三段缓冲也是预览出口：草稿与终稿共用一把锁，落缓冲与清草稿原子完成。
+        services.AddSingleton<ITranscriptionPreviewSink>(sp =>
+            (ITranscriptionPreviewSink)sp.GetRequiredService<ITextBufferService>());
         services.AddSingleton<TranscriptionPipeline>();
         services.AddSingleton<WarmupCoordinator>();
         services.AddSingleton<DeferredSegmentQueue>();

@@ -6,41 +6,76 @@ using Netor.Sayinput.Domain.Providers;
 namespace Netor.Sayinput.Desktop.Settings;
 
 /// <summary>
-/// 供应商参数区的命令行为：选用、保存、重启子进程、执行 manifest 命令（05 §6.2、§7.3）。
+/// 供应商参数区的命令行为：随页面底部保存落盘、重启子进程、执行 manifest 命令（05 §6.2、§7.3）。
 /// 拆自 <see cref="ProviderSettingsViewModel"/>，以控制单文件长度（AT-07）。
 /// </summary>
 public sealed partial class ProviderSettingsViewModel
 {
-    /// <summary>把当前选中项写入 <c>provider.active.asr</c>（05 §7.3）。</summary>
-    private async Task UseProviderAsync()
+    /// <summary>
+    /// 页面底部「保存」按下时调用：校验并写入供应商配置文件，回传选中的 id。
+    /// <para>
+    /// 供应商区不再有自己的「保存配置」「选用」两个按钮：两者各自只写一半状态
+    /// （一个存参数、一个存 <c>provider.active.asr</c>），用户分不清该点哪个，
+    /// 点错就是「参数存了但没选中」或「选中了但参数没存」。现在只有一个保存入口。
+    /// </para>
+    /// <para>
+    /// 本方法只写供应商自己的 config.json，不动 <c>AppOptions</c>：
+    /// <c>provider.active.asr</c> 与 <c>asr.engine</c> 必须和设置页其它字段
+    /// 在同一次 <c>SaveAsync</c> 里写入，否则先写选择、后写引擎时
+    /// <c>ProviderSelectionCleanup</c> 会把刚写进去的选择当成残留清掉。
+    /// </para>
+    /// </summary>
+    public ProviderCommitResult CommitDraft()
     {
         var choice = _selected;
         if (choice is null)
         {
+            return ProviderCommitResult.Nothing;
+        }
+
+        // 不可用项允许被记住选择（界面会写明原因，转写回落进程内），
+        // 但它没有可写的参数字段，所以只回传 id，不读不写 config.json。
+        if (!choice.Availability.IsAvailable)
+        {
+            return ProviderCommitResult.Selected(choice.Id);
+        }
+        // 表单还没载入（用户本次没打开过供应商卡片）时只回传选择：
+        // 此时 _groups 为空，写盘只会把读到的值原样回写一次，没有意义却会刷新文件时间。
+        if (_groups.Count > 0 && !WriteDraft(choice))
+        {
+            return ProviderCommitResult.Failed(StatusText);
+        }
+
+        StatusFailed = false;
+        StatusText = ProviderSettingsText.ConfigSaved;
+        return ProviderCommitResult.Selected(choice.Id);
+    }
+
+    /// <summary>
+    /// 配置已随页面保存落盘后，按 05 §6.2 让子进程带新配置重启。
+    /// 重启失败不抛：配置本身已经写入，失败原因只进状态行。
+    /// </summary>
+    public async Task RestartSubprocessAsync()
+    {
+        var choice = _selected;
+        if (choice is null || !choice.Availability.IsAvailable)
+        {
             return;
         }
 
+        Busy = true;
+
         try
         {
-            var options = _settings.Current;
-            var next = options with
-            {
-                Provider = options.Provider.WithActive(ProviderSlot.Asr, choice.Id),
-                Asr = options.Asr with { Engine = AsrEngineKind.Provider },
-            };
-
-            await _settings.SaveAsync(next, CancellationToken.None).ConfigureAwait(true);
-            StatusFailed = false;
-            StatusText = choice.Availability.IsAvailable
-                ? ProviderSettingsText.Used(choice.DisplayName)
-                : ProviderSettingsText.UsedButUnavailable(choice.DisplayName, choice.Availability.Reason);
+            await RestartSubprocessAsync(choice).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        finally
         {
-            StatusFailed = true;
-            StatusText = ProviderSettingsText.WriteFailed(ex.Message);
+            Busy = false;
         }
     }
+
+
 
     private async Task LoadSelectedAsync()
     {
@@ -85,8 +120,11 @@ public sealed partial class ProviderSettingsViewModel
         }
     }
 
-    /// <summary>校验并原子写入配置；成功后按 05 §6.2 让子进程带新配置重启。</summary>
-    private async Task SaveAsync()
+    /// <summary>
+    /// 命令按钮与拉取候选值前的隐式落盘：只写参数并重启子进程，不动供商选择。
+    /// 页面底部「保存」走 <see cref="CommitAsync"/>，两者不重复实现落盘逻辑。
+    /// </summary>
+    private async Task SaveDraftAndRestartAsync()
     {
         var choice = _selected;
         if (choice is null || !choice.Availability.IsAvailable)
@@ -210,9 +248,10 @@ public sealed partial class ProviderSettingsViewModel
         }
 
         // 命令执行前先把草稿落盘，保证子进程读到最新配置（05 §6.2）。
+        // 命令执行前先把草稿落盘，保证子进程读到最新配置（05 §6.2）。
         if (_groups.Count > 0)
         {
-            await SaveAsync().ConfigureAwait(true);
+            await SaveDraftAndRestartAsync().ConfigureAwait(true);
         }
 
         Busy = true;
@@ -245,7 +284,6 @@ public sealed partial class ProviderSettingsViewModel
         }
         finally
         {
-            Busy = false;
             Busy = false;
         }
     }

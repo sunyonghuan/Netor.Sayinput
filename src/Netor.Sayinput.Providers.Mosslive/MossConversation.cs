@@ -208,9 +208,13 @@ internal sealed class MossConversation : IAsyncDisposable
                 return;
 
             case MossEventKind.Revised:
-                // 契约规定一段只发一次 Final（03 §5.6），修订无法回撤已下发的终稿。
-
-                // 首版忽略并在 stderr 留痕：主进程收到 Closed 后即结束本会话。
+                // 修订无法回撤已下发的终稿：主进程收到 Closed 后即结束本会话，已落缓冲的字改不了。
+                //
+                // 注意（2026-12-06 实测修正）：一个 VAD 段内**可能发出多条 Final**。上游会把长音频
+                // 自己切成多轮，每轮一个 Done，本类按 Done 逐条下发并递增 segmentId，
+                // 并非原先注释所称「一段只发一次 Final」。契约以「每段（segmentId）一次」为准，
+                // 主进程按 segmentId 累积拼接，用户所见文本完整（实测 6.44 s 样本得到 seg 0/1 两条，
+                // 拼接后与原文一致）。
                 await Console.Error.WriteLineAsync(
                     $"mosslive 忽略事后修订（{upstream.Text.Length} 字符）").ConfigureAwait(false);
                 return;

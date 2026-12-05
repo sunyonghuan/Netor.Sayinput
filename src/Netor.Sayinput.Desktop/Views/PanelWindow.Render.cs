@@ -41,6 +41,8 @@ public partial class PanelWindow
         CleanText.Foreground = new SolidColorBrush(palette.Ink);
         RawText.Foreground = new SolidColorBrush(palette.Ink);
         FrozenText.Foreground = new SolidColorBrush(palette.SealedInk);
+        // 草稿层用次要色：它在变，不能让用户误以为已是可发送的文字。
+        PreviewText.Foreground = new SolidColorBrush(palette.Muted);
 
         // 提示行是辅助信息，用语义色 + 弱色：失败 / 低置信度用 err，其余用 muted。
         var muted = new SolidColorBrush(palette.Muted);
@@ -131,10 +133,13 @@ public partial class PanelWindow
             _lineOffset = 0;
             _lineOpacity = 1;
             _frozenOpacity = 1;
+            _previewingLatched = viewModel.IsPreviewing;
+            _previewOpacity = viewModel.IsPreviewing ? 1 : 0;
         }
         else
         {
             // 新一句追加时，新行从下方 6px 淡入（原型「新句淡入 150ms」）。
+            // 只看已落缓冲的 RawPreview：草稿每 60 ms 整段换一次，跟它走会变成每帧重播入场动画。
             if (viewModel.RawPreview.Length > _rawLength)
             {
                 _lineOffset = 6;
@@ -152,11 +157,22 @@ public partial class PanelWindow
             }
 
             _frozenOpacity = Math.Min(1, _frozenOpacity + dt / 0.22);
+
+            // 草稿层只在自己的出现沿上淡入一次：字变了不重播，否则每 60 ms 抖一下。
+            var previewing = viewModel.IsPreviewing;
+            if (previewing && !_previewingLatched)
+            {
+                _previewOpacity = 0;
+            }
+
+            _previewingLatched = previewing;
+            _previewOpacity = previewing ? Math.Min(1, _previewOpacity + dt / 0.12) : 0;
         }
 
         RawText.Opacity = _lineOpacity;
         RawText.Margin = new Thickness(0, _lineOffset, 0, 0);
         FrozenText.Opacity = _frozenOpacity;
+        PreviewText.Opacity = _previewOpacity;
     }
 
     private void PaintConfidence(ShellViewModel viewModel, double seconds, bool snap)

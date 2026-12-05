@@ -150,7 +150,7 @@
               </StackPanel>
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
-          <controls:SettingRow Title="静音切句" Hint="静音多少秒切一句 0.2–2.0" Key="audio.silenceSeconds">
+          <controls:SettingRow Title="静音切句" Hint="{x:Static settings:SettingLabels.SilenceSecondsHint}" Key="audio.silenceSeconds">
             <controls:SettingRow.Accessory>
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <controls:BrandSlider Minimum="0.2" Maximum="2" SmallChange="0.05" Value="{Binding Settings.Draft.SilenceSeconds, Mode=TwoWay}" />
@@ -436,6 +436,23 @@
             <controls:SettingRow.Accessory>
               <arc:Combobox x:Name="EngineBox" Width="320" MaxHeight="36" ItemsSource="{Binding Settings.AsrEngines}" SelectedItem="{Binding Settings.Draft.AsrEngine, Mode=TwoWay}" Placeholder="选择引擎" EmptyText="没有匹配项" />
             </controls:SettingRow.Accessory>
+          </controls:SettingRow>
+          <!-- 实时出字：只读。能力由引擎与供应商 manifest 决定，不给用户选，
+               否则会出现「选了实时但引擎根本做不到」的假开关。放在引擎之后，读者先知道走谁。 -->
+          <controls:SettingRow Title="实时出字" Hint="由当前引擎能力决定，不可选">
+            <controls:SettingRow.Accessory>
+              <TextBlock Text="{Binding Settings.RealtimeCapabilityText}"
+                         MaxWidth="320" TextWrapping="Wrap" TextAlignment="Right" FontSize="12"
+                         VerticalAlignment="Center"
+                         Foreground="{Binding Chrome.MutedBrush}"
+                         AutomationProperties.Name="实时出字能力" />
+            </controls:SettingRow.Accessory>
+          </controls:SettingRow>
+          <controls:SettingRow Title="实时预览草稿"
+                               Hint="{x:Static settings:SettingLabels.StreamingPreviewHint}"
+                               Key="asr.streamingPreview"
+                               IsVisible="{Binding Settings.ShowStreamingPreviewSwitch}">
+            <controls:SettingRow.Accessory><controls:BrandSwitch IsChecked="{Binding Settings.Draft.AsrStreamingPreview, Mode=TwoWay}" /></controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="推理后端" Hint="保存后重启才切换" Key="asr.backend" IsVisible="{Binding Settings.Draft.IsInProcessInference}">
             <controls:SettingRow.Accessory>

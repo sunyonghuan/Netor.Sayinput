@@ -107,16 +107,20 @@ public static class InfrastructureServiceCollectionExtensions
         if (options.Asr.Engine == AsrEngineKind.Provider)
         {
             // 供应商子进程为主，进程内宿主作为回落（05 §7.3）：两者共用同一份进程内实现。
-            // 供应商子进程为主，进程内宿主作为回落（05 §7.3）：两者共用同一份进程内实现。
             // AllowLocalFallback 关掉时不传回落：供应商不可用就该直接报错，
             // 而不是把本地大模型悄悄加载进显存——只想用线上的用户不该为兜底付显存。
+            //
+            // 预览 Sink 按 asr.streamingPreview 显式注入：关掉后这里就是 null，
+            // 引擎不会产生任何 Publish 调用，回到整句出字（语音识别/策划/01 §6.1）。
             services.AddSingleton<IAsrEngine>(sp => new ProviderAsrEngine(
                 sp.GetRequiredService<IProviderRegistry>(),
                 sp.GetRequiredService<ISpeechStreamClient>(),
                 sp.GetRequiredService<ILogger<ProviderAsrEngine>>(),
                 options.Asr.AllowLocalFallback
                     ? sp.GetRequiredService<InProcessInferencePair>().Asr
-                    : null));
+                    : null,
+                time: null,
+                preview: options.Asr.StreamingPreview ? sp.GetService<ITranscriptionPreviewSink>() : null));
         }
         else
         {

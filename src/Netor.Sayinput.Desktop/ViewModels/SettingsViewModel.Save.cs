@@ -1,0 +1,111 @@
+using Netor.Sayinput.Desktop.Settings;
+using Netor.Sayinput.Desktop.Shell;
+using Netor.Sayinput.Domain.Models;
+using Netor.Sayinput.Domain.Providers;
+
+namespace Netor.Sayinput.Desktop.ViewModels;
+
+/// <summary>
+/// 设置页的保存流程。拆出来是因为 <see cref="SettingsViewModel.cs"/> 已接近 400 行上限（AT-07）。
+/// 顺序：供应商参数 → 合成配置 → 线上校验 → 写盘 → 设备 → 自启 → 热词 → 重启子进程。
+/// </summary>
+public sealed partial class SettingsViewModel
+{
+    /// <summary>
+    /// 供应商下拉换人时，把引擎草稿同步成「语音供应商」。
+    /// 用户选了线上供应商却看到引擎还是「进程内」，会以为选择没生效；
+    /// 反向不自动做——把引擎改回进程内时，仍由 <c>ProviderSelectionCleanup</c> 在保存时清选择。
+    /// </summary>
+    private void ApplyProviderSelectionToDraft()
+    {
+        if (Draft.AsrEngine != AsrEngineKind.Provider)
+        {
+            Draft.AsrEngine = AsrEngineKind.Provider;
+        }
+    }
+
+    /// <summary>
+    /// 页面底部唯一的保存入口。供应商参数区没有自己的按钮，它的参数与选择都在这里一并落盘。
+    /// </summary>
+    private async Task SaveAsync()
+    {
+        SaveFailed = false;
+        SaveErrorMessage = string.Empty;
+
+        try
+        {
+            // 供应商参数先提交：校验失败时不应把页面其余字段写进去。
+            var provider = ProviderSettings?.CommitDraft() ?? ProviderCommitResult.Nothing;
+            if (!provider.Succeeded)
+            {
+                SaveErrorMessage = provider.Error;
+                SaveFailed = true;
+                return;
+            }
+
+            var previous = _settings.Current.Autostart;
+            // 保存会就地替换 Current，所以「旧设备」必须在写盘前取，否则比较永远相等。
+            var previousDevice = _settings.Current.Audio.InputDevice ?? string.Empty;
+            var next = Draft.ToOptions(_settings.Current);
+
+            // 选中了具体供应商就把引擎一并改成供应商。选择与引擎必须同一次写：
+            // 分两次写时前一次会被 ProviderSelectionCleanup 当成残留清掉，
+            // 用户看到的结果就是「选了却没生效」。
+            if (provider.ProviderId is { Length: > 0 } providerId)
+            {
+                next = next with
+                {
+                    Provider = next.Provider.WithActive(ProviderSlot.Asr, providerId),
+                    Asr = next.Asr with { Engine = AsrEngineKind.Provider },
+                };
+
+                // 让界面上的引擎下拉跟着走，否则用户刚选的供应商与显示的引擎互相矛盾。
+                Draft.AsrEngine = AsrEngineKind.Provider;
+            }
+
+            // 线上整理没填齐时不能写盘：否则重启后引擎拿不到地址与 Key，整理、提词、提醒解析一起失效。
+            if (ValidateOnline(next.Polish) is { } rejection)
+            {
+                SaveErrorMessage = rejection;
+                SaveFailed = true;
+                return;
+            }
+
+            await _settings.SaveAsync(next, CancellationToken.None).ConfigureAwait(true);
+            await ApplyInputDeviceAsync(previousDevice, next.Audio.InputDevice ?? string.Empty).ConfigureAwait(true);
+            var applied = _autostart.Apply(next.Autostart);
+            if (!applied.Succeeded)
+            {
+                Draft.Autostart = previous;
+                await _settings.SaveAsync(next with { Autostart = previous }, CancellationToken.None).ConfigureAwait(true);
+                ShowAutostartFailure(applied.FailureReason);
+                SaveFailed = true;
+                return;
+            }
+
+            AutostartMessage = next.Autostart == previous
+                ? string.Empty
+                : next.Autostart ? ShellPages.AutostartEnabled : ShellPages.AutostartDisabled;
+
+            // 热词先写文件：文件写失败就不能报保存成功，否则用户以为热词生效了。
+            if (!await SaveStaticTermsAsync().ConfigureAwait(true))
+            {
+                SaveFailed = true;
+                return;
+            }
+
+            // 配置已全部落盘，最后才让子进程带新配置重启（05 §6.2）。
+            // 重启失败不阻断保存：配置本身已经生效，失败原因由供应商区状态行展示。
+            if (ProviderSettings is not null)
+            {
+                await ProviderSettings.RestartSubprocessAsync().ConfigureAwait(true);
+            }
+
+            SaveSucceeded?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception)
+        {
+            SaveFailed = true;
+        }
+    }
+}

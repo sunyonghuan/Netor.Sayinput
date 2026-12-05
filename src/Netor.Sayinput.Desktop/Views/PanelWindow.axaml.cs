@@ -37,6 +37,8 @@ public partial class PanelWindow : Window
     private double _lineOffset;
     private double _lineOpacity = 1;
     private double _frozenOpacity = 1;
+    private double _previewOpacity;
+    private bool _previewingLatched;
     private double _lastSeconds;
     private double _pulseStart;
     private int _rawLength;
@@ -77,11 +79,13 @@ public partial class PanelWindow : Window
         Opened += (_, _) =>
         {
             WindowChrome.ApplyFloating(this);
-            // 与胶囊同一理由：X11 下钉到所有虚拟桌面，否则切工作区后面板也一起消失。
-            // 面板是懒创建（第一次需要时 Show），Opened 只会在那时触发一次，
-            // 之后显隐只改 IsVisible，不再重新映射，所以不必重复应用。
+            // 与胶囊同一理由：X11 下声明归属并跟随当前虚拟桌面，否则切工作区后面板也一起消失。
+            // 面板是懒创建（第一次需要时 Show），Opened 只会在那时触发一次；
+            // 之后显隐只改 IsVisible、不再重新映射，所以归属只需在这里声明一次，
+            // 但「跟随」要持续生效——用户可能在任何时刻切桌面。
             X11Workspace.Apply(this);
         };
+        Closed += (_, _) => X11Workspace.Detach(this);
         ReadOnlyText.DoubleTapped += (_, _) =>
         {
             if (DataContext is ShellViewModel viewModel)

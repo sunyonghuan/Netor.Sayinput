@@ -27,6 +27,15 @@ public sealed record AsrOptions
     /// </summary>
     public bool AllowLocalFallback { get; init; } = true;
 
+    /// <summary>
+    /// 是否把供应商的中间结果（Partial）作为未定稿草稿显示在面板上（05 §7、语音识别/策划/01）。
+    /// <para>
+    /// 只影响界面预览，不影响终稿：关掉后回到「整句识别完成后一次出字」。
+    /// 保留开关而不是强制开启，是因为草稿会跳动；用户碰到供应商快照不稳时需要能关。
+    /// </para>
+    /// </summary>
+    public bool StreamingPreview { get; init; } = true;
+
     // 供应商选择不在此处
     // 供应商选择不在此处：唯一来源是 AppOptions.Provider.Active["asr"]（05 §7.3、07 §2.2）。
 

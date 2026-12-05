@@ -10,6 +10,7 @@ public sealed partial class SettingsDraft
 {
     private bool _asrWarmupOnStart = true;
     private bool _asrAllowLocalFallback = true;
+    private bool _asrStreamingPreview = true;
 
     /// <summary>启动时是否预热模型。关掉后首次按键会现加载，用户可自行决定。</summary>
     public bool AsrWarmupOnStart
@@ -31,6 +32,16 @@ public sealed partial class SettingsDraft
     /// <summary>已选用语音供应商时才需要这个开关。</summary>
     public bool IsProviderInference => AsrEngine == AsrEngineKind.Provider;
 
+    /// <summary>
+    /// 实时预览：把供应商的中间结果作为未定稿草稿显示在面板上。
+    /// 只影响预览层，不改变终稿与整理链路；关掉后回到整句说完再出字。
+    /// </summary>
+    public bool AsrStreamingPreview
+    {
+        get => _asrStreamingPreview;
+        set => SetField(ref _asrStreamingPreview, value);
+    }
+
     /// <summary>把推理部分写回配置。与 <see cref="SettingsDraft.cs"/> 的 ToOptions 配套。</summary>
     private AsrOptions ApplyAsrDraft(AsrOptions baseline) => baseline with
     {
@@ -40,5 +51,6 @@ public sealed partial class SettingsDraft
         Engine = _asrEngine,
         WarmupOnStart = _asrWarmupOnStart,
         AllowLocalFallback = _asrAllowLocalFallback,
+        StreamingPreview = _asrStreamingPreview,
     };
 }

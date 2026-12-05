@@ -84,6 +84,29 @@ public sealed class JsonAppSettingsTests
     }
 
     [TestMethod]
+    public void Ctor_MissingStreamingPreview_ShouldFillDefault()
+    {
+        // 老版本 config.json 没有 asr.streamingPreview。缺失键必须回填默认值（true），
+        // 否则老用户升级后会莫名其妙地被关掉实时预览。
+        File.WriteAllText(ConfigPath, "{\"schemaVersion\":2,\"asr\":{\"engine\":\"InProcess\"}}");
+
+        var settings = Create();
+
+        Assert.IsTrue(settings.Current.Asr.StreamingPreview, "缺失键应回填默认开启");
+        Assert.IsTrue(settings.Current.Asr.AllowLocalFallback, "相邻的既有开关也仍按默认值回填");
+    }
+
+    [TestMethod]
+    public void Ctor_StreamingPreviewOff_ShouldRespectUserValue()
+    {
+        File.WriteAllText(ConfigPath, "{\"schemaVersion\":2,\"asr\":{\"streamingPreview\":false}}");
+
+        var settings = Create();
+
+        Assert.IsFalse(settings.Current.Asr.StreamingPreview, "用户主动关掉的值不能被回填覆盖");
+    }
+
+    [TestMethod]
     public void Ctor_NewerVersion_ShouldThrow()
     {
         File.WriteAllText(ConfigPath, "{\"schemaVersion\":99}");

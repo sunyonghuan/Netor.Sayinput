@@ -46,12 +46,16 @@ public sealed partial class ProviderSettingsViewModel : Bindable
         _cli = cli;
         _stream = stream;
         _settings = settings;
-        UseProviderCommand = new AsyncRelayCommand(UseProviderAsync);
-        SaveCommand = new AsyncRelayCommand(SaveAsync);
     }
 
     /// <summary>扫描到的全部供应商，含不可用项与原因（05 §8）。</summary>
     public IReadOnlyList<ProviderChoice> Providers { get; private set; } = [];
+
+    /// <summary>
+    /// 用户在下拉里换了一个供应商。设置页主模型据此把引擎切到「语音供应商」，
+    /// 让「选了谁」与「当前引擎」在界面上始终一致；它不写盘，写盘仍然只在页面底部那一次保存。
+    /// </summary>
+    public event EventHandler? SelectionRequested;
 
     public ProviderChoice? Selected
     {
@@ -68,15 +72,12 @@ public sealed partial class ProviderSettingsViewModel : Bindable
             OnPropertyChanged(nameof(SelectedTitle));
             OnPropertyChanged(nameof(SelectedDetail));
             OnPropertyChanged(nameof(Commands));
+            SelectionRequested?.Invoke(this, EventArgs.Empty);
             _ = LoadSelectedAsync();
         }
     }
 
     public bool HasSelection => _selected is not null;
-
-
-    /// <summary>「选用」只要选中了就能点：不可用项也允许选用，界面会写明原因。</summary>
-    public bool CanUse => HasSelection && !_busy;
 
     /// <summary>只有可用供应商才允许编辑配置与执行命令。</summary>
     public bool CanEdit => _selected is { Availability.IsAvailable: true } && !_busy;
@@ -125,16 +126,12 @@ public sealed partial class ProviderSettingsViewModel : Bindable
 
     public bool HasFields => _groups.Count > 0;
 
-    /// <summary>命令按钮完全由 manifest <c>commands[]</c> 生成（05 §6.1）。</summary>
+    /// <summary>manifest commands[] 生成的命令按钮（不含「保存配置」与「选用」：两者已归并到页面底部保存）。</summary>
     public IReadOnlyList<ProviderCommandButton> Commands => _selected is { Availability.IsAvailable: true } choice
         ? choice.Registered.Descriptor.Commands
             .Select(command => new ProviderCommandButton(command, new AsyncRelayCommand(() => RunCommandAsync(command))))
             .ToArray()
         : [];
-
-    public AsyncRelayCommand UseProviderCommand { get; }
-
-    public AsyncRelayCommand SaveCommand { get; }
 
     public string StatusText
     {
@@ -214,7 +211,6 @@ public sealed partial class ProviderSettingsViewModel : Bindable
             if (SetField(ref _busy, value))
             {
                 OnPropertyChanged(nameof(CanEdit));
-                OnPropertyChanged(nameof(CanUse));
             }
         }
     }

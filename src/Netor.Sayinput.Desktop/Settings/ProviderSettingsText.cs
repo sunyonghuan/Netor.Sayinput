@@ -22,6 +22,9 @@ public static class ProviderSettingsText
 
     public const string ConfigSaved = "配置已保存。子进程将带新配置重启。";
 
+    /// <summary>供应商下拉旁的提示：保存入口只有一个，选用也不再是单独动作。</summary>
+    public const string SelectionHint = "选中后点页面底部「保存」生效。";
+
     public const string WriteFailedGeneric = "配置写入失败。";
 
     public const string SubprocessReady = "子进程已带新配置就绪。";
@@ -45,13 +48,12 @@ public static class ProviderSettingsText
     /// <summary>拉取候选值成功但结果为空。参数：字段标签。</summary>
     public static string ChoicesEmpty(string label) => "「" + label + "」未取回任何候选值。";
 
-    /// <summary>已选用某供应商。参数：显示名。</summary>
     public static string Used(string displayName) =>
-        "已选用「" + displayName + "」。保存并重启后转写走该供应商。";
+        "已选用「" + displayName + "」，保存后转写走该供应商。";
 
     /// <summary>已选用但不可用。参数：显示名、原因。</summary>
     public static string UsedButUnavailable(string displayName, string? reason) =>
-        "已选用「" + displayName + "」，但它当前不可用：" + (reason ?? Unavailable);
+        "已选用「" + displayName + "」，但它当前不可用：" + (reason ?? Unavailable) + "。启用后转写会回落进程内。";
 
     /// <summary>写配置失败。参数：原因。</summary>
     public static string WriteFailed(string reason) => "写入配置失败：" + reason;

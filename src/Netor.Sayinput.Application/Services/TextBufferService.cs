@@ -6,8 +6,13 @@ namespace Netor.Sayinput.Application.Services;
 
 /// <summary>
 /// 定稿、手改、未整理三段缓冲。整理期间允许尾部追加；头部或定稿变化则本轮作废（03 §10）。
+/// <para>
+/// 同时实现 <see cref="ITranscriptionPreviewSink"/>：未定稿草稿与三段缓冲是同一块面板状态，
+/// 必须共用同一把锁，否则会出现「预览已清空、缓冲还没写」的空白帧。
+/// 草稿单独存一个字段，<b>不进</b> <c>_raw</c>，所以不参与整理、回填与命令词（04 §4.2.2）。
+/// </para>
 /// </summary>
-public sealed class TextBufferService : ITextBufferService
+public sealed class TextBufferService : ITextBufferService, ITranscriptionPreviewSink
 {
     private readonly IPolishEngine _polish;
     private readonly PolishOptions _options;
@@ -15,6 +20,7 @@ public sealed class TextBufferService : ITextBufferService
     private readonly List<string> _raw = [];
     private string _frozen = string.Empty;
     private string _clean = string.Empty;
+    private TranscriptionPreview _preview = TranscriptionPreview.None;
     private double? _confidence;
     private bool _lowConfidence;
     private bool _editing;
@@ -37,6 +43,27 @@ public sealed class TextBufferService : ITextBufferService
         lock (_gate)
         {
             _raw.Add(text);
+            // 终稿落进缓冲与清掉草稿必须在同一把锁里完成：分两步做会闪一帧「两边都没字」。
+            _preview = TranscriptionPreview.None;
+        }
+    }
+
+    /// <summary>覆盖未定稿草稿。空预览表示本段暂无草稿。</summary>
+    public void Publish(TranscriptionPreview preview)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        lock (_gate)
+        {
+            _preview = preview;
+        }
+    }
+
+    /// <summary>结束预览。失败、被丢弃或命令词分支不会落缓冲，由调用方显式收尾。</summary>
+    public void Complete()
+    {
+        lock (_gate)
+        {
+            _preview = TranscriptionPreview.None;
         }
     }
 
@@ -207,6 +234,7 @@ public sealed class TextBufferService : ITextBufferService
             _raw.Clear();
             _frozen = string.Empty;
             _clean = string.Empty;
+            _preview = TranscriptionPreview.None;
             _confidence = null;
             _lowConfidence = false;
         }
@@ -220,6 +248,7 @@ public sealed class TextBufferService : ITextBufferService
             _frozen = text;
             _clean = string.Empty;
             _raw.Clear();
+            _preview = TranscriptionPreview.None;
             _confidence = null;
             _lowConfidence = false;
         }
@@ -246,6 +275,8 @@ public sealed class TextBufferService : ITextBufferService
                 RawPreview = string.Concat(_raw),
                 PolishingMode = _options.Mode,
                 IsLowConfidence = _lowConfidence,
+                PreviewText = _preview.Text,
+                IsPreviewing = !_preview.IsEmpty,
             };
         }
     }

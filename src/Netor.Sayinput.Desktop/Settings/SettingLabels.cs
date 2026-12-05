@@ -77,6 +77,32 @@ public static class SettingLabels
     public static string ActiveInferenceProvider(string providerId) =>
         "当前引擎：语音供应商。所选 " + providerId + " 不可用时，转写自动回落进程内推理。";
 
+    // ── 实时出字（05 §7、语音识别/策划/01）──────────────────────────
+
+    /// <summary>只读：进程内引擎为整句识别，不存在中间结果。</summary>
+    public const string RealtimeUnsupportedInProcess =
+        "不支持。本机进程内识别是整段识别，说完才出字。";
+
+    /// <summary>只读：供应商声明支持且提供中间结果。</summary>
+    public const string RealtimeSupported =
+        "支持。说话过程中就把当前这句的草稿显示在面板上，说完才定稿。";
+
+    /// <summary>只读：供应商声明为整句识别。</summary>
+    public const string RealtimeUnsupportedProvider =
+        "不支持。该供应商声明为整句识别，说完才出字。";
+
+    /// <summary>只读：供应商不提供中间结果。</summary>
+    public const string RealtimeUnsupportedNoPartial =
+        "不支持。该供应商不提供中间结果，只在整句结束后返回文字。";
+
+    /// <summary>实时预览开关的说明。开关本身只在「供应商引擎 + 声明 streaming」时出现。</summary>
+    public const string StreamingPreviewHint =
+        "关掉后只在整句识别完成后一次性出字，面板不显示未定稿草稿。";
+
+    /// <summary>静音切句的补充说明：它同时决定实时预览的句子边界。</summary>
+    public const string SilenceSecondsHint =
+        "静音多少秒切一句 0.2–2.0。调短能让文字更早出现，但句子会被切碎，整理质量下降。";
+
     public const string TermsWriteFailedDefault = "热词写入失败。";
 
     /// <summary>可用逻辑处理器与 CPU 线程的说明。</summary>

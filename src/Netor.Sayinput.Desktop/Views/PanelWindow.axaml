@@ -67,12 +67,24 @@
                              TextWrapping="Wrap"
                              FontSize="14"
                              LineHeight="21" />
-                  <TextBlock x:Name="RawText"
-                             Text="{Binding RawPreview}"
-                             IsVisible="{Binding !!RawPreview.Length}"
-                             TextWrapping="Wrap"
-                             FontSize="14"
-                             LineHeight="21" />
+                   <TextBlock x:Name="RawText"
+                              Text="{Binding RawPreview}"
+                              IsVisible="{Binding !!RawPreview.Length}"
+                              TextWrapping="Wrap"
+                              FontSize="14"
+                              LineHeight="21" />
+                   <!-- 未定稿草稿层：供应商还在说话时先显示一段次要色的字。
+                        它不是结果：不进缓冲、不参与命令词与回填，所以不可编辑、不可选中。
+                        与 RawText 分开两个控件是必须的：草稿是覆盖式快照，每 60 ms 整段换一次，
+                        与已落缓冲的定稿行共用控件会把行入场淡入扰成每帧抖动。 -->
+                   <TextBlock x:Name="PreviewText"
+                              Text="{Binding PreviewText}"
+                              IsVisible="{Binding IsPreviewing}"
+                              TextWrapping="Wrap"
+                              IsHitTestVisible="False"
+                              FontSize="14"
+                              LineHeight="21"
+                              AutomationProperties.Name="未定稿草稿" />
                 </StackPanel>
 
                 <!-- 提示行：字号比正文小一档，避免和缓冲文字混成一片。

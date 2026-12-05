@@ -58,6 +58,17 @@ public sealed partial class SettingsViewModel : Bindable
         _startupPolish = settings.Current.Polish;
         ProviderSettings = providers;
         providers?.Refresh();
+        // 在下拉里选中某个供应商后，把引擎下拉同步成「语音供应商」：
+        // 否则会出现「已选用 mosslive」与「引擎：进程内」同时成立的矛盾界面。
+        if (providers is not null)
+        {
+            providers.SelectionRequested += (_, _) =>
+            {
+                ApplyProviderSelectionToDraft();
+                // 供应商换了，声明也换了：实时能力说明与预览开关跟着变。
+                NotifyRealtimeCapability();
+            };
+        }
         if (host is not null)
         {
             host.BackendChanged += (_, _) => Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(ActiveInferenceText)));
@@ -66,6 +77,10 @@ public sealed partial class SettingsViewModel : Bindable
         Draft.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SettingsDraft.AsrBackend)) OnPropertyChanged(nameof(GpuDevices));
+            if (e.PropertyName is nameof(SettingsDraft.AsrEngine) or nameof(SettingsDraft.AsrStreamingPreview))
+            {
+                NotifyRealtimeCapability();
+            }
         };
         _settings.Changed += (_, _) => Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(ActiveInferenceText)));
         _ = RefreshInventoryAsync();
@@ -119,6 +134,7 @@ public sealed partial class SettingsViewModel : Bindable
     public IReadOnlyList<GpuDeviceInfo> GpuDevices =>
         [new("", SettingLabels.BackendDefaultDevice, 0, Draft.AsrBackend), .. (_inventory ?? []).Where(d => d.Backend == Draft.AsrBackend)];
 
+    /// <summary>显卡清单的旁注：未读完、为空、或逐行列型号。</summary>
     public string GpuInventoryText => _inventory is null ? SettingLabels.GpuInventoryLoading
         : _inventory.Count == 0 ? SettingLabels.GpuInventoryEmpty
         : string.Join(Environment.NewLine, _inventory.Select(static d => d.DisplayName));
@@ -131,6 +147,43 @@ public sealed partial class SettingsViewModel : Bindable
         : _host.ActiveBackend is { } backend
             ? SettingLabels.ActiveInferenceEffective(SettingLabels.Choice(backend), _host.ActiveDetail)
             : SettingLabels.ActiveInferenceNotReady;
+
+    /// <summary>
+    /// 实时出字能力的只读说明。判定依据是引擎与供应商声明，不给用户选：
+    /// 进程内引擎是整段识别，声明不了流式；供应商能不能出中间结果由 manifest 决定。
+    /// </summary>
+    public string RealtimeCapabilityText => DescribeRealtimeCapability();
+
+    /// <summary>实时预览开关只在「供应商引擎 + 供应商声明 streaming」时才有意义，其余情况隐藏。</summary>
+    public bool ShowStreamingPreviewSwitch =>
+        Draft.IsProviderInference && SelectedProviderCapabilities() is { Streaming: true, Partial: not PartialMode.None };
+
+    private ProviderCapabilities? SelectedProviderCapabilities() =>
+        ProviderSettings?.Selected?.Registered.Descriptor.Capabilities;
+
+    private string DescribeRealtimeCapability()
+    {
+        // 用草稿而不是已存配置：用户刚把引擎改成供应商还没保存时，说明就该跟着变。
+        if (!Draft.IsProviderInference)
+        {
+            return SettingLabels.RealtimeUnsupportedInProcess;
+        }
+
+        return SelectedProviderCapabilities() switch
+        {
+            null => SettingLabels.RealtimeUnsupportedProvider,
+            { Streaming: false } => SettingLabels.RealtimeUnsupportedProvider,
+            { Partial: PartialMode.None } => SettingLabels.RealtimeUnsupportedNoPartial,
+            _ => SettingLabels.RealtimeSupported,
+        };
+    }
+
+    /// <summary>实时能力相关属性一起通知：说明文字与开关显隐绑定同一组事实。</summary>
+    private void NotifyRealtimeCapability()
+    {
+        OnPropertyChanged(nameof(RealtimeCapabilityText));
+        OnPropertyChanged(nameof(ShowStreamingPreviewSwitch));
+    }
 
     /// <summary>
     /// 选了供应商引擎时的生效说明。未选用具体供应商时进程内引擎仍会兜底，
@@ -305,59 +358,9 @@ public sealed partial class SettingsViewModel : Bindable
         }
     }
 
-
-
-    private async Task SaveAsync()
-    {
-        SaveFailed = false;
-        SaveErrorMessage = "";
-        try
-        {
-            var previous = _settings.Current.Autostart;
-            // 保存会就地替换 Current，所以「旧设备」必须在写盘前取，否则比较永远相等。
-            var previousDevice = _settings.Current.Audio.InputDevice ?? "";
-            var next = Draft.ToOptions(_settings.Current);
-
-            // 线上整理没填齐时不能写盘：否则重启后引擎拿不到地址与 Key，整理、提词、提醒解析一起失效。
-            if (ValidateOnline(next.Polish) is { } rejection)
-            {
-                SaveErrorMessage = rejection;
-                SaveFailed = true;
-                return;
-            }
-
-            await _settings.SaveAsync(next, CancellationToken.None).ConfigureAwait(true);
-            await ApplyInputDeviceAsync(previousDevice, next.Audio.InputDevice ?? "").ConfigureAwait(true);
-            var applied = _autostart.Apply(next.Autostart);
-            if (!applied.Succeeded)
-            {
-                Draft.Autostart = previous;
-                await _settings.SaveAsync(next with { Autostart = previous }, CancellationToken.None).ConfigureAwait(true);
-                ShowAutostartFailure(applied.FailureReason);
-                SaveFailed = true;
-                return;
-            }
-
-            AutostartMessage = next.Autostart == previous
-                ? ""
-                : next.Autostart ? ShellPages.AutostartEnabled : ShellPages.AutostartDisabled;
-
-            // 热词先写文件：文件写失败就不能报保存成功，否则用户以为热词生效了。
-            if (!await SaveStaticTermsAsync().ConfigureAwait(true))
-            {
-                SaveFailed = true;
-                return;
-            }
-
-            SaveSucceeded?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception)
-        {
-            SaveFailed = true;
-        }
-    }
-
     /// <summary>
+    /// 配置已经落盘，采集泵会按退避重试并在恢复后自动接上。
+    /// </summary>
     private async Task ApplyInputDeviceAsync(string previousDevice, string wanted)
     {
         if (_capture is null)

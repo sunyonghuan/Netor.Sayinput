@@ -51,14 +51,13 @@
                         Placeholder="选择语音供应商"
                         EmptyText="没有可用的供应商"
                         IsEnabled="{Binding !Busy}" />
-          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-            <arc:Button Content="保存配置" Variant="Secondary" Command="{Binding SaveCommand}" IsEnabled="{Binding CanEdit}" />
-            <!-- 选用是主操作，交给 Arc 的 Primary：底色与描边一起由 accent 家族给出，不再手写底色。 -->
-            <arc:Button Content="选用"
-                        Variant="Primary"
-                        Command="{Binding UseProviderCommand}"
-                        IsEnabled="{Binding CanUse}" />
-          </StackPanel>
+          <!-- 这里不再放「保存配置」「选用」两个按钮：页面底部已有唯一的「保存」。
+               两个按钮各自只写一半（一个存参数、一个存选择），用户分不清该点哪个。 -->
+          <TextBlock Text="{x:Static settings:ProviderSettingsText.SelectionHint}"
+                     IsVisible="{Binding HasSelection}"
+                     FontSize="12" TextWrapping="Wrap" MaxWidth="360" TextAlignment="Right"
+                     HorizontalAlignment="Right"
+                     Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.FaintBrush}" />
         </StackPanel>
       </Grid>
     </Border>

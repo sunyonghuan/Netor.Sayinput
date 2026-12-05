@@ -25,6 +25,7 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
     private readonly IAudioCapture _capture;
     private readonly IAsrEngine _asr;
     private readonly ITextBufferService _buffer;
+    private readonly ITranscriptionPreviewSink? _preview;
     private readonly TranscriptionPipeline _transcription;
     private readonly WarmupCoordinator _warmup;
     private readonly TextInjectionCoordinator _injection;
@@ -57,8 +58,8 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
         ICrashDumpSink dump,
         NagCoordinator nag,
         ISpeechService speech,
-        ILogger<PipelineEffectExecutor>? logger = null)
-
+        ILogger<PipelineEffectExecutor>? logger = null,
+        ITranscriptionPreviewSink? preview = null)
     {
         _options = options;
         _machine = machine;
@@ -67,6 +68,7 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
         _asr = asr;
         _buffer = buffer;
         _transcription = transcription;
+        _preview = preview;
         _warmup = warmup;
         _injection = injection;
         _injector = injector;
@@ -280,10 +282,27 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
         _logger.LogInformation("[Executor] Warmup completed={Ok}, token={Token}", ok, begun.Token);
     }
 
-
+    /// <summary>
+    /// 转写一个 VAD 段。预览层的收尾放在 finally：无论成功、丢弃、命令词还是快祝应答，
+    /// 都不能把未定稿草稿留在面板上（04 §4.2.2）。
+    /// </summary>
     private async Task TranscribeAsync(AudioSegment segment, AppState from, CancellationToken ct)
     {
         _logger.LogDebug("[Executor] TranscribeAsync: segment {DurationSeconds}s, from={From}", segment.DurationSeconds, from);
+        try
+        {
+            await TranscribeCoreAsync(segment, from, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            // 落进缓冲的路径已由 TextBufferService.Add 在同一把锁里清掉草稿；
+            // 这里覆盖的是不落缓冲的分支。重复清一次是幂等的。
+            _preview?.Complete();
+        }
+    }
+
+    private async Task TranscribeCoreAsync(AudioSegment segment, AppState from, CancellationToken ct)
+    {
         var outcome = await _transcription.RunAsync(segment, from, ct).ConfigureAwait(false);
         if (from == AppState.NagListening)
         {

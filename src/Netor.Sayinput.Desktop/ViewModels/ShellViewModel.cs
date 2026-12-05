@@ -302,6 +302,7 @@ public sealed partial class ShellViewModel : Bindable
         }
 
         SyncTranscriptionHint(snapshot);
+        SyncPreview(panel);
         SyncVoiceAwake();
         SetIf(ref _deliveryHint, panel.IsEmpty ? string.Empty : ShellPages.OutputHint(snapshot.OutputFailure, snapshot.OutputCopiedToClipboard), nameof(DeliveryHint));
         SyncOverlayCues(snapshot);

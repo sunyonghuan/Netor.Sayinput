@@ -12,15 +12,20 @@ namespace Netor.Sayinput.Infrastructure.Providers;
 /// 按 manifest 声明驱动适配子进程的转写引擎（04 §4.2.1）。主进程内没有任何 providerId 分支。
 /// 所选供应商不存在、不可用或启动失败时回落到进程内推理，且不清空用户的选择（05 §7.3）。
 /// </summary>
-public sealed class ProviderAsrEngine : IAsrEngine
+public sealed partial class ProviderAsrEngine : IAsrEngine
 {
     private const int SamplesPerChunk = SpeechFrameType.AudioChunkBytes / sizeof(short);
 
     private readonly IProviderRegistry _registry;
     private readonly ISpeechStreamClient _stream;
     private readonly IAsrEngine? _fallback;
+    private readonly ITranscriptionPreviewSink? _preview;
     private readonly ILogger<ProviderAsrEngine> _logger;
     private readonly TimeProvider _time;
+
+    /// <summary>声明了流式却一条 <c>Partial</c> 都没给的供应商，本进程内不再尝试预览（04 §4.2.2）。</summary>
+    private readonly HashSet<string> _previewUnavailable = new(StringComparer.Ordinal);
+    private readonly object _previewGate = new();
 
     /// <summary>回落后的首次重试间隔；随后翻倍，上限 <see cref="MaxRetryDelay"/>。</summary>
     private static readonly TimeSpan MinRetryDelay = TimeSpan.FromSeconds(5);
@@ -38,7 +43,8 @@ public sealed class ProviderAsrEngine : IAsrEngine
         ISpeechStreamClient stream,
         ILogger<ProviderAsrEngine> logger,
         IAsrEngine? fallback = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        ITranscriptionPreviewSink? preview = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(stream);
@@ -48,6 +54,7 @@ public sealed class ProviderAsrEngine : IAsrEngine
         _logger = logger;
         _fallback = fallback;
         _time = time ?? TimeProvider.System;
+        _preview = preview;
     }
 
     /// <summary>当前是否在用进程内推理兜底。</summary>
@@ -148,11 +155,18 @@ public sealed class ProviderAsrEngine : IAsrEngine
         }
 
         var stopwatch = Stopwatch.StartNew();
+        var provider = _registry.Active(ProviderSlot.Asr);
         var options = new SpeechSessionOptions
         {
             Language = "zh",
             Hotwords = SplitHotwords(biasContext),
         };
+        // 预览是否开启只看 manifest 声明，不按 providerId 分支（硬约束 3、FR-ASR-13）。
+        var preview = ResolvePreview(provider);
+
+        // 本段是否已经推过草稿。Final 只在「推过」时才补一帧，否则 partial=none 的供应商
+        // 会因为 Final 也 Publish 而拿到一次预览，AC-6 的「与 L0 完全一致」就不成立。
+        var previewed = false;
 
         var finals = new List<string>();
         var partials = new SortedDictionary<int, string>();
@@ -166,11 +180,20 @@ public sealed class ProviderAsrEngine : IAsrEngine
                 {
                     case SpeechStreamEvent.Partial partial:
                         partials[partial.SegmentId] = partial.Text;
+                        previewed = true;
+                        PublishDraft(preview, finals, partial.SegmentId, partial.Text);
                         break;
 
                     case SpeechStreamEvent.Final final:
                         finals.Add(final.Text);
                         partials.Remove(final.SegmentId);
+                        // 终稿到齐后草稿清空、文字转成前缀，但**不** Complete：
+                        // 要等上层把文字落进缓冲再收尾，否则会闪一帧空白（04 §4.2.2）。
+                        if (previewed)
+                        {
+                            PublishDraft(preview, finals, final.SegmentId, string.Empty);
+                        }
+
                         break;
 
                     case SpeechStreamEvent.Failed failed:
@@ -190,6 +213,12 @@ public sealed class ProviderAsrEngine : IAsrEngine
         {
             await FallbackOrThrowAsync($"供应商会话启动失败：{ex.Message}", ct).ConfigureAwait(false);
             return await TranscribeWithFallbackAsync(samples, biasContext, ct).ConfigureAwait(false);
+        }
+
+        // 声明了流式却全段一条 Partial 都没给：视为声明不实，记一次并停用该供应商的预览（04 §4.2.2）。
+        if (preview is not null && !previewed && finals.Count > 0 && provider is not null)
+        {
+            MarkPreviewUnavailable(provider.Id);
         }
 
         // 没有 Final 但有 Partial：按段号拼成终稿，保证不把已识别文本丢掉。
@@ -291,7 +320,6 @@ public sealed class ProviderAsrEngine : IAsrEngine
         _fallbackReason = reason;
 
         // 退避：供应商刚挂时不反复拉起子进程；后面逐次翻倍、封顶 60 秒，
-        // 这样供应商恢复后最多一分钟内自动重新用上，不需要用户重启。
         _retryAt = _time.GetUtcNow() + _retryDelay;
         _retryDelay = TimeSpan.FromTicks(Math.Min(_retryDelay.Ticks * 2, MaxRetryDelay.Ticks));
 
@@ -314,62 +342,4 @@ public sealed class ProviderAsrEngine : IAsrEngine
         ProcessState.Unavailable or ProcessState.Failed => EngineState.Faulted,
         _ => EngineState.Unloaded,
     };
-
-    /// <summary>偏置文本按行拆成热词候选；剔除空行与重复项。</summary>
-    private static IReadOnlyList<string>? SplitHotwords(string? biasContext)
-    {
-        if (string.IsNullOrWhiteSpace(biasContext))
-        {
-            return null;
-        }
-
-        var words = biasContext
-            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-
-        return words.Length == 0 ? null : words;
-    }
-
-    /// <summary>
-    /// float32 -1..1 → 16 kHz / mono / s16le，固定 1280 字节一帧（40 ms）。
-    /// 末帧不足补零到整帧，保证子进程按固定帧长解析。
-    /// </summary>
-    internal static async IAsyncEnumerable<ReadOnlyMemory<byte>> ToPcm16Chunks(
-        ReadOnlyMemory<float> samples,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
-    {
-        if (samples.Length == 0)
-        {
-            yield break;
-        }
-
-        var index = 0;
-
-        while (index < samples.Length)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            var take = Math.Min(samples.Length - index, SamplesPerChunk);
-            var chunk = new byte[SpeechFrameType.AudioChunkBytes];
-            WriteChunk(samples.Span.Slice(index, take), chunk);
-
-            index += take;
-            yield return chunk;
-        }
-
-        await Task.CompletedTask.ConfigureAwait(false);
-    }
-
-    private static void WriteChunk(ReadOnlySpan<float> source, byte[] destination)
-    {
-        var target = MemoryMarshal.Cast<byte, short>(destination.AsSpan());
-        target.Clear();
-
-        for (var i = 0; i < source.Length; i++)
-        {
-            var value = Math.Clamp(source[i], -1f, 1f);
-            target[i] = (short)(value * short.MaxValue);
-        }
-    }
 }

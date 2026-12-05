@@ -292,6 +292,7 @@ public sealed partial class SettingsDraft : Bindable
             _asrCpuThreads = options.Asr.CpuThreads,
             _asrWarmupOnStart = options.Asr.WarmupOnStart,
             _asrAllowLocalFallback = options.Asr.AllowLocalFallback,
+            _asrStreamingPreview = options.Asr.StreamingPreview,
         };
     }
 
@@ -351,8 +352,6 @@ public sealed partial class SettingsDraft : Bindable
             Output = baseline.Output with
             {
                 Simplified = _simplified,
-                Paste = _paste,
-                AutoEnter = _outputAutoEnter,
                 TargetWindowTitle = _targetWindowTitle ?? "",
                 TargetInputName = _targetInputName ?? "",
             },
