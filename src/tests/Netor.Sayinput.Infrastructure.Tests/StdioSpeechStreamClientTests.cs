@@ -147,6 +147,50 @@ public sealed class StdioSpeechStreamClientTests
         Assert.AreEqual(events[^1], closed, "Closed 必须是最后一个事件");
     }
 
+    /// <summary>
+    /// 连续三次会话都必须拿到事件与 Closed。曾经的 bug：读循环收到第一个会话的 <c>Closed</c> 就 return，
+    /// <c>finally</c> 顺手 <c>TryComplete()</c> 关掉常驻下行通道；第二次会话的
+    /// <c>WaitToReadAsync</c> 立即返回 false，一个事件都拿不到，转写被当成空结果丢掉。
+    /// 用户感受就是「第一句能听出来，之后每句都说没听清」。
+    /// </summary>
+    [TestMethod]
+    public async Task 连续会话每句都能拿到Closed()
+    {
+        var directory = EchoProviderDirectory();
+        if (directory is null)
+        {
+            Assert.Inconclusive("未发布 speechs/echo/<rid>/provider，跳过真实子进程集成用例（执行单 S5 产物缺失）");
+            return;
+        }
+
+        await using var client = CreateClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await client.StartAsync(EchoDescriptor(directory), timeout.Token).ConfigureAwait(false);
+
+        for (var round = 1; round <= 3; round++)
+        {
+            var events = new List<SpeechStreamEvent>();
+            var options = new SpeechSessionOptions
+            {
+                SessionId = "00000000000000" + round.ToString("x2"),
+                Language = "zh",
+            };
+
+            await foreach (var evt in client.StreamAsync(options, AudioAsync(5), timeout.Token).ConfigureAwait(false))
+            {
+                events.Add(evt);
+            }
+
+            Assert.IsTrue(
+                events.Count > 0,
+                $"第 {round} 次会话一个事件都没收到：常驻下行通道被上一会话的 Closed 关掉了");
+            Assert.IsNotNull(
+                events.OfType<SpeechStreamEvent.Closed>().LastOrDefault(),
+                $"第 {round} 次会话必须收到 Closed 终帧");
+        }
+    }
+
+
     [TestMethod]
     public async Task 入口缺失时启动抛可见异常()
     {

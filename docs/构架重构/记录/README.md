@@ -12,3 +12,5 @@
 - [2026-12-01 mosslive 子进程在主程序内加载验证](./2026-12-01-mosslive子进程主程序加载验证.md) — 测试目录内主程序扫描可用 2 不可用 0、设置页按 manifest 渲染 5 字段、`ping` 真实建连 1761 ms；另登记 WASAPI 无退避重启与命令无日志两项既有缺陷
 - [2026-12-01 供应商候选值下拉与命令图标](./2026-12-01-供应商候选值下拉与命令图标.md) — 新增 `fields[].choices` 与 `commands[].icon` 契约；mosslive `models` 命令拉取模型列表；49 项新增测试全绿，真实拉取与 AOT 未执行
 - [2026-12-01 开发期 speechs 可见性修复](./2026-12-01-开发期speechs可见性修复.md) — `dotnet run` 看不到供应商下拉：输出目录无 `speechs/` 且 mosslive 缺宿主 RID 子进程；加 `LinkLocalSpeechs` target、`scripts/dev-providers.ps1`、3 项布局测试
+- [2026-12-04 mosslive 空转写与音频假死修复](./2026-12-04-mosslive空转写与音频假死修复.md) — 模型 ID 选错导致 `close 1002`；假死判据改用采集回调心跳；子进程 stderr 失败时提升为 Warning
+- [2026-12-05 常驻通道关闭与多轮终稿丢失修复](./2026-12-05-常驻通道关闭与多轮终稿丢失修复.md) — `Closed` 误关常驻下行通道导致「第一句之后就全是 NoSpeech」；收尾按服务端自报轮数等齐终稿、补尾静音、扩容上行缓冲

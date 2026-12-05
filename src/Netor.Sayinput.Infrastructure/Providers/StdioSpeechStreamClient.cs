@@ -116,9 +116,17 @@ public sealed class StdioSpeechStreamClient : ISpeechStreamClient
         }
 
         var sessionId = options.SessionId ?? Guid.NewGuid().ToString("n");
+
+        // 清掉上一会话残留的事件再切会话 id：上一次可能因取消提前 yield break，
+        // 通道里还躺着它的 Partial/Closed，不清就会把这次会话直接截成空结果。
+        while (process.Reader.TryRead(out _))
+        {
+        }
+
         process.CurrentSessionId = sessionId;
 
-        // 先启上行写入（含 SessionStart），再按顺序从常驻下行通道取本会话事件，读到 Closed 即止。
+        // 先启上行写入（含 SessionStart），再按顺序从常驻下行通道取本会话事件；
+        // 读到 Closed 即结束**本会话**，但绝不关闭常驻通道——子进程还要服务下一句。
         var writer = process.WriteLoopAsync(options, sessionId, audio, cancellationToken);
 
         try

@@ -16,6 +16,13 @@ internal enum MossEventKind
     /// <summary><c>input.transcript.revised</c>：事后修订。</summary>
     Revised,
 
+    /// <summary><c>input.speech.started</c>：服务端认为开始了一轮语音。</summary>
+    SpeechStarted,
+
+    /// <summary><c>input.speech.stopped</c>：服务端认为一轮语音结束。</summary>
+    SpeechStopped,
+
+
     /// <summary><c>error</c> 或读循环异常。</summary>
     Error,
 
@@ -156,15 +163,18 @@ internal sealed partial class MossLiveClient
                 return;
             }
 
+
+            var action = actionProperty.GetString();
             var data = root.TryGetProperty("data", out var dataProperty) && dataProperty.ValueKind == JsonValueKind.Object
                 ? dataProperty
                 : default;
 
-            switch (actionProperty.GetString())
+            switch (action)
             {
                 case "session_attached":
                     _attached.TrySetResult();
                     return;
+
 
                 case "session.updated":
                     // data.error 非空表示本次配置未生效；不阻断转写，只记 stderr。
@@ -188,8 +198,19 @@ internal sealed partial class MossLiveClient
                     Publish(MossEventKind.Revised, data, "text", "turn");
                     return;
 
+                // 语音起止事件不带文本，但它们给出「本轮还没定完稿」的确切信号：
+                // 收尾时靠服务端自己报的轮数判断还有几句没拿到终稿，比自己数 Done 可靠。
+                case "input.speech.started":
+                    _events.Writer.TryWrite(new MossEvent(MossEventKind.SpeechStarted, string.Empty, string.Empty));
+                    return;
+
+                case "input.speech.stopped":
+                    _events.Writer.TryWrite(new MossEvent(MossEventKind.SpeechStopped, string.Empty, string.Empty));
+                    return;
+
                 case "error":
                     HandleError(data);
+
                     return;
 
                 case "session.closing":

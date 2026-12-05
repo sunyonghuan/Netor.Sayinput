@@ -95,10 +95,7 @@ internal sealed partial class ManagedProcess
                     return;
                 }
 
-                if (await DispatchAsync(type, payload, writer, cancellationToken).ConfigureAwait(false))
-                {
-                    return;
-                }
+                await DispatchAsync(type, payload, writer, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -122,8 +119,15 @@ internal sealed partial class ManagedProcess
         }
     }
 
-    /// <summary>处理一帧；返回 true 表示收到 <c>Closed</c>（会话终态）。</summary>
-    private async Task<bool> DispatchAsync(
+    /// <summary>
+    /// 处理一帧。**任何单帧都不得结束读循环**：<c>Closed</c> 只表示本会话结束，
+    /// 子进程紧接着就能服务下一会话。以前这里收到 <c>Closed</c> 就 <c>return</c>，
+    /// <c>finally</c> 顺手 <c>TryComplete()</c> 关掉常驻下行通道，于是第二次会话
+    /// <c>WaitToReadAsync</c> 立即返回 false、一个事件都拿不到，转写被静默判成
+    /// <c>NoSpeech</c>——第一次说话正常、之后每句都说「没听清」。
+    /// 读循环只在 stdout 断开、协议错误或取消时才退出。
+    /// </summary>
+    private async Task DispatchAsync(
         byte type,
         byte[] payload,
         ChannelWriter<SpeechStreamEvent> writer,
@@ -139,54 +143,54 @@ internal sealed partial class ManagedProcess
                     ApplyState(state);
                 }
 
-                return false;
+                return;
             }
 
             case SpeechFrameType.Pong:
                 // 心跳应答，不进事件流。
-                return false;
+                return;
 
             case SpeechFrameType.Ready:
                 State = ProcessState.Ready;
-                return false;
+                return;
 
             case SpeechFrameType.Partial:
             {
                 var partial = TryDeserialize(payload, SpeechPayloadJsonContext.Default.PartialPayload);
-                if (partial is not null)
+                if (partial is not null && IsCurrentSession(partial.SessionId))
                 {
                     await writer.WriteAsync(
                         new SpeechStreamEvent.Partial(partial.SegmentId, partial.Seq, partial.Text),
                         cancellationToken).ConfigureAwait(false);
                 }
 
-                return false;
+                return;
             }
 
             case SpeechFrameType.Final:
             {
                 var final = TryDeserialize(payload, SpeechPayloadJsonContext.Default.FinalPayload);
-                if (final is not null)
+                if (final is not null && IsCurrentSession(final.SessionId))
                 {
                     await writer.WriteAsync(
                         new SpeechStreamEvent.Final(final.SegmentId, final.Seq, final.Text, final.Confidence),
                         cancellationToken).ConfigureAwait(false);
                 }
 
-                return false;
+                return;
             }
 
             case SpeechFrameType.Failed:
             {
                 var failed = TryDeserialize(payload, SpeechPayloadJsonContext.Default.FailedPayload);
-                if (failed is not null)
+                if (failed is not null && IsCurrentSession(failed.SessionId))
                 {
                     await writer.WriteAsync(
                         new SpeechStreamEvent.Failed(failed.Code, failed.Message, failed.Recoverable),
                         cancellationToken).ConfigureAwait(false);
                 }
 
-                return false;
+                return;
             }
 
             case SpeechFrameType.Closed:
@@ -194,16 +198,32 @@ internal sealed partial class ManagedProcess
                 var closed = TryDeserialize(payload, SpeechPayloadJsonContext.Default.ClosedPayload)
                     ?? new ClosedPayload { SessionId = CurrentSessionId ?? string.Empty, Reason = SpeechCloseReason.Failed };
 
+                // 上一会话的 Closed 迟到时不能当成本会话的终态：上一次可能因取消提前 yield break，
+                // 残留的 Closed 会把这次会话直接截断成空结果。
+                if (!IsCurrentSession(closed.SessionId))
+                {
+                    return;
+                }
+
                 await writer.WriteAsync(
                     new SpeechStreamEvent.Closed(closed.Reason, closed.AudioChunks, closed.AudioDropped),
                     cancellationToken).ConfigureAwait(false);
-                return true;
+                return;
             }
 
             default:
-                return false;
+                return;
         }
     }
+
+    /// <summary>
+    /// 该帧是否属于当前会话。两侧任一缺 <c>sessionId</c> 时放行：老供应商或错误帧
+    /// 可能不带该字段，此时按「无法判定」处理，宁可多收也不要误丢本会话的终稿。
+    /// </summary>
+    private bool IsCurrentSession(string? sessionId) =>
+        string.IsNullOrEmpty(sessionId)
+        || string.IsNullOrEmpty(CurrentSessionId)
+        || string.Equals(sessionId, CurrentSessionId, StringComparison.Ordinal);
 
     private void ApplyState(ProcessStatePayload state)
     {
