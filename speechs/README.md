@@ -6,7 +6,9 @@
 speechs/
 ├─ README.md
 ├─ echo/                             ← 占位验证器：不做真实转写，只回显帧数与字节数
-└─ mosslive/                         ← MOSS-Live 实时转写（真实供应商）
+├─ echo/                             ← 占位验证器：不做真实转写，只回显帧数与字节数
+├─ mosslive/                         ← MOSS-Live 实时转写（真实供应商）
+└─ qianwen-asr/                      ← 千问（阿里云百炼）实时转写（真实供应商）
    ├─ manifest.json                 ← 入库保留全部 RID；发布产物只留当前 RID
    ├─ win-x64/provider.exe
    ├─ osx-x64/provider
@@ -21,10 +23,16 @@ speechs/
 | --- | --- | --- |
 | `echo` | 帧层占位验证器，不做真实转写 | 无（本地回显） |
 | `mosslive` | 真实实时语音转文字 | MOSS-Live（`wss://api.mosi.cn/v1/realtime`） |
+| `qianwen-asr` | 真实实时语音转文字 | 阿里云百炼千问（`wss://maas.qianwenaiapi.com/api-ws/v1/inference`） |
 
 `mosslive` 只取上行转写文本（`input.transcript.updated` / `.done` → `Partial` / `Final`），
 服务端下发的音频与模型回答全部丢弃。配置需填 API Key；`ping` 命令会用当前配置真实建连一次，
 `models` 命令取回可用模型列表填进设置页「模型 ID」下拉（05 §5.5）。
+
+`qianwen-asr` 走 Qwen-Audio-ASR-Message 协议（`run-task` → 二进制 PCM → `finish-task`），
+按 `sentence_id` 把 `result-generated` 翻成 `Partial` / `Final`；`sentence_end=true` 才是终稿。
+服务端不返回音频。`ping` 真实建连到 `task-started` 即断开，`models` 返回内置候选清单
+（百炼没有按接口类型过滤的查询接口，拉全量只会让用户选到不可用的模型）。
 
 ## 硬性要求
 

@@ -1,0 +1,145 @@
+{
+  "manifestVersion": 1,
+  "id": "qianwen-asr",
+  "name": "千问实时识别",
+  "description": "阿里云百炼千问实时语音识别，按句回传转写文本；只取上行转写，不下发语音",
+  "version": "0.1.0",
+  "slot": "asr",
+  "runtimes": [
+    { "rid": "win-x64", "entry": "win-x64/provider.exe" },
+    { "rid": "osx-x64", "entry": "osx-x64/provider" },
+    { "rid": "osx-arm64", "entry": "osx-arm64/provider" },
+    { "rid": "linux-x64", "entry": "linux-x64/provider" },
+    { "rid": "linux-arm64", "entry": "linux-arm64/provider" }
+  ],
+  "capabilities": {
+    "partial": "snapshot",
+    "streaming": true,
+    "audio": { "sampleRate": 16000, "channels": 1, "chunkMs": 40 },
+    "languages": ["zh", "en"]
+  },
+  "fields": [
+    {
+      "key": "endpoint",
+      "label": "服务地址",
+      "type": "string",
+      "group": "连接",
+      "order": 10,
+      "required": true,
+      "default": "wss://maas.qianwenaiapi.com/api-ws/v1/inference",
+      "placeholder": "wss://maas.qianwenaiapi.com/api-ws/v1/inference",
+      "help": "百炼实时语音识别 WebSocket 地址；模型 ID 由下方字段在会话参数里给出",
+      "constraints": { "pattern": "^wss?://.+", "minLength": 8, "maxLength": 512 }
+    },
+    {
+      "key": "apiKey",
+      "label": "API Key",
+      "type": "string",
+      "group": "连接",
+      "order": 20,
+      "required": true,
+      "default": "",
+      "placeholder": "sk-...",
+      "help": "百炼 API Key，明文保存在本机配置文件",
+      "constraints": { "minLength": 8, "maxLength": 512 }
+    },
+    {
+      "key": "model",
+      "label": "模型 ID",
+      "type": "string",
+      "group": "识别",
+      "order": 10,
+      "required": true,
+      "default": "qwen-audio-3.1-asr-flash-message",
+      "placeholder": "qwen-audio-3.1-asr-flash-message",
+      "help": "实时会话式识别模型；下拉为内置清单，换模型前先测试连接",
+      "choices": { "command": "models", "label": "取回内置模型清单" },
+      "constraints": { "pattern": "^[a-z0-9][a-z0-9.\\-]{1,63}$", "maxLength": 64 }
+    },
+    {
+      "key": "language",
+      "label": "识别语言",
+      "type": "enum",
+      "group": "识别",
+      "order": 20,
+      "required": false,
+      "default": "zh",
+      "help": "作为语言提示上送；auto 表示不提示，由模型自行判断",
+      "constraints": {
+        "options": [
+          { "value": "zh", "label": "中文" },
+          { "value": "en", "label": "英文" },
+          { "value": "auto", "label": "自动判断" }
+        ]
+      }
+    },
+    {
+      "key": "maxSentenceSilence",
+      "label": "断句静音",
+      "type": "int",
+      "group": "识别",
+      "order": 30,
+      "required": false,
+      "advanced": true,
+      "default": 1300,
+      "help": "服务端判定一句结束所需的静音毫秒数；太小会把一句话切碎",
+      "constraints": { "min": 200, "max": 6000 }
+    },
+    {
+      "key": "disfluencyRemoval",
+      "label": "去口语赘词",
+      "type": "bool",
+      "group": "识别",
+      "order": 40,
+      "required": false,
+      "advanced": true,
+      "default": false,
+      "help": "让服务端去掉「嗯、那个」一类赘词；默认关闭，由本地整理环节处理"
+    },
+    {
+      "key": "drainTimeoutMs",
+      "label": "收尾等待上限",
+      "type": "int",
+      "group": "高级",
+      "order": 10,
+      "required": false,
+      "advanced": true,
+      "default": 2500,
+      "help": "发出 finish-task 后等待服务端终稿的基准毫秒数；超时用最后一次快照收尾",
+      "constraints": { "min": 500, "max": 8000 }
+    },
+    {
+      "key": "traceUpstream",
+      "label": "记录上游报文",
+      "type": "bool",
+      "group": "高级",
+      "order": 20,
+      "required": false,
+      "advanced": true,
+      "default": false,
+      "help": "开启后把上下行报文写入子进程 stderr（不含 API Key），用于排查协议类报错"
+    }
+  ],
+  "commands": [
+    {
+      "name": "ping",
+      "label": "测试连接",
+      "icon": "wifi",
+      "description": "用当前配置真实建连一次并立即收尾，验证地址、密钥与模型",
+      "timeoutMs": 20000,
+      "progress": "none",
+      "showOutput": true,
+      "args": []
+    },
+    {
+      "name": "models",
+      "label": "取回模型",
+      "icon": "refresh",
+      "description": "返回内置的千问实时识别模型清单，不改动服务端状态",
+      "timeoutMs": 15000,
+      "progress": "none",
+      "showOutput": true,
+      "args": []
+    }
+  ]
+}

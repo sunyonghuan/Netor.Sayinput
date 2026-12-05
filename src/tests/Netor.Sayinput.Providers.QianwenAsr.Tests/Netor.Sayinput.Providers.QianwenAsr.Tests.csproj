@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Netor.Sayinput.Providers.QianwenAsr.Tests</RootNamespace>
+    <AssemblyName>Netor.Sayinput.Providers.QianwenAsr.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+  </ItemGroup>
+
+  <!-- 引用被测子进程只为保证构建顺序：测试按黑盒方式启动它的可执行体，
+       不调用其内部类型（内部类型全部 internal，避免为测试放宽可见性）。 -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\Netor.Sayinput.Providers.QianwenAsr\Netor.Sayinput.Providers.QianwenAsr.csproj" />
+  </ItemGroup>
+
+</Project>

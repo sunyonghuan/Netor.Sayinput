@@ -40,4 +40,10 @@ speechs/*/*/*.pdb
 speechs/*/*/*.dbg
 speechs/*/*/hostfxr*
 !speechs/**/manifest.json
+!speechs/**/manifest.json
 !speechs/**/README.md
+
+# 本机账号与凭据记录：不含任何可入库内容，误提交等于泄露密钥。
+# 用明确路径而不是 res/*.md 通配，避免误伤以后确实要入库的资源说明。
+res/accounts.md
+res/kws/accounts.md
