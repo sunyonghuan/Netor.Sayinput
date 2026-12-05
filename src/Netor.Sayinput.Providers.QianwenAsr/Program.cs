@@ -1,3 +1,4 @@
+using System.Text;
 using Netor.Sayinput.Domain.Speech;
 
 namespace Netor.Sayinput.Providers.QianwenAsr;
@@ -18,7 +19,19 @@ internal static class Program
         // stdout 只允许二进制帧或单行 JSON。任何 Console.WriteLine 都被重定向到 stderr，
         // 这是「serve 模式 stdout 被日志污染」风险的唯一防线（02 §11 风险登记）。
         var stdout = Console.OpenStandardOutput();
-        Console.SetOut(Console.Error);
+
+        // stderr 强制 UTF-8 无 BOM：Windows 中文环境下默认 Console 输出编码是 GBK，
+        // 主进程按 UTF-8 解码会把中文诊断读成乱码（实测已现）；重定向场景下改
+        // Console.OutputEncoding 还可能抛异常，所以直接包装标准错误流。
+        using var stderr = new StreamWriter(
+            Console.OpenStandardError(),
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+        {
+            AutoFlush = true,
+        };
+
+        Console.SetError(stderr);
+        Console.SetOut(stderr);
 
         if (args.Length == 0)
         {

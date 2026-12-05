@@ -111,6 +111,17 @@ public sealed class QianwenEndToEndTests
                 final.Length >= snapshot.Length,
                 $"句 {segmentId} 的终稿必须覆盖该句最后一条快照");
         }
+
+        // 打印实测轨迹：句边界、快照覆盖与耗时是校准 maxSentenceSilence 的唯一依据。
+        Console.WriteLine($"[实测] 上行帧数 {sent}，总耗时 {watch.Elapsed.TotalSeconds:F2}s");
+        Console.WriteLine($"[实测] Partial {collector.Partials.Count} 条：{string.Join(" | ", collector.Partials)}");
+        Console.WriteLine($"[实测] Final {collector.Finals.Count} 条：{string.Join(" | ", collector.Finals)}");
+
+        foreach (var (segmentId, snapshot) in collector.LastSnapshotBySegment.OrderBy(pair => pair.Key))
+        {
+            var final = collector.FinalsBySegment.TryGetValue(segmentId, out var value) ? value : "<无终稿>";
+            Console.WriteLine($"[实测] 句 {segmentId}：快照「{snapshot}」→ 终稿「{final}」");
+        }
     }
 
     /// <summary>并发收集下行帧，直到 Closed 或流结束。</summary>
