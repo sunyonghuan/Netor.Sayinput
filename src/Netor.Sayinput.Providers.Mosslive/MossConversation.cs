@@ -23,11 +23,18 @@ internal sealed class MossConversation : IAsyncDisposable
     private const int AudioCapacity = 512;
 
     /// <summary>
-    /// 收尾补静音帧数（8 × 40 ms = 320 ms）。末句最后一个音素常落在服务端判句的边界外，
+    /// 收尾补静音帧数（20 × 40 ms = 800 ms）。末句最后一个音素常落在服务端判句的边界外，
     /// 发完音频就直接关麦克风会把句尾截掉：实测「请在倒计时结束后开始说话」被截成「请在倒」。
-    /// 补一小段静音再关输入，服务端才把这一轮判完整。补 200 ms 起实测不再截断，取 320 ms 留余量。
+    /// 补一小段静音再关输入，服务端才把这一轮判完整。
     /// </summary>
-    private const int TailSilenceFrames = 8;
+    /// <remarks>
+    /// 这个值必须大于服务端 VAD 的判句静音阈值，否则补了也判不出句尾，收尾只能靠预算耗尽后用快照兜底。
+    /// 主进程自己的 <c>SileroVoiceActivity</c> 取 <c>MinSilenceDuration = 0.5f</c>，同一个模型在服务端也是同一量级，
+    /// 因此早先的 320 ms 在「音频末尾本来就是语音、没有自带尾静音」时不够：实测 2.40 s 的一段话
+    /// 补 0/320 ms 都会一直等不到 <c>Done</c>（耗尽 4.9 s 预算后只落「正在启动」），
+    /// 补 520 ms 起才稳定拿到「正在启动中，加载模型。」。取 800 ms 留余量。
+    /// </remarks>
+    private const int TailSilenceFrames = 20;
 
     /// <summary>
     /// 全部轮次都拿到终稿后，再等多久确认上游不会又开一轮。
