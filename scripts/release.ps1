@@ -695,8 +695,9 @@ try {
     }
     if ($LASTEXITCODE -ne 0) { Fail '读取 git 提交历史失败' }
 
-    # 过滤掉发布自身的提交
-    $features = @($subjects | Where-Object { $_ -and $_ -notmatch '^发布\s' })
+    # 过滤掉发布自身的提交。除了「发布 x.y.z」，还要排掉「补记发布 x.y.z 的版本记录」：
+    # 那是上一轮产的记录提交，不是用户看的功能条目；漏掉会把它当功能写进下一版说明。
+    $features = @($subjects | Where-Object { $_ -and $_ -notmatch '^(补记)?发布\s' })
     if ($features.Count -eq 0) { $features = @('（本版无新增提交，仅为版本号推进）') }
 }
 finally { Pop-Location }
@@ -723,7 +724,8 @@ if ($Final) {
     [void]$sb.AppendLine("- Linux / macOS 首次运行：zip 已写入权限位（可执行体 0755）；若解压工具丢失权限，手动执行 chmod +x $ExeBase。")
 }
 [void]$sb.AppendLine("")
-$noteBody = $sb.ToString()
+# 统一收尾成「正文 + 单个换行」：否则每轮追加到版本记录时，会在文件末尾堆出空行。
+$noteBody = $sb.ToString().TrimEnd() + "`n"
 
 foreach ($rid in $publishDirs.Keys) {
     $noteDir = Join-Path $publishDirs[$rid] 'note'
