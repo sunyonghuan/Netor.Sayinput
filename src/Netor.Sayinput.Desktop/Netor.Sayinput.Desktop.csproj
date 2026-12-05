@@ -36,6 +36,13 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="TKCode.Arc" />
   </ItemGroup>
+
+  <!-- X11 互操作的结构布局与常量需要在单测里核对（写错一位就静默失效，
+       而「没生效」在真机上只表现为「窗口还是不见了」），与 Application / Infrastructure 同一做法。 -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Netor.Sayinput.Desktop.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <Content Include="terms.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- 窗口图标（Avalonia 层面，三平台通用）。Link 决定 avares 逻辑路径，故 AppIcon 用 /Assets/app.png 引用。

@@ -38,13 +38,18 @@ public partial class OverlayWindow : Window
         Opened += (_, _) =>
         {
             WindowChrome.ApplyFloating(this);
-            // X11：钉到所有虚拟桌面。必须在 Opened（已 map）之后做，
-            // 否则窗口管理器会在映射时用初始桌面覆盖掉这个属性。
+            // X11：声明归属并（默认）跟随当前虚拟桌面。必须在 Opened（已 map）之后做，
+            // 映射之前发的消息会被窗口管理器的接管流程覆盖掉。
             // Wayland 下该调用什么都不做，行为与以前一致。
             X11Workspace.Apply(this);
             _timer.Start();
         };
-        Closed += (_, _) => _timer.Stop();
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            // 从跟随列表摘掉：窗口销毁后再读它的桌面号会一直报 BadWindow。
+            X11Workspace.Detach(this);
+        };
     }
 
     public event EventHandler? DragFinished;

@@ -12,11 +12,15 @@
 | 3. 图标随内圆缩放 | 桌面界面工程师 | 步骤 1 | `DrawGlyph` 的尺寸乘 `CoreScale`，与原型 `.core svg` 一致 | 呼吸不再被内外反向抵消 | 完成 |
 | 4. 更新几何常量 | 桌面界面工程师 | 步骤 1 | `CapsuleMetrics` 新增 `RingIdlePeakScale`，供绘制与测试共用一个边界 | 常量与实际绘制一致 | 完成 |
 | 5. 改写胶囊测试 | 测试工程师 | 步骤 1–4 | 待机三条断言按新参数改写；新增「峰值在内圆外」「不存在双圈重叠」「暗场不超 0.44s」 | 相关测试全部通过 | 完成 |
-| 6. X11 工作区策略 | 桌面界面工程师 | 策划 02 已确认 | 新增 `X11WorkspacePolicy`（纯函数解析）与 `X11Workspace`（libX11 写 `_NET_WM_DESKTOP`） | 非 Linux 不触发 P/Invoke；异常静默 | 完成 |
+| 6. X11 工作区策略 | 桌面界面工程师 | 策划 02 已确认 | 新增 `X11WorkspacePolicy`（纯函数解析）与 `X11Workspace`（libX11 互操作） | 非 Linux 不触发 P/Invoke；异常静默 | 完成（实现部分被步骤 11 推翻重写） |
 | 7. 窗口接入 | 桌面界面工程师 | 步骤 6 | `OverlayWindow` 与 `PanelWindow` 的 `Opened` 中调用 | 两个窗口都置为所有桌面 | 完成 |
 | 8. 补策略测试 | 测试工程师 | 步骤 6 | 新增 `X11WorkspacePolicyTests` | 测试通过 | 完成 |
 | 9. 构建与静态核对 | 桌面界面工程师 | 步骤 1–8 | 构建解决方案；核对 `git status`、`git diff --check`、文档链接 | 构建通过、差异只含任务相关文件 | 完成 |
-| 10. 真机目视与 Linux 验收 | 用户 | 步骤 9 | Windows 上确认待机明显看得出在动、内圆描边若隐若现；Linux X11 上切工作区确认胶囊与面板仍在 | 两项现象消失 | 受阻。当前会话不能点击界面、无 Linux 真机。解除条件：用户在本机与 Linux 上各跑一次 |
+| 10. 真机目视与 Linux 验收 | 用户 | 步骤 9 | Windows 上确认待机明显看得出在动、内圆描边若隐若现；Linux X11 上切工作区确认胶囊与面板仍在 | 两项现象消失 | 部分完成。Windows 待机已确认；Linux 切工作区无效，转入步骤 11 |
+| 11. 改为 ClientMessage | 桌面界面工程师 | 用户反馈切工作区仍消失 | 诊断：窗口管理器只在 map 时读一次 `_NET_WM_DESKTOP` 属性，`Opened` 里写属性不生效，上轮的 `xprop` 证据是假的。改为向根窗口发 `_NET_WM_DESKTOP`（`data.l[0]=0xFFFFFFFF`）与 `_NET_WM_STATE_STICKY` 两条 ClientMessage，删掉无效的属性写入 | 两条消息都发出；结构补齐到 `XEvent` 长度 | 完成 |
+| 12. 补互操作布局测试 | 测试工程师 | 步骤 11 | 新增 `X11WorkspaceTests`：结构大小、字段偏移、常量值；csproj 加 `InternalsVisibleTo` | 6 条断言全通过 | 完成 |
+| 13. 构建与测试 | 桌面界面工程师 | 步骤 11–12 | 构建 Desktop 工程（整解决方案被他人未完成改动阻塞）；跑 Desktop 与 Architecture 测试 | 0 警告 0 错误；Desktop 191、Architecture 33 全通过 | 完成 |
+| 14. 真机确认跨工作区 | 用户 | 步骤 13 | 部署新二进制，`Ctrl+Alt+方向键` 与三指滑动各切一次，看胶囊与面板 | 切桌面后两个窗口都还在 | 未开始。需安装新构建 |
 
 ## 风险与回滚
 
