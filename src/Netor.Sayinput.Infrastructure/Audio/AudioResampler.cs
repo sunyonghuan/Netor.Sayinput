@@ -125,14 +125,22 @@ internal sealed class AudioResampler
         }
 
         // 只丢弃「确定不再需要」的前缀：位置之前的点都不用，但要保留位置之后的点供插值。
-        var consumed = (int)_position;
+        //
+        // 上界必须是 available，不能直接用 (int)_position：
+        // 步长非整数时（例如 44100 / 16000 = 2.75625），_position 每步累积小数，
+        // 循环退出时它可能已经超过本包的实际可用点数（差一点就多出一个点）。
+        // 旧写法把 _readOffset 推到 _buffer.Count 之外，压缩缓冲时
+        // RemoveRange(0, _readOffset) 抛 ArgumentException，采集线程被杀、会话重建——
+        // 用户听到的是每几秒断一次音频，转写与语音唤醒跟着断。
+        // 夹到 available 后，多出的零头留在 _position 里等下一包补齐，相位不丢也不越界。
+        var consumed = Math.Min((int)_position, available);
         if (consumed > 0)
         {
             _readOffset += consumed;
             _position -= consumed;
         }
 
-        if (_readOffset >= CompactThreshold)
+        if (_readOffset > 0 && _readOffset >= CompactThreshold && _readOffset <= _buffer.Count)
         {
             _buffer.RemoveRange(0, _readOffset);
             _readOffset = 0;

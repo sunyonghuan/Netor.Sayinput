@@ -45,6 +45,9 @@ internal sealed class OnlinePolishEngine : IPolishEngine
         _logger = logger;
     }
 
+    /// <summary>线上没有引擎预热：配置在每次调用时读取，不需要提前加载任何东西。</summary>
+    public Task WarmupAsync(CancellationToken ct) => Task.CompletedTask;
+
     /// <summary>只判断配置是否齐备，不发网络探测、不加载任何东西。</summary>
     public bool IsAvailable
     {

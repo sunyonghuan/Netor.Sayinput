@@ -35,8 +35,12 @@ public static class ProviderSelectionSync
 
         if (engine == AsrEngineKind.Provider && asr.Length == 0)
         {
-            // 引擎选了供应商但没选具体 id：这不是错误配置，只是回落到进程内推理，记一次便于排查。
-            logger.LogInformation("asr.engine=Provider 但 provider.active.asr 为空，转写回落到进程内推理");
+            // 引擎选了供应商但没选具体 id。下一个落点取决于 asr.allowLocalFallback：
+            // 允许时回落到进程内推理，不允许时直接报错，两种结果的日志不能写成同一句。
+            logger.LogInformation(
+                options.Asr.AllowLocalFallback
+                    ? "asr.engine=Provider 但 provider.active.asr 为空，转写回落到进程内推理"
+                    : "asr.engine=Provider 但 provider.active.asr 为空，且已关闭本地回落，转写会报错");
             return;
         }
 

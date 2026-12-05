@@ -9,13 +9,22 @@ using Netor.Sayinput.Desktop.ViewModels;
 
 namespace Netor.Sayinput.Desktop.Views;
 
+/// <summary>
+/// 悬浮胶囊窗口。一个正方形安全边界里画五层结构，圆环恒在窗口正中。
+/// <para>
+/// 位置：工作区水平居中、靠下方（原型里胶囊圆心在屏幕水平中线、靠屏幕下方）。
+/// 尺寸：跟随「胶囊尺寸」设置等比缩放，DPR 变化时重算物理尺寸并保持水平居中。
+/// </para>
+/// <para>
+/// 胶囊不再与面板互斥——面板从胶囊正上方长出来，两者同时可见。
+/// </para>
+/// </summary>
 public partial class OverlayWindow : Window
 {
     private readonly DispatcherTimer _timer;
     private readonly DateTime _started = DateTime.UtcNow;
     private FrameCadence _pace = FrameCadence.Full;
     private bool _dragging;
-
 
     public OverlayWindow()
     {
@@ -34,6 +43,13 @@ public partial class OverlayWindow : Window
         Closed += (_, _) => _timer.Stop();
     }
 
+    public event EventHandler? DragFinished;
+
+    public event EventHandler<double>? FrameAdvanced;
+
+    /// <summary>当帧的胶囊尺寸，供会话层计算面板底边距。</summary>
+    public CapsuleMetrics Metrics => Capsule.Metrics;
+
     private ContextMenu BuildMenu()
     {
         var menu = new ContextMenu();
@@ -42,6 +58,29 @@ public partial class OverlayWindow : Window
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(ShellPages.MenuQuit, vm => vm.QuitCommand));
         return menu;
+    }
+
+
+    /// <summary>胶囊控件本体（自绘）。供渲染验证与调试宿主直接推进动画。</summary>
+    public Controls.CapsuleControl CapsuleView => Capsule;
+
+    /// <summary>
+    /// 把窗口改成指定边长，<b>不动位置</b>。
+    /// <para>
+    /// 供会话层在首次定位前使用：定位需要按最终尺寸算，而窗口此时还是 XAML 里的初值。
+    /// 若先定位再由 <see cref="FitSize"/> 改尺寸，那一步会把“保持圆心不动”的补偿叠上去，
+    /// 胶囊就整体偏了半个差值（实测偏 6px）。
+    /// </para>
+    /// </summary>
+    public void ApplyLogicalSide(int side)
+    {
+        if (side <= 0)
+        {
+            return;
+        }
+
+        Width = side;
+        Height = side;
     }
 
     /// <summary>
@@ -61,10 +100,6 @@ public partial class OverlayWindow : Window
         return item;
     }
 
-    public event EventHandler? DragFinished;
-
-    public event EventHandler<double>? FrameAdvanced;
-
     private void OnTick()
     {
         var stamp = Stopwatch.GetTimestamp();
@@ -73,12 +108,25 @@ public partial class OverlayWindow : Window
             var seconds = (DateTime.UtcNow - _started).TotalSeconds;
             viewModel.Tick();
             var reduce = MotionPreference.Reduce(viewModel.Settings.Ui.ReduceMotion, viewModel.Settings.Draft.PanelFontPx);
-            Capsule.Apply(viewModel, reduce);
-            Capsule.Advance(seconds);
-            // 胶囊与面板互斥，但只按「面板真的在显示」判定。以前用 HasPanelContent（含 IsCapturing），
-            // 语音唤醒常驻 Listening 时胶囊被永久顶掉，而胶囊是打开设置与退出的唯一可信入口。
-            IsVisible = PanelVisibility.ShouldShowCapsule(viewModel.Settings.Draft.OverlayEnabled, viewModel.IsPanelVisible);
-            FitWidth();
+            // 时间必须随状态一起进来：CapsuleControl.Apply 的第一个参数就是单调时钟。
+            // 上一轮把「Advance(seconds)」这行删掉而忘了补，_now 恒为 0，
+            // 待机动效、形态切换全停在第一帧，发送成功的 Done 也因 0 < _doneUntil 而永不退场。
+            Capsule.Apply(
+                seconds,
+                viewModel.Status,
+                viewModel.IsSpeaking,
+                viewModel.OutputCopied,
+                viewModel.HasOverlayWarning,
+                viewModel.Settings.Draft.OverlaySizePx,
+                viewModel.Motion.NodToken,
+                viewModel.Motion.ShakeToken,
+                reduce,
+                viewModel.IsVoiceAwake,
+                viewModel.HasFinalText);
+            FitSize();
+            // 胶囊是设置与退出的唯一可信入口，因此只跟悬浮界面开关走。
+            // 面板现在长在它上方，不再抢占它的位置，两者可以同时可见。
+            IsVisible = PanelVisibility.ShouldShowCapsule(viewModel.Settings.Draft.OverlayEnabled);
             FrameAdvanced?.Invoke(this, seconds);
         }
 
@@ -91,27 +139,45 @@ public partial class OverlayWindow : Window
         }
     }
 
-    private void FitWidth()
+    /// <summary>
+    /// 胶囊窗口是正方形安全边界，宽高一起跟随「胶囊尺寸」设置。
+    /// <para>
+    /// 尺寸变化时保持圆心不动：只改宽高会让窗口以左上角为锚点变化，
+    /// 圆环就跟着往右下挪半个增量，看起来像胶囊在漂移。这里按增量把原点补偿一半，
+    /// 于是放大缩小时圆心始终停在原处，面板的底边距也不必重算偏移。
+    /// </para>
+    /// </summary>
+    private void FitSize()
     {
         if (_dragging)
         {
             return;
         }
 
-
-        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
-        var scale = screen?.Scaling ?? 1;
-        var logical = Math.Clamp(Capsule.CurrentWidth, 48, 220);
-        var next = OverlayGeometry.Physical((int)Math.Round(logical), scale);
-        var current = OverlayGeometry.Physical((int)Math.Round(Width), scale);
-        if (next == current || next <= 0)
+        var logical = Capsule.BoxSide;
+        if (logical <= 0)
         {
             return;
         }
 
-        Position = new PixelPoint(Position.X - (next - current), Position.Y);
+        var currentWidth = Logical(Width, logical);
+        var currentHeight = Logical(Height, logical);
+        if (currentWidth == logical && currentHeight == logical)
+        {
+            return;
+        }
+
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        var scale = screen?.Scaling ?? 1;
+        var dx = OverlayGeometry.Physical((logical - currentWidth) / 2, scale);
+        var dy = OverlayGeometry.Physical((logical - currentHeight) / 2, scale);
+        Position = new PixelPoint(Position.X - dx, Position.Y - dy);
         Width = logical;
+        Height = logical;
     }
+
+    private static int Logical(double value, int fallback) =>
+        double.IsNaN(value) || double.IsInfinity(value) || value <= 0 ? fallback : (int)Math.Round(value);
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {

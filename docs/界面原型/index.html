@@ -460,7 +460,10 @@ body[data-theme="dark"] .swatch .meta b{color:#e2e8f2}
     <div class="section-head">
       <span class="kicker">U1 · U2</span>
       <h2>③ 悬浮胶囊</h2>
-      <p>常驻右下角（距边 24 逻辑像素）的圆环，随状态变换形态。圆环内是描边图标，不用表情。点击圆环或下方图标切换状态。</p>
+       <p>常驻右下角（距边 24 逻辑像素）的圆环，随状态变换形态。圆环内是描边图标，不用表情。点击圆环或下方图标切换状态。</p>
+       <p class="note" style="margin-top:8px">本节的 48px 圆环 + 横向 speech-pill 为早期规格；
+         现行胶囊为 36 安全边界（外圈 27 / 内圆 21 / 图标 20）、说话态用圆环脉动 + 光环外扩，
+         以 <a href="胶囊与面板动效.html">胶囊与面板动效.html</a> 为准。</p>
     </div>
 
     <div class="stage">
@@ -504,11 +507,14 @@ body[data-theme="dark"] .swatch .meta b{color:#e2e8f2}
   </section>
 
   <section id="panel">
-    <div class="section-head">
-      <span class="kicker">U3</span>
-      <h2>④ 玻璃文本面板</h2>
-      <p>缓冲非空时在胶囊左侧展开的磨砂文本窗。颜色语义与 07 <code>ui.*</code> 一致：定稿绿 / 原文黑 / 提示灰 / 低置信红。</p>
-    </div>
+     <div class="section-head">
+       <span class="kicker">U3</span>
+       <h2>④ 玻璃文本面板</h2>
+       <p>缓冲非空时在胶囊左侧展开的磨砂文本窗。颜色语义与 07 <code>ui.*</code> 一致：定稿绿 / 原文黑 / 提示灰 / 低置信红。</p>
+       <p class="note" style="margin-top:8px">本节的几何参数是早期规格（固定宽 520、48px 胶囊），只保留作为配色与语义参考。
+         权威尺寸与动效请对照 <a href="胶囊与面板动效.html">胶囊与面板动效.html</a>：宽度随文字至 320、空态 56×38、
+         底部 4 个按钮只在「整理完成 · 待发送」出现。</p>
+     </div>
 
     <div class="grid g2" style="align-items:start">
       <div class="panel">

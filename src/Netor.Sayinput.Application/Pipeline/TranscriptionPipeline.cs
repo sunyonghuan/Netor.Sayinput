@@ -44,7 +44,9 @@ public sealed class TranscriptionPipeline
         var bias = refreshScreen ? BuildBias() : string.Empty;
         try
         {
-            return await TranscribeCoreAsync(samples, bias, currentStatus, ct).ConfigureAwait(false);
+            // 补过静音后送进引擎的长度已经变了，空结果要报的时长必须用原段，不能用补后的。
+            return await TranscribeCoreAsync(samples, bias, segment.DurationSeconds, currentStatus, ct)
+                .ConfigureAwait(false);
         }
         finally
         {
@@ -58,6 +60,7 @@ public sealed class TranscriptionPipeline
     private async Task<TranscriptionOutcome> TranscribeCoreAsync(
         ReadOnlyMemory<float> samples,
         string bias,
+        double originalSeconds,
         AppState currentStatus,
         CancellationToken ct)
     {
@@ -69,6 +72,13 @@ public sealed class TranscriptionPipeline
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (AsrEmptyResultException)
+        {
+            // 引擎跑完了但没有吐出文本。这是「这段没听到可识别的话」，不是故障：
+            // 以前它和会话启动失败、供应商报错一起归 EngineError，面板统一显示「转写引擎出错」，
+            // 用户排查方向完全被带偏。报原段时长，日志才看得出是短句截断还是长句也听不出。
+            return new TranscriptionOutcome.Dropped(DropReason.NoSpeech, FormatSeconds(originalSeconds));
         }
         catch (Exception ex) when (ex is AsrInferenceException or AsrLoadException)
         {
@@ -147,6 +157,9 @@ public sealed class TranscriptionPipeline
     private static string Describe(Exception ex) =>
         string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : $"{ex.GetType().Name}: {ex.Message}";
 
+    private static string FormatSeconds(double seconds) =>
+        seconds <= 0 ? string.Empty : $"{seconds:0.00} 秒";
+
     private string BuildBias()
     {
         var snapshot = _hotwords.Capture();
@@ -172,19 +185,14 @@ public sealed class TranscriptionPipeline
         return terms.Count == 0 ? string.Empty : string.Join('\n', terms);
     }
 
+    /// <summary>
+    /// 短句补静音。理由见 <see cref="SpeechPadding"/>：真正缺的是开头那段静音锚点，
+    /// 只把总长拉长并不管用（实测补到 1.2 秒仍然空结果）。
+    /// </summary>
     private ReadOnlyMemory<float> PadIfShort(AudioSegment segment)
     {
         var rate = segment.SampleRate < 1 ? _options.Audio.SampleRate : segment.SampleRate;
-        var minimum = (int)(rate * 0.3);
-        if (segment.Samples.Length >= minimum || segment.Samples.Length == 0)
-        {
-            return segment.Samples;
-        }
-
-        var pad = Math.Max(1, (minimum - segment.Samples.Length) / 2);
-        var buffer = new float[segment.Samples.Length + (pad * 2)];
-        segment.Samples.Span.CopyTo(buffer.AsSpan(pad));
-        return buffer;
+        return SpeechPadding.PadForTranscription(segment.Samples, rate);
     }
 
     private static void Add(List<string> target, IReadOnlyList<string>? words)

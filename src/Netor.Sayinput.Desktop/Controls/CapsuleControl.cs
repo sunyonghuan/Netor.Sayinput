@@ -2,298 +2,183 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Netor.Sayinput.Desktop.Shell;
-using Netor.Sayinput.Desktop.ViewModels;
 using Netor.Sayinput.Domain.Models;
-using TKCode.Arc;
+
 
 namespace Netor.Sayinput.Desktop.Controls;
 
 /// <summary>
-/// 悬浮胶囊。圆环、波形和状态图标同一帧绘制。
-/// 展开、呼吸、心跳、波形、三点、点头和抖动都由外部 16ms 节拍推进。
+/// 悬浮胶囊。五层结构照 <c>docs/界面原型/胶囊与面板动效.html</c> 实现：
+/// 光晕、圆环、缺口弧、内圆、图标，全部画在同一个中心点上。
+/// <para>
+/// 窗口是一个正方形安全边界，圆环恒在窗口正中。以前靠窗口宽高分别变化来做形态，
+/// 圆环就会被推向右半边、或者被窗口边缘裁掉一条；现在形态变化只改绘制参数，窗口只跟随尺寸设置。
+/// </para>
+/// <para>
+/// 每帧的形态参数由 <see cref="CapsuleAnimator"/> 纯函数给出，控件本身只持有一个「进入当前形态的时刻」，
+/// 不持有任何动画对象，因此没有时钟漂移，也不会在形态切换时残留上一段的进度。
+/// </para>
+/// <para>
+/// 配色只用 <see cref="OverlayPalette.Floating"/> 这一套深色取值，不跟系统深浅主题走：
+/// 原型只有一套配色，胶囊要盖在任何桌面之上，浅色内圆配浅色玻璃会直接糊成一片。
+/// </para>
 /// </summary>
-public sealed class CapsuleControl : Control
+public sealed partial class CapsuleControl
 {
-    private const int WaveCount = 7;
-    private readonly double[] _bars = new double[WaveCount];
-    private double _breath;
-    private double _width = 48;
-    private double _targetWidth = 48;
-    private double _ring = 24;
-    private double _sweep;
+    private CapsuleMetrics _metrics = CapsuleMetrics.Default;
+    private CapsuleKind _kind = CapsuleKind.Idle;
+    private double _kindSince;
     private double _now;
-    private double _collapseAt = -1;
-    private double _nodUntil = -1;
-    private double _shakeUntil = -1;
-    private double _nod;
-    private double _shake;
-    private int _nodToken;
-    private int _shakeToken;
-    private bool _speaking;
     private bool _reduceMotion;
+    private bool _copied;
+    private bool _warning;
+    private int _shakeToken;
+    private int _doneToken;
+    private double _shakeUntil = -1;
+    private double _doneUntil = -1;
 
-    public double CurrentWidth => _width;
+    /// <summary>窗口应取的正方形边长（逻辑像素）。比胶囊本体大一圈，给外扩的光晕留位置。</summary>
+    public int BoxSide => _metrics.WindowSide;
 
-    public void Apply(ShellViewModel viewModel, bool reduceMotion)
+    /// <summary>当帧的胶囊尺寸，供窗口计算面板底边距。</summary>
+    public CapsuleMetrics Metrics => _metrics;
+
+    /// <summary>当前形态。供测试确认状态切换确实发生（不是靠看截图）。</summary>
+    public CapsuleKind Kind => _kind;
+
+    /// <summary>
+    /// 当前形态已经跑了多少秒。
+    /// <para>
+    /// 它直接反映时钟有没有接上：一直返回 0 就说明 <c>Apply</c> 收到的时间没有前进，
+    /// 这正是动效全停、切换看不见变化、<c>Done</c> 不退场的共同原因。
+    /// </para>
+    /// </summary>
+    public double KindAge => _now - _kindSince;
+
+    /// <summary>
+    /// 当帧要交给绘制的参数。
+    /// <para>
+    /// 单独抽成公开属性：测试要能确认「同一形态随时间产生不同画面」，
+    /// 否则「动效是否真的在跑」只能靠肉眼看截图。
+    /// <see cref="Render"/> 用的是同一份计算，不存在两套逻辑。
+    /// </para>
+    /// </summary>
+    public CapsuleFrame Frame =>
+        CapsuleAnimator.Frame(_kind, _now - _kindSince, _now, _reduceMotion, level: 0);
+
+    /// <summary>
+    /// 把 ViewModel 的状态搬到控件上，同时推进动画时钟。
+    /// <para>
+    /// <paramref name="seconds"/> 是调用方的单调时间轴（秒）。它<b>必须</b>从这里进来，
+    /// 而不是另开一个 <c>Advance</c> 方法：早期把「推进时间」和「更新形态」拆成两次调用后，
+    /// 只改形态没接时间的那一轮，<c>_now</c> 永远是 0，
+    /// 于是 <c>age = _now - _kindSince</c> 恒为 0——所有动效停在第一帧，形态切换也看不见变化。
+    /// 合并成一个入口后，只要调了 <c>Apply</c>，时间就一定在走。
+    /// </para>
+    /// <para>
+    /// 参数是几个裸值而不是 <c>ShellViewModel</c>：控件只关心「画哪个形态」与两个一次性令牌，
+    /// 不关心命令、页面、设置保存。解耦之后离屏预览与单测可以直接驱动真实渲染，
+    /// 不用为了截一张图去构造整个 ViewModel。
+    /// </para>
+    /// <para>
+    /// <paramref name="hasFinal"/> 表示「本轮整理已产出终稿、文字仍在缓冲里」，
+    /// 它把待发送（<see cref="CapsuleKind.Ready"/>）从常驻聆听里分出来。
+    /// </para>
+    /// </summary>
+    public void Apply(
+        double seconds,
+        AppState status,
+        bool speaking,
+        bool copied,
+        bool warning,
+        double overlaySizePx,
+        int nodToken,
+        int shakeToken,
+        bool reduceMotion,
+        bool awake = false,
+        bool hasFinal = false)
     {
+        _now = seconds;
         _reduceMotion = reduceMotion;
-        var idle = Math.Clamp(viewModel.Settings.Draft.OverlaySizePx, 32, 96);
-        var recording = viewModel.IsSpeaking && !viewModel.IsWarming;
-        if (viewModel.IsWarming)
+        _copied = copied;
+        _warning = warning;
+        _metrics = CapsuleMetrics.For(overlaySizePx);
+
+        var kind = CapsuleKindMap.Resolve(status, speaking, _copied, _warning, _now < _doneUntil, awake, hasFinal);
+
+        // 成功闪一下：回填完成回到聆听、或缓冲被清空时 NodToken +1。
+        // 用它当「刚发生了一件成功的事」的信号，不给状态机新增一个只活 0.9 秒的状态。
+        if (nodToken != _doneToken)
         {
-            _targetWidth = idle;
-            _collapseAt = -1;
-            _speaking = false;
-        }
-        else if (recording)
-        {
-            _targetWidth = 48;
-            _collapseAt = -1;
-            _speaking = true;
-        }
-        else if (_speaking)
-        {
-            _speaking = false;
-            _collapseAt = _now + 1.2;
-        }
-        else if (_collapseAt < 0)
-        {
-            _targetWidth = idle;
+            _doneToken = nodToken;
+            _doneUntil = _now + CapsuleKindMap.DoneSeconds;
         }
 
-        if (viewModel.Motion.NodToken != _nodToken)
+        // 成功闪光只覆盖「静止」形态（待机 / 待发送）：
+        // 一是发送成功后 awake / hasFinal 可能还是真（唤醒常驻时 awake 一直为真），
+        //    若交给 Resolve 会得到 Listening 或 Ready，绿色对勾根本不会出现——
+        //    表现就是「发送完成，胶囊状态没恢复」。
+        // 二是不能盖掉正在干活或出错的状态：0.9 秒内按下 PTT 要立刻看到聆听，
+        //    失败与告警也不能被伪装成成功。
+        if (_now < _doneUntil && kind is CapsuleKind.Idle or CapsuleKind.Ready)
         {
-            _nodToken = viewModel.Motion.NodToken;
-            _nodUntil = _now + 0.4;
+            kind = CapsuleKind.Done;
         }
 
-        if (viewModel.Motion.ShakeToken != _shakeToken)
+        // 抖动：焦点没找到时触发。原型把 shake 挂在失败态上，这里额外允许它在任意形态抖一次，
+        // 因为「回填失败」在视觉上已经落到告警色，抖动只是加强，不该被形态判定吃掉。
+        if (shakeToken != _shakeToken)
         {
-            _shakeToken = viewModel.Motion.ShakeToken;
+            _shakeToken = shakeToken;
             _shakeUntil = _now + 0.4;
         }
 
-        if (_reduceMotion)
+        // 形态到所有叠加规则（成功闪光、失败保留）都定完之后才提交，
+        // 否则先提交、后覆盖，覆盖永远不生效。切换形态时重置起始时刻，
+        // 让新形态的动效从 0 开始跑，而不是接着上一段的进度。
+        if (kind != _kind)
         {
-            _width = recording ? 200 : idle;
-            _targetWidth = _width;
-            _collapseAt = -1;
-            _breath = 0;
-            _nod = 0;
-            _shake = 0;
-            _ring = idle / 2d;
+            _kind = kind;
+            _kindSince = _now;
         }
 
-        InvalidateVisual();
-    }
-
-    public void Advance(double seconds)
-    {
-        var idle = DataContext is ShellViewModel viewModel
-            ? Math.Clamp(viewModel.Settings.Draft.OverlaySizePx, 32, 96)
-            : 48;
-        if (!_reduceMotion)
-        {
-            if (_collapseAt >= 0 && seconds >= _collapseAt)
-            {
-                _targetWidth = idle;
-                _collapseAt = -1;
-            }
-
-            _breath = 0.08 * Math.Sin(seconds / 3.2 * Math.PI * 2);
-            var expanding = _targetWidth > _width;
-            _width = Spring(_width, _targetWidth, expanding ? 380 : 300, expanding ? 30 : 34);
-            _sweep = (seconds % 1.6) / 1.6;
-            var shellVm = DataContext as ShellViewModel;
-            var speaking = shellVm is { IsSpeaking: true, IsWarming: false };
-            var level = shellVm?.Level ?? 0;
-            _ring = Spring(_ring, idle / 2d + (speaking ? Math.Clamp(level, 0, 1) * 8 : 0), 480, 22);
-            for (var i = 0; i < WaveCount; i++)
-            {
-                var phase = Math.Sin(seconds * 8 + i * 0.7);
-                var target = speaking ? 6 + Math.Clamp(level, 0, 1) * 18 * (0.45 + 0.55 * Math.Abs(phase)) : 4;
-                _bars[i] = Spring(_bars[i], target, 600, 26);
-            }
-
-            _nod = Offset(_nodUntil, seconds, static t => -4 * Math.Abs(Math.Sin(t * Math.PI * 2)));
-            _shake = Offset(_shakeUntil, seconds, static t => 3 * Math.Sin(t * Math.PI * 6));
-        }
-
-        _now = seconds;
         InvalidateVisual();
     }
 
     public override void Render(DrawingContext context)
     {
-        using (context.PushTransform(Matrix.CreateTranslation(_shake, _nod)))
-        {
-            Draw(context);
-        }
+        var palette = OverlayPalette.Floating(Accessibility.HighContrast);
+        var frame = Frame;
+
+        var center = new Point(
+            Bounds.Width / 2 + frame.ShakeX + ShakeOffset(),
+            Bounds.Height / 2);
+
+        var accent = ToneColor(_kind, palette);
+        DrawHalo(context, accent, center, frame);
+        DrawRing(context, palette, accent, center, frame);
+        DrawArc(context, accent, center, frame);
+        DrawCore(context, palette, accent, center, frame);
+        DrawGlyph(context, accent, center, frame);
     }
 
-    private void Draw(DrawingContext context)
+    private double ShakeOffset()
     {
-        var vm = DataContext as ShellViewModel;
-        var state = vm?.Status ?? AppState.Bootstrapping;
-        var color = ColorOf(state, vm);
-        var centerY = Bounds.Height / 2;
-        var expanded = _width > 90;
-        var ringX = expanded ? Bounds.Width - 36 : Bounds.Width / 2;
-        var center = new Point(ringX, centerY);
-        var radius = _reduceMotion ? Math.Min(24, Bounds.Height * 0.32) : _ring;
-        if (vm?.IsIdle == true && !_reduceMotion)
-        {
-            radius *= 1 + _breath;
-        }
-
-        var shell = vm?.IsDark == true ? Color.FromArgb(230, 27, 36, 48) : Color.FromArgb(230, 255, 255, 255);
-        if (Accessibility.HighContrast)
-        {
-            shell = vm?.IsDark == true ? Colors.Black : Colors.White;
-        }
-
-        context.DrawEllipse(new SolidColorBrush(Color.FromArgb(40, color.R, color.G, color.B)), null, center, radius + 8, radius + 8);
-        context.DrawEllipse(
-            new SolidColorBrush(shell),
-            new Pen(new SolidColorBrush(color), 2, null, PenLineCap.Flat, PenLineJoin.Miter, 10),
-            center,
-            radius,
-            radius);
-        if (vm?.IsTranscribing == true && vm.IsSpeaking != true)
-        {
-            DrawDots(context, center, color);
-        }
-        else if (IsBrandState(state))
-        {
-            // 品牌图形与项目图标同源。0.8×半径 让图形占圆环直径约四成，与旧符号视觉重量接近。
-            BrandGlyph.Draw(context, center, radius * 0.8, color);
-        }
-        else
-        {
-            DrawIcon(context, IconOf(state), center, color);
-        }
-
-        if (vm?.IsWarming == true)
-        {
-            DrawSweep(context, center, radius, color);
-            DrawText(context, vm.WarmupSeconds + "s", new Point(center.X - 12, center.Y + radius + 2), color);
-        }
-
-        if (!expanded)
-        {
-            return;
-        }
-
-        var left = 16d;
-        for (var i = 0; i < WaveCount; i++)
-        {
-            var barHeight = Math.Max(4, _bars[i]);
-            context.FillRectangle(new SolidColorBrush(color), new Rect(left + i * 8, centerY - barHeight / 2, 4, barHeight), 2);
-        }
-
-
-    }
-
-    private void DrawDots(DrawingContext context, Point center, Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        for (var i = 0; i < 3; i++)
-        {
-            var phase = (_now % 0.9) / 0.9 * Math.PI * 2 + i * Math.PI * 2 / 3;
-            var point = new Point(center.X + (i - 1) * 6, center.Y + Math.Sin(phase) * 3);
-            context.DrawEllipse(brush, null, point, 2.2, 2.2);
-        }
-    }
-
-    private void DrawSweep(DrawingContext context, Point center, double radius, Color color)
-    {
-        var pen = new Pen(new SolidColorBrush(color), 2, null, PenLineCap.Flat, PenLineJoin.Miter, 10);
-        var start = _sweep * Math.PI * 2 - Math.PI / 2;
-        var geometry = new StreamGeometry();
-        using (var figure = geometry.Open())
-        {
-            figure.BeginFigure(PointOn(center, radius, start), false);
-            figure.ArcTo(PointOn(center, radius, start + 1.4), new Size(radius, radius), 0, false, SweepDirection.Clockwise);
-        }
-
-        context.DrawGeometry(null, pen, geometry);
-    }
-
-    private static void DrawIcon(DrawingContext context, Geometry? icon, Point center, Color color)
-    {
-        if (icon is null)
-        {
-            return;
-        }
-
-        var bounds = icon.Bounds;
-        var scale = 16 / Math.Max(bounds.Width, bounds.Height);
-        var transform = Matrix.CreateTranslation(-bounds.Center.X, -bounds.Center.Y)
-            * Matrix.CreateScale(scale, scale)
-            * Matrix.CreateTranslation(center.X, center.Y);
-        using (context.PushTransform(transform))
-        {
-            context.DrawGeometry(null, new Pen(new SolidColorBrush(color), 1.75, null, PenLineCap.Round, PenLineJoin.Round, 10), icon);
-        }
-    }
-
-    private static void DrawText(DrawingContext context, string text, Point origin, Color color)
-    {
-        var formatted = new FormattedText(
-            text,
-            System.Globalization.CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight,
-            new Typeface(FontFamily.Default),
-            11,
-            new SolidColorBrush(color));
-        context.DrawText(formatted, origin);
-    }
-
-    private static Point PointOn(Point center, double radius, double angle) =>
-        new(center.X + Math.Cos(angle) * radius, center.Y + Math.Sin(angle) * radius);
-
-    private static double Spring(double current, double target, double stiffness, double damping)
-    {
-        var step = 1 - Math.Exp(-stiffness / Math.Max(1, damping) / 16d);
-        return current + (target - current) * Math.Clamp(step, 0.05, 0.4);
-    }
-
-    private static double Offset(double until, double seconds, Func<double, double> shape)
-    {
-        var start = until - 0.4;
-        if (seconds < start || seconds > until)
+        // 抖动与形态动画共用同一套时间轴：失败态自带的 shake 已由 CapsuleAnimator 给出，
+        // 这里只处理「由焦点缺失触发的一次性抖动」，两者不叠加时取最强者。
+        if (_now >= _shakeUntil)
         {
             return 0;
         }
 
-        return shape((seconds - start) / 0.4);
+        var remaining = _shakeUntil - _now;
+        return Math.Sin((0.4 - remaining) * Math.PI * 18) * 2.4;
     }
 
-    private static Color ColorOf(AppState state, ShellViewModel? vm)
+    private static Color ToneColor(CapsuleKind kind, OverlayPalette palette) => kind switch
     {
-        if (state == AppState.Warming)
-        {
-            return Color.Parse("#C4A35A");
-        }
-
-        if (vm?.IsSpeaking == true)
-        {
-            return Color.Parse("#1F6B4A");
-        }
-
-        return state switch
-        {
-            AppState.Degraded or AppState.Faulted => Color.Parse("#DC3535"),
-            AppState.Transcribing or AppState.Polishing or AppState.Injecting => Color.Parse("#3D6B99"),
-            _ => Color.Parse("#1F6B4A"),
-        };
-    }
-
-    /// <summary>就绪与说话态用品牌图形；说话态靠颜色与波形区分，不再另换符号。</summary>
-    private static bool IsBrandState(AppState state) =>
-        state is not (AppState.Warming or AppState.Degraded or AppState.Faulted);
-
-    /// <summary>非品牌态的状态符号：预热用加载环、异常用告警。</summary>
-    private static Geometry IconOf(AppState state) =>
-        state == AppState.Warming ? ArcIcons.LoaderCircle : ArcIcons.TriangleAlert;
+        CapsuleKind.Warn => palette.Warn,
+        CapsuleKind.Failed => palette.Err,
+        _ => palette.Accent,
+    };
 }

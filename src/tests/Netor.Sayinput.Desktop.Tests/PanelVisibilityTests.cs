@@ -1,11 +1,19 @@
 using Netor.Sayinput.Desktop.Shell;
+using Netor.Sayinput.Domain.Models;
 
 namespace Netor.Sayinput.Desktop.Tests;
 
 /// <summary>
-/// 面板与胶囊的显隐判据。回归背景：语音唤醒模式下 Listening 是常驻态，
-/// 一旦被算作「正在采集」，面板就会从开机起永久占屏并顶掉胶囊，
-/// 而胶囊是打开设置与退出的入口，于是用户看到的是「面板关不掉 + 退不出」。
+/// 胶囊与面板的显隐判据。
+/// <para>
+/// 回归背景一：语音唤醒模式下 Listening 是常驻态，一旦被算作「正在采集」，
+/// 面板就会从开机起永久占屏。所以面板判据里绝不能出现「Listening 就该显示」。
+/// </para>
+/// <para>
+/// 回归背景二：以前胶囊与面板互斥，目的是防止面板顶掉胶囊后「打开设置和退出」的入口消失。
+/// 现在面板长在胶囊上方、两者同时可见，互斥规则必须去掉，否则面板一出现胶囊就消失，
+/// 圆环的说话态与预热态就再也看不到。
+/// </para>
 /// </summary>
 [TestClass]
 public sealed class PanelVisibilityTests
@@ -13,10 +21,53 @@ public sealed class PanelVisibilityTests
     [TestMethod]
     public void 常驻聆听不弹面板()
     {
-        // 语音唤醒下 Listening 不算采集：没有内容、没有失败提示时面板必须保持隐藏。
         Assert.IsFalse(
             PanelVisibility.ShouldShowPanel(panelEnabled: true, dismissed: false, hasContent: false, capturing: false, hasFailure: false),
             "常驻聆听不该让面板常显");
+    }
+
+    [TestMethod]
+    public void 语音唤醒后弹面板()
+    {
+        // 用户说完唤醒词，必须有可见反馈：面板长出来就是「可以说话了」。
+        Assert.IsTrue(
+            PanelVisibility.ShouldShowPanel(
+                panelEnabled: true,
+                dismissed: false,
+                hasContent: false,
+                capturing: false,
+                hasFailure: false,
+                awake: true),
+            "唤醒后必须弹面板，否则用户得不到任何回应");
+    }
+
+    [TestMethod]
+    public void 唤醒后收起可以生效()
+    {
+        // 已唤醒期间用户主动收起，不能下一帧又被 awake 顶回来（由 _captureLatched 的上升沿机制负责复位）。
+        Assert.IsFalse(
+            PanelVisibility.ShouldShowPanel(
+                panelEnabled: true,
+                dismissed: true,
+                hasContent: false,
+                capturing: false,
+                hasFailure: false,
+                awake: true));
+    }
+
+    [TestMethod]
+    public void 未唤醒时音频常跑也不弹面板()
+    {
+        // 等唤醒词是 Sleeping，采集一直在跑但不在 Listening；这里用 awake:false 锁住。
+        Assert.IsFalse(
+            PanelVisibility.ShouldShowPanel(
+                panelEnabled: true,
+                dismissed: false,
+                hasContent: false,
+                capturing: false,
+                hasFailure: false,
+                awake: false),
+            "不能因为采集在跑就把面板挂在屏幕上");
     }
 
     [TestMethod]
@@ -56,11 +107,49 @@ public sealed class PanelVisibilityTests
     }
 
     [TestMethod]
-    public void 面板不显示时胶囊必须可见()
+    public void 胶囊只看悬浮开关()
     {
-        // 胶囊是唯一能主动打开设置与退出的入口，面板一收起就必须回来。
-        Assert.IsTrue(PanelVisibility.ShouldShowCapsule(overlayEnabled: true, panelVisible: false));
-        Assert.IsFalse(PanelVisibility.ShouldShowCapsule(overlayEnabled: true, panelVisible: true));
-        Assert.IsFalse(PanelVisibility.ShouldShowCapsule(overlayEnabled: false, panelVisible: false));
+        Assert.IsTrue(PanelVisibility.ShouldShowCapsule(overlayEnabled: true));
+        Assert.IsFalse(PanelVisibility.ShouldShowCapsule(overlayEnabled: false));
+    }
+
+    // ---- 「已唤醒」判据：胶囊形态、面板色调、面板显隐三处共用 ----
+
+    [TestMethod]
+    public void 唤醒后且没开口才算已唤醒()
+    {
+        Assert.IsTrue(PanelVisibility.IsAwake(AppState.Listening, speaking: false, InputMode.VoiceWake));
+    }
+
+    [TestMethod]
+    public void 等唤醒词不算已唤醒()
+    {
+        // 等待唤醒词是 Sleeping。若把它算成已唤醒，面板会从开机起永久占屏。
+        Assert.IsFalse(PanelVisibility.IsAwake(AppState.Sleeping, speaking: false, InputMode.VoiceWake));
+    }
+
+    [TestMethod]
+    public void 已开口就不算已唤醒()
+    {
+        // 开口后交给说话态（IsSpeaking）表达，否则两个信号会重叠。
+        Assert.IsFalse(PanelVisibility.IsAwake(AppState.Listening, speaking: true, InputMode.VoiceWake));
+    }
+
+    [TestMethod]
+    public void 按住说话模式下聆听不算已唤醒()
+    {
+        // PTT 模式的 Listening 就是按住说话，不能走唤醒分支。
+        Assert.IsFalse(PanelVisibility.IsAwake(AppState.Listening, speaking: false, InputMode.PushToTalk));
+    }
+
+    [TestMethod]
+    public void 处理中不算已唤醒()
+    {
+        foreach (var status in new[] { AppState.Transcribing, AppState.Polishing, AppState.Injecting, AppState.Warming })
+        {
+            Assert.IsFalse(
+                PanelVisibility.IsAwake(status, speaking: false, InputMode.VoiceWake),
+                $"{status} 不应被当成已唤醒");
+        }
     }
 }

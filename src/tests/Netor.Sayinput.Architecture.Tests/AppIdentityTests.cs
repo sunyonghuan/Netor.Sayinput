@@ -57,18 +57,31 @@ public sealed class AppIdentityTests
             string.Join(", ", missing.Select(Path.GetFileName)));
     }
 
+    /// <summary>
+    /// 品牌图形只在托盘与应用图标上出现，胶囊待机态用原型的话筒图标。
+    /// <para>
+    /// 原约束要求「胶囊 + 托盘都用 BrandGlyph」，用意是让常驻视觉同源。
+    /// 但原型（<c>docs/界面原型/胶囊与面板动效.html</c>）的待机图标是 <c>#i-mic</c>：
+    /// 一个标准话筒符号，不是品牌图形。按原型还原后，胶囊不再包含 BrandGlyph，
+    /// 品牌识别由托盘、任务栏图标与主窗口标题保留。这里把断言改成不变量本身：
+    /// 托盘必须画品牌图形，而胶囊不得再引用它（防止又改回品牌图形而与原型不一致）。
+    /// </para>
+    /// </summary>
     [TestMethod]
-    public void CapsuleAndTray_DrawBrandGlyph()
+    public void Tray_DrawsBrandGlyph_AndCapsuleFollowsPrototype()
     {
-        var capsule = Path.Combine(DesktopProject, "Controls", "CapsuleControl.cs");
         var tray = Path.Combine(DesktopProject, "Shell", "TrayGlyph.cs");
+        Assert.IsTrue(
+            File.ReadAllText(tray).Contains("BrandGlyph", StringComparison.Ordinal),
+            "TrayGlyph.cs 未使用品牌图形 BrandGlyph。");
 
-        foreach (var file in new[] { capsule, tray })
+        // 胶囊的绘制在 partial 文件里，两个文件都要查。
+        foreach (var name in new[] { "CapsuleControl.cs", "CapsuleControl.Render.cs" })
         {
-            var text = File.ReadAllText(file);
-            Assert.IsTrue(
-                text.Contains("BrandGlyph", StringComparison.Ordinal),
-                $"{Path.GetFileName(file)} 未使用品牌图形 BrandGlyph。");
+            var capsule = Path.Combine(DesktopProject, "Controls", name);
+            Assert.IsFalse(
+                File.ReadAllText(capsule).Contains("BrandGlyph", StringComparison.Ordinal),
+                $"{name} 又用回了品牌图形；原型待机图标是 #i-mic。");
         }
     }
 

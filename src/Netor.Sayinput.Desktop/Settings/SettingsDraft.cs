@@ -49,7 +49,7 @@ public sealed partial class SettingsDraft : Bindable
     private double _biasMaxTerms = 150;
     private double _idleSeconds = 60;
     private bool _overlayEnabled = true;
-    private double _overlaySizePx = 48;
+    private double _overlaySizePx = 36;
     private bool _panelEnabled = true;
     private double _panelMaxHeight = 240;
     private string _panelFontPx = "";
@@ -206,6 +206,7 @@ public sealed partial class SettingsDraft : Bindable
             if (SetField(ref _asrEngine, value))
             {
                 OnPropertyChanged(nameof(IsInProcessInference));
+                OnPropertyChanged(nameof(IsProviderInference));
                 NotifyInferenceMode();
             }
         }
@@ -289,6 +290,8 @@ public sealed partial class SettingsDraft : Bindable
             _asrEngine = options.Asr.Engine,
             _asrDeviceId = options.Asr.DeviceId ?? "",
             _asrCpuThreads = options.Asr.CpuThreads,
+            _asrWarmupOnStart = options.Asr.WarmupOnStart,
+            _asrAllowLocalFallback = options.Asr.AllowLocalFallback,
         };
     }
 
@@ -376,13 +379,7 @@ public sealed partial class SettingsDraft : Bindable
                 PanelFontPx = font,
                 ReduceMotion = _reduceMotion is "Reduce" or "Off" ? _reduceMotion : "System",
             },
-            Asr = baseline.Asr with
-            {
-                Backend = _asrBackend,
-                DeviceId = string.IsNullOrWhiteSpace(_asrDeviceId) ? null : _asrDeviceId,
-                CpuThreads = ClampInt(_asrCpuThreads, 0, Environment.ProcessorCount),
-                Engine = _asrEngine,
-            },
+            Asr = ApplyAsrDraft(baseline.Asr),
         };
     }
 

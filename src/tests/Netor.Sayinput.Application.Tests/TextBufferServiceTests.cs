@@ -31,6 +31,7 @@ public sealed class TextBufferServiceTests
     private sealed class NoopPolishEngine : IPolishEngine
     {
         public bool IsAvailable => true;
+        public Task WarmupAsync(CancellationToken ct) => Task.CompletedTask;
         public Task<PolishResult> PolishAsync(string text, PolishMode mode, CancellationToken ct) => Task.FromResult(new PolishResult { Text = text, Mode = mode });
         public Task<string> ExtractAsync(string text, string systemPrompt, int maxTokens, CancellationToken ct) => Task.FromResult(text);
         public Task<string> ReminderChatAsync(IReadOnlyList<ChatMessage> messages, CancellationToken ct) => Task.FromResult(string.Empty);

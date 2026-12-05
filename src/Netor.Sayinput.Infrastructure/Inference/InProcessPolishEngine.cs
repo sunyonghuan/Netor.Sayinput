@@ -8,7 +8,7 @@ namespace Netor.Sayinput.Infrastructure.Inference;
 
 /// <summary>
 /// 进程内整理外壳。与转写共用调用方传入的同一个 <see cref="IInferenceHost"/>。
-/// 宿主未就绪时，提词返回空串且不调用 <see cref="IInferenceHost.LoadAsync"/>。
+/// 提词在宿主未就绪时返回空串且不拉起模型；整理作为用户显式动作，允许按需加载一次。
 /// </summary>
 public sealed class InProcessPolishEngine : IPolishEngine
 {
@@ -25,12 +25,26 @@ public sealed class InProcessPolishEngine : IPolishEngine
 
     public bool IsAvailable => _host.State == EngineState.Ready;
 
+    /// <summary>
+    /// 加载共享宿主。转写走线上或供应商时没有任何人会调用宿主的 LoadAsync，
+    /// 这里就是本地整理唯一的预热入口；宿主已就绪时 LoadAsync 立即返回，不会重复加载。
+    /// </summary>
+    public Task WarmupAsync(CancellationToken ct) => _host.LoadAsync(ct);
+
     public async Task<PolishResult> PolishAsync(string text, PolishMode mode, CancellationToken ct)
     {
         var original = text ?? string.Empty;
         if (PolishGuard.ShouldSkipModel(original))
         {
             return PolishResponses.Original(original, mode);
+        }
+
+        // 兜底：用户关掉「启动预热」时宿主一直未加载，以前这里会直接抛「进程内模型还没加载」，
+        // 表现为整理永久失败。整理是用户显式动作，按需加载一次比报一个无法自救的错更合理。
+        // 宿主内部幂等，已就绪时立即返回。
+        if (!IsAvailable)
+        {
+            await _host.LoadAsync(ct).ConfigureAwait(false);
         }
 
         var system = await _prompts.LoadAsync(mode, ct).ConfigureAwait(false);

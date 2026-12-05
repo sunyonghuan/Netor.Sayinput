@@ -153,6 +153,15 @@ internal static class ReplayCommand
 
         if (report.Transcribed == 0)
         {
+            // 空结果已单独归为 NoSpeech（不是引擎故障），结论要把两种可能都说清：
+            // 音频太短被模型吐空，与阈值过滤。只提阈值会把排查方向带到错的一边。
+            var noSpeech = report.Items.Count(x => x.DropReason == AudioReplayRunner.SegmentDropReason.NoSpeech);
+            if (noSpeech == report.Segments)
+            {
+                Console.WriteLine("结论：每段都切出来了，但模型没吐出任何文字（NoSpeech）。这段音频太短或太泥，不是引擎故障。");
+                return 1;
+            }
+
             Console.WriteLine("结论：切出了句子但全部被过滤。检查峰值、有效字、置信度阈值。");
             return 1;
         }
@@ -185,7 +194,9 @@ internal static class ReplayCommand
                 options = new JsonAppSettings(
                     configPath,
                     [new V1ToV2ConfigMigrator()],
-                    NullLogger<JsonAppSettings>.Instance).Current;
+                    NullLogger<JsonAppSettings>.Instance,
+                    // 回放只是读配置，不改用户盘：这里的 logger 是空实现，清掉了也没记录。
+                    repairOnLoad: false).Current;
             }
             catch (Exception)
             {

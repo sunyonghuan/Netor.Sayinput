@@ -40,7 +40,9 @@ public sealed class InProcessAsrEngine : IAsrEngine
         var text = AsrPrefill.Strip(result.Text ?? string.Empty, language).Trim();
         if (text.Length == 0)
         {
-            throw new AsrInferenceException("转写结果为空。");
+            // 用独立异常类型表达「这段没听到字」，让上层归到「无语音」而不是「引擎故障」。
+            // IAsrEngine 契约规定入参是 16 kHz 单声道，时长直接按该采样率算。
+            throw new AsrEmptyResultException(samples.Length / 16000d);
         }
 
         return new TranscriptionResult

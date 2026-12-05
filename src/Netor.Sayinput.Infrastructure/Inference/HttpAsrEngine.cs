@@ -43,7 +43,7 @@ public sealed class HttpAsrEngine : IAsrEngine
         var text = AsrPrefill.Strip(completed.Text, language).Trim();
         if (text.Length == 0)
         {
-            throw new AsrInferenceException("转写结果为空。");
+            throw new AsrEmptyResultException(samples.Length / 16000d);
         }
 
         return new TranscriptionResult

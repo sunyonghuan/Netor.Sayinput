@@ -56,12 +56,15 @@ public sealed class ShellPagesOutputHintTests
     }
 
     [TestMethod]
-    public void 转写引擎错误带出真实原因()
+    public void 转写引擎错误带出可执行说明而不是异常类名()
     {
+        // 回归背景：面板以前直接把「异常类型名: 消息」贴给用户，屏幕上是
+        // 「转写引擎出错：AsrInferenceException: 供应商未能返回识别文本。」。
+        // 英文类名对用户没有意义，且会把排查方向带向「程序坏了」。
         var hint = ShellPages.TranscriptionHint("EngineError", "AsrInferenceException: 供应商未能返回识别文本。");
 
-        StringAssert.Contains(hint, "AsrInferenceException");
-        StringAssert.Contains(hint, "供应商未能返回识别文本");
+        Assert.IsFalse(hint.Contains("AsrInferenceException", StringComparison.Ordinal), "异常类型名不该出现在界面上");
+        StringAssert.Contains(hint, "再说一遍");
     }
 
     [TestMethod]
@@ -70,6 +73,38 @@ public sealed class ShellPagesOutputHintTests
         var hint = ShellPages.TranscriptionHint("EngineError", null);
 
         StringAssert.Contains(hint, "日志");
+    }
+
+    [TestMethod]
+    public void 没听到字与引擎故障的文案不同()
+    {
+        // 两句修法完全不同：前者再说一遍，后者才会去看日志/设置。
+        // 回归背景：空转写被归进 EngineError，面板让用户去查运行日志，而真实原因只是这句太短。
+        var noSpeech = ShellPages.TranscriptionHint("NoSpeech", "0.32 秒");
+        var engine = ShellPages.TranscriptionHint("EngineError", "推理引擎未就绪。");
+
+        Assert.AreNotEqual(noSpeech, engine);
+        StringAssert.Contains(noSpeech, "再说");
+        Assert.IsFalse(noSpeech.Contains("引擎", StringComparison.Ordinal), "没听到字不是引擎故障，不该这么说");
+        Assert.IsFalse(noSpeech.Contains("日志", StringComparison.Ordinal), "让用户查日志会带偏排查方向");
+    }
+
+    [TestMethod]
+    public void 已知引擎原因翻成中文说明()
+    {
+        StringAssert.Contains(ShellPages.FriendlyEngineError("AsrInferenceException: 线上服务未配置 API Key。"), "API Key");
+        StringAssert.Contains(ShellPages.FriendlyEngineError("AsrInferenceException: 线上请求超时（30 秒）。"), "超时");
+        StringAssert.Contains(ShellPages.FriendlyEngineError("AsrInferenceException: 推理引擎未就绪。"), "预热");
+        StringAssert.Contains(ShellPages.FriendlyEngineError("AsrInferenceException: 进程内模型还没加载。"), "预热");
+    }
+
+    [TestMethod]
+    public void 未知引擎原因只引导看日志且不泄露类型名()
+    {
+        var friendly = ShellPages.FriendlyEngineError("AsrLoadException: 找不到显卡 Vulkan1。");
+
+        StringAssert.Contains(friendly, "日志");
+        Assert.IsFalse(friendly.Contains("AsrLoadException", StringComparison.Ordinal));
     }
 
     [TestMethod]

@@ -206,6 +206,21 @@ public sealed partial class ShellViewModel : Bindable
     /// </summary>
     public bool IsCapturing => _speaking || IsTranscribing;
 
+    /// <summary>
+    /// 语音唤醒模式下「已唤醒、还没开口」：状态是聆听，但没有在采集。
+    /// <para>
+    /// 这个区别必须让悬浮层看得见：唤醒前后都画同一个待机胶囊的话，
+    /// 用户说完唤醒词之后得不到任何「我在听」的确认，只能干等。
+    /// 原型里表达「在听」的就是 <c>listening</c> 形态（话筒 + 圆环脉动 + 外扩光晕），
+    /// 这里直接复用它，不新造视觉。
+    /// </para>
+    /// <para>
+    /// 读的是已生效的配置（<c>Settings.Current</c>），不是设置页草稿：
+    /// 草稿只是正在编辑的值，拿它判断运行模式会让「刚改成语音唤醒还没重启」时提前变色。
+    /// </para>
+    /// </summary>
+    public bool IsVoiceAwake =>
+        PanelVisibility.IsAwake(_status, _speaking, _settings.Current.InputMode);
 
     public bool IsDegraded => _status is AppState.Degraded or AppState.Faulted;
 
@@ -260,8 +275,10 @@ public sealed partial class ShellViewModel : Bindable
             OnPropertyChanged(nameof(PanelStatus));
             OnPropertyChanged(nameof(HasPanelContent));
             OnPropertyChanged(nameof(IsPanelVisible));
-            OnPropertyChanged(nameof(ShowPanelEmptyHint));
             OnPropertyChanged(nameof(ShowPasteHint));
+            OnPropertyChanged(nameof(IsProcessing));
+            OnPropertyChanged(nameof(ShowPanelActions));
+            OnPropertyChanged(nameof(ShowCopyFallback));
         }
 
         SetIf(ref _speaking, snapshot.IsSpeaking, nameof(IsSpeaking));
@@ -274,15 +291,20 @@ public sealed partial class ShellViewModel : Bindable
             SetIf(ref _clean, panel.CleanText, nameof(CleanText));
             SetIf(ref _raw, panel.RawPreview, nameof(RawPreview));
             SetIf(ref _lowConfidence, panel.IsLowConfidence, nameof(IsLowConfidence));
-            OnPropertyChanged(nameof(HasPanelContent));
-            OnPropertyChanged(nameof(CharCount));
             OnPropertyChanged(nameof(IsPanelVisible));
-            OnPropertyChanged(nameof(ShowPanelEmptyHint));
             OnPropertyChanged(nameof(ShowPasteHint));
+            // 终稿进出缓冲会同时改变胶囊形态（待发送）与动作区，两处都得刷。
+            // 这段每个 Tick 都跑，所以说话开始 / 结束这种「状态位不变但按钮要变」
+            // 也会随下一帧跟上。
+            OnPropertyChanged(nameof(HasFinalText));
+            OnPropertyChanged(nameof(ShowPanelActions));
+            OnPropertyChanged(nameof(ShowCopyFallback));
         }
 
         SyncTranscriptionHint(snapshot);
+        SyncVoiceAwake();
         SetIf(ref _deliveryHint, panel.IsEmpty ? string.Empty : ShellPages.OutputHint(snapshot.OutputFailure, snapshot.OutputCopiedToClipboard), nameof(DeliveryHint));
+        SyncOverlayCues(snapshot);
         SyncPanelDismiss();
         Motion.Observe(_status, HasPanelContent, _editing, snapshot.Warning);
     }
@@ -350,11 +372,12 @@ public sealed partial class ShellViewModel : Bindable
         NoteTheme(!IsDark);
     }
 
-    private void SetIf<T>(ref T field, T value, string name)
+    /// <summary>值变了才通知，并返回是否真变：降级动作区靠它决定要不要额外刷一次。</summary>
+    private bool SetIf<T>(ref T field, T value, string name)
     {
         if (EqualityComparer<T>.Default.Equals(field, value))
         {
-            return;
+            return false;
         }
 
         field = value;
@@ -364,5 +387,7 @@ public sealed partial class ShellViewModel : Bindable
             OnPropertyChanged(nameof(StatusTip));
             OnPropertyChanged(nameof(PanelStatus));
         }
+
+        return true;
     }
 }

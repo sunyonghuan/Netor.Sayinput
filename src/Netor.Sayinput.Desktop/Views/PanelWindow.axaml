@@ -1,80 +1,155 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+        xmlns:controls="using:Netor.Sayinput.Desktop.Controls"
         xmlns:shell="using:Netor.Sayinput.Desktop.Shell"
         xmlns:vm="using:Netor.Sayinput.Desktop.ViewModels"
         x:Class="Netor.Sayinput.Desktop.Views.PanelWindow"
         x:DataType="vm:ShellViewModel"
         Title="{x:Static shell:WindowTitles.Panel}"
-        Width="368" FontSize="12"
-        SizeToContent="Height"
+        SizeToContent="WidthAndHeight"
         WindowDecorations="None"
         Background="Transparent"
         TransparencyLevelHint="Transparent"
         ShowActivated="False"
         Topmost="True"
         ShowInTaskbar="False"
-        CanResize="False">
-  <Border x:Name="Glass" Margin="24,18,24,32" MaxHeight="{Binding Settings.Draft.PanelMaxHeight}" Padding="6,3,6,1" CornerRadius="8"
-          Background="{Binding Chrome.GlassBrush}" BorderBrush="{Binding Chrome.GlassBorder}" BorderThickness="1"
-          BoxShadow="0 8 20 0 #40000000" RenderTransformOrigin="0.5,0.5">
-    <Border.Styles>
-      <Style Selector="arc|Button:pointerover">
-        <Setter Property="Background" Value="{Binding Chrome.GlassBorder}" />
-      </Style>
-      <Style Selector="arc|Button:pressed">
-        <!-- 按下给品牌色的浅色版：直接铺满 BrandBrush 会把深色的图标字滤掉。 -->
-        <Setter Property="Background" Value="{Binding Chrome.BrandSoftBrush}" />
-        <Setter Property="Opacity" Value="0.72" />
-      </Style>
-    </Border.Styles>
-    <DockPanel>
-      <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*,Auto">
-        <Ellipse Width="7" Height="7" Fill="{Binding Chrome.BrandBrush}" VerticalAlignment="Center" IsVisible="{Binding IsWorking}" />
+        CanResize="False"
+        AutomationProperties.Name="悬浮面板">
+  <!-- 窗口比玻璃大一圈：四周留出投影的绘制空间。
+       四个留白的数值不写在这里，由 PanelWindow 构造时按 PanelGeometry 的常量设置 ——
+       定位计算与 XAML 里各存一份数字的话，改一处而漏另一处，玻璃就会偏离胶囊圆心。
+       玻璃宽度上限 320（到上限换行），正文高度上限取 ui.panelMaxHeight，超出后内部滚动。 -->
+  <Grid x:Name="Stage">
+    <!-- 玻璃：各值逐项对应原型 .panel
+         min-width 56 / min-height 38 / border-radius 13px / max-width 320px
+         background linear-gradient(180deg,rgba(30,43,40,.74),rgba(17,26,25,.68))
+         border 1px solid rgba(131,222,192,.2)
+         box-shadow 0 10px 26px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,255,255,.08)
 
-        <TextBlock Grid.Column="1" Margin="3,0" VerticalAlignment="Center" FontSize="10" Text="{Binding PanelStatus}" Foreground="{Binding Chrome.HintBrush}" />
-        <!-- 面板底栏是低强调图标动作：Ghost 而不是默认 Primary，否则 hover 会露出主按钮的黑底。 -->
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
-          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Variant="Ghost" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding SendCommand}" AutomationProperties.Name="发送" ToolTip.Tip="发送">
-            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Send}" Size="14" StrokeThickness="1.75" />
-          </arc:Button>
-          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Variant="Ghost" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding PolishCommand}" AutomationProperties.Name="整理" ToolTip.Tip="整理">
-            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Sparkles}" Size="14" StrokeThickness="1.75" />
-          </arc:Button>
-          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Variant="Ghost" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding ClearCommand}" AutomationProperties.Name="清空" ToolTip.Tip="清空">
-            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Trash2}" Size="14" StrokeThickness="1.75" />
-          </arc:Button>
-          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Variant="Ghost" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding CopyCommand}" AutomationProperties.Name="复制文本" ToolTip.Tip="复制文本">
-            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.Copy}" Size="14" StrokeThickness="1.75" />
-          </arc:Button>
-          <!-- 收起：面板以前没有任何关闭入口，常显时把胶囊顶掉，而胶囊是打开设置与退出的唯一入口。 -->
-          <arc:Button Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="0" Variant="Ghost" BorderThickness="0" Foreground="{Binding Chrome.InkBrush}" Command="{Binding DismissPanelCommand}" AutomationProperties.Name="收起面板" ToolTip.Tip="收起面板">
-            <arc:ArcGlyph Data="{x:Static arc:ArcIcons.ChevronDown}" Size="14" StrokeThickness="1.75" />
-          </arc:Button>
-        </StackPanel>
-      </Grid>
-      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MinHeight="16">
-        <StackPanel Spacing="0">
-          <StackPanel x:Name="ReadOnlyText" IsVisible="{Binding !IsEditing}">
-            <Border x:Name="FrozenBox" IsVisible="{Binding !!Frozen.Length}" Padding="0" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent">
-              <TextBlock x:Name="FrozenText" Text="{Binding Frozen}" Foreground="{Binding PanelTextBrush}" TextWrapping="Wrap" LineHeight="16" />
-            </Border>
-            <TextBlock Text="{Binding CleanText}" IsVisible="{Binding !!CleanText.Length}" Foreground="{Binding PanelTextBrush}" TextWrapping="Wrap" LineHeight="16" />
-            <TextBlock x:Name="RawText" Text="{Binding RawPreview}" IsVisible="{Binding !!RawPreview.Length}" Foreground="{Binding PanelTextBrush}" TextWrapping="Wrap" LineHeight="16" />
+         内边距 12×9 不写在这一层，写在里面的 Pad 上：
+         原型 .panel::before 的 inset:0 落在 padding box，扫光要铺满整块玻璃。
+         若这一层带 Padding，与它同级的覆盖层就只拿到内容区尺寸，
+         扫光会内缩 12×9，变成只在文字那一列里走。
+
+         MinHeight 38：唤醒或按下时还没有文字，玻璃也要以一块「待填的空位」出现，
+         不能塌成 56×20 的细线。 -->
+    <Border x:Name="Glass"
+            MaxWidth="320"
+            MinWidth="56"
+            MinHeight="38"
+            CornerRadius="13"
+            BorderThickness="1">
+      <Grid>
+        <!-- 内容层：真正的 12×9 内边距在这里，只有正文与动作区受它约束。 -->
+        <Border x:Name="Pad" Padding="12,9">
+          <StackPanel Spacing="0">
+            <ScrollViewer x:Name="Body"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          MaxHeight="{Binding Settings.Draft.PanelMaxHeight}">
+              <StackPanel Spacing="0">
+                <StackPanel x:Name="ReadOnlyText" IsVisible="{Binding !IsEditing}">
+                  <!-- 低置信度时给定稿行加一条红色下划线（原型是描边染红脉动一次）。
+                       TextBlock 本身没有边框属性，所以外面套一层只画底边的 Border。 -->
+                  <Border x:Name="FrozenBox" BorderThickness="0,0,0,1" BorderBrush="Transparent">
+                    <!-- 定稿行：原型 .text.sealed，颜色 #8ff5d4 + text-shadow 0 0 18px。
+                         自绘拿不到 TextBlock 的描边，用外发光近似。 -->
+                    <TextBlock x:Name="FrozenText"
+                               Text="{Binding Frozen}"
+                               IsVisible="{Binding !!Frozen.Length}"
+                               TextWrapping="Wrap"
+                               FontSize="14"
+                               LineHeight="21" />
+                  </Border>
+                  <TextBlock x:Name="CleanText"
+                             Text="{Binding CleanText}"
+                             IsVisible="{Binding !!CleanText.Length}"
+                             TextWrapping="Wrap"
+                             FontSize="14"
+                             LineHeight="21" />
+                  <TextBlock x:Name="RawText"
+                             Text="{Binding RawPreview}"
+                             IsVisible="{Binding !!RawPreview.Length}"
+                             TextWrapping="Wrap"
+                             FontSize="14"
+                             LineHeight="21" />
+                </StackPanel>
+
+                <!-- 提示行：字号比正文小一档，避免和缓冲文字混成一片。
+                     提示色取用户配置（ui.panelHintTextRgb / ui.panelLowConfRgb），
+                     它们是可读性辅助信息，不是原型定死的正文色。
+
+                     这里没有「空面板提示」：唤醒或按下时面板就是一块空玻璃，
+                     进入交互态的反馈由胶囊动效与玻璃本身给出，不写文案。 -->
+                <StackPanel x:Name="Hints" Spacing="2" Margin="0,4,0,0">
+                  <TextBlock x:Name="LowConfText" Text="置信度偏低" IsVisible="{Binding IsLowConfidence}" FontSize="11" TextWrapping="Wrap" />
+                  <TextBlock x:Name="TranscriptionHintText" Text="{Binding TranscriptionHint}" IsVisible="{Binding HasTranscriptionHint}" FontSize="11" TextWrapping="Wrap" />
+                  <TextBlock x:Name="DeliveryHintText" Text="{Binding DeliveryHint}" IsVisible="{Binding !!DeliveryHint.Length}" FontSize="11" TextWrapping="Wrap" />
+                  <TextBlock x:Name="PolishFailureText" Text="{Binding PolishFailure}" IsVisible="{Binding HasPolishFailure}" FontSize="11" TextWrapping="Wrap" />
+                  <TextBlock x:Name="CopyFailedText" Text="复制失败，请再试一次" IsVisible="{Binding CopyFailed}" FontSize="11" TextWrapping="Wrap" />
+                  <TextBlock x:Name="PasteHintText" Text="系统不允许自动粘贴时，请用复制后手动粘贴。" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding ShowPasteHint}" />
+                </StackPanel>
+
+                <TextBox x:Name="EditBox"
+                         Text="{Binding EditText}"
+                         AcceptsReturn="True"
+                         IsVisible="{Binding IsEditing}"
+                         MinHeight="18"
+                         Padding="2,0"
+                         TextWrapping="Wrap"
+                         FontSize="14"
+                         AutomationProperties.Name="编辑缓冲文本" />
+              </StackPanel>
+            </ScrollViewer>
+
+            <!-- 底部动作区：没有按钮时整块隐藏（不占高度、不出横隔条）；
+                 有按钮时按钮先弹出，横隔条再从左侧画开。与原型 .acts 结构一一对应。
+                 放在 ScrollViewer 之外：按钮是面板的固定工具条，不能跟着正文一起滚走。
+
+                 两套按钮互斥，只显一套（原型也是两个独立形态）：
+                   待发送（ready）：发送 / 整理 / 清空 / 复制
+                   发送失败（err）：复制 / 收起
+                 显隐与级联由 PanelWindow.SyncActions 统一开关，不在 XAML 里绑可见性，
+                 因为两套共用同一个「复制」按钮，序号错开也不同。 -->
+            <StackPanel x:Name="Acts" IsVisible="False" Margin="0,8,0,0">
+              <Border x:Name="Divider"
+                      Height="1"
+                      Opacity="0"
+                      RenderTransformOrigin="0%,50%"
+                      Margin="0,0,0,7">
+                <Border.Background>
+                  <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                    <GradientStop Offset="0" Color="#5783DEC0" />
+                    <GradientStop Offset="0.42" Color="#21FFFFFF" />
+                    <GradientStop Offset="1" Color="#08FFFFFF" />
+                  </LinearGradientBrush>
+                </Border.Background>
+              </Border>
+              <!-- 按钮组靠左对齐，与正文左缘同一条线；每个按钮内的图标由 ActionButton 按 Bounds 中心画。 -->
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Left">
+                <controls:ActionButton x:Name="SendButton" Glyph="Send" Command="{Binding SendCommand}"
+                                       AutomationProperties.Name="发送" ToolTip.Tip="发送" />
+                <controls:ActionButton x:Name="PolishButton" Glyph="Spark" Command="{Binding PolishCommand}"
+                                       AutomationProperties.Name="整理" ToolTip.Tip="整理" />
+                <controls:ActionButton x:Name="ClearButton" Glyph="Trash" Command="{Binding ClearCommand}"
+                                       AutomationProperties.Name="清空" ToolTip.Tip="清空" />
+                <controls:ActionButton x:Name="CopyButton" Glyph="Copy" Command="{Binding CopyCommand}"
+                                       AutomationProperties.Name="复制文本" ToolTip.Tip="复制文本" />
+                <controls:ActionButton x:Name="CloseButton" Glyph="Close" Command="{Binding DismissPanelCommand}"
+                                       IsVisible="False"
+                                       AutomationProperties.Name="收起面板" ToolTip.Tip="收起" />
+              </StackPanel>
+            </StackPanel>
           </StackPanel>
-          <TextBlock Text="置信度偏低" Foreground="{Binding Chrome.LowConfBrush}" IsVisible="{Binding IsLowConfidence}" />
-          <TextBlock Text="{Binding TranscriptionHint}" IsVisible="{Binding HasTranscriptionHint}" Foreground="{Binding Chrome.LowConfBrush}" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding DeliveryHint}" IsVisible="{Binding !!DeliveryHint.Length}" Foreground="{Binding Chrome.LowConfBrush}" TextWrapping="Wrap" />
-           <TextBlock Text="{Binding PolishFailure}" IsVisible="{Binding HasPolishFailure}" Foreground="{Binding Chrome.LowConfBrush}" TextWrapping="Wrap" />
-           <TextBlock Text="复制失败，请再试一次" Foreground="{Binding Chrome.LowConfBrush}" IsVisible="{Binding CopyFailed}" />
-           <!-- 空白面板以前什么也不说，用户以为是卡住。没内容时给一句「在等语音」，
-                不自动粘贴时说明要手动粘贴。两者互斥，不会同时出现。 -->
-           <TextBlock Text="{Binding PanelEmptyHint}" IsVisible="{Binding ShowPanelEmptyHint}" Foreground="{Binding Chrome.HintBrush}" TextWrapping="Wrap" />
-           <TextBlock Text="系统不允许自动粘贴时，请用复制后手动粘贴。" Foreground="{Binding Chrome.HintBrush}" TextWrapping="Wrap" IsVisible="{Binding ShowPasteHint}" />
-           <TextBox Text="{Binding EditText}" AcceptsReturn="True" IsVisible="{Binding IsEditing}" MinHeight="18" Padding="2,0" TextWrapping="Wrap"
-                    AutomationProperties.Name="编辑缓冲文本" />
-        </StackPanel>
-      </ScrollViewer>
-    </DockPanel>
-  </Border>
+        </Border>
+
+        <!-- 覆盖层：sheen 扫光 + edgePulse 呼吸环，画在内容之上、被玻璃圆角裁切，且不参与命中测试。
+             它与 Pad 平级，拿到的是玻璃去掉 1px 边框后的整个区域 ——
+             对应原型 .panel::before 的 inset:0（padding box），扫光因此横跨整块玻璃。
+             圆角传 12 而不是 13：这一层落在 1px 边框之内，内外圆角同心，
+             所以内圈半径是 13 - 1；写 13 会让光带在四角溢到边框上。 -->
+        <controls:PanelOverlay x:Name="Overlay" CornerRadius="12" />
+      </Grid>
+    </Border>
+  </Grid>
 </Window>

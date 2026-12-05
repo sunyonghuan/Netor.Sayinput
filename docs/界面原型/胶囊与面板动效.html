@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Sayinput · 胶囊与面板动效原型（屏幕正中）</title>
+<style>
+:root{--accent:#83dec0;--ink:#e9f6f1;--muted:#8fa8a0;--warn:#e8b664;--err:#ee8585;--panel-max:320px}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;overflow:hidden;color:var(--ink);font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;background:radial-gradient(1100px 680px at 50% 46%,#162524,#0b1110 72%)}
+
+/* ================= 演示外壳（不是产品界面，最终不落地） ================= */
+.demo-head{position:fixed;top:18px;left:22px;max-width:520px;z-index:5}
+.demo-head h1{margin:0 0 6px;font-size:16px;font-weight:600;letter-spacing:.02em}
+.demo-head p{margin:2px 0;color:var(--muted);font-size:12px}
+.demo-state{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:5;display:flex;gap:8px;align-items:center;padding:6px 12px;border:1px solid rgba(255,255,255,.1);border-radius:999px;background:rgba(16,24,23,.82);font-size:12px;color:#b7cbc3;white-space:nowrap}
+.demo-state b{color:var(--accent);font-weight:600}
+.demo-bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:5;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-width:min(960px,calc(100vw - 28px));padding:8px;border:1px solid rgba(255,255,255,.1);border-radius:12px;background:rgba(14,22,21,.9);backdrop-filter:blur(8px)}
+.demo-bar button{border:1px solid rgba(255,255,255,.1);border-radius:7px;background:rgba(255,255,255,.05);color:#b7cbc3;font:12px/1.4 inherit;padding:5px 9px;cursor:pointer}
+.demo-bar button:hover{color:#dff6ec;border-color:rgba(131,222,192,.42)}
+.demo-bar button.on{color:#0f1a17;background:var(--accent);border-color:var(--accent);font-weight:600}
+
+  /* ================= 舞台 + 锚点：两级，各自只负责一件事 =================
+
+     【为什么这么拆——修“胶囊偏到一侧”】
+     旧写法是一个零尺寸舞台顶着 fixed:50%/50%，再用 margin:-18px 把胶囊拽回中心。
+     居中同时依赖“百分比 + 负外边距”，两边不在同一套计算里：缩放、滚动条、
+     或嵌进别的容器，胶囊就整体往一侧漂。
+
+     现在职责分开：
+       .stage   只负责“把锚点放到视口正中”——grid + place-items:center；
+       .anchor  就是锚点本身，尺寸 = 胶囊外壳，position:relative，内部一律相对它定位。
+     居中完全交给布局引擎，胶囊上不再有任何 transform 或负 margin
+     （所以 err 状态的 shake 动画也不会把胶囊挤歪）。 */
+   .stage{position:fixed;inset:0;display:grid;place-items:center;
+     --box:36px;--halo:32px;--arc:30px;--ring:27px;--core:21px;--icon:20px}
+   .anchor{position:relative;width:var(--box);height:var(--box)}
+
+   /* ---- 胶囊：36×36 填满锚点，天然居中，圆环恒在中心 ---- */
+   .capsule{position:absolute;inset:0;display:grid;place-items:center;--c:#83dec0}
+.capsule[data-kind="warn"]{--c:var(--warn)}
+.capsule[data-kind="err"]{--c:var(--err)}
+.halo,.ring,.arc{position:absolute;border-radius:50%}
+.halo{width:var(--halo);height:var(--halo);border:2px solid var(--c);opacity:0;animation:haloIdle 2.6s cubic-bezier(.32,.72,.3,1) infinite}
+.ring{width:var(--ring);height:var(--ring);border:2px solid var(--c);opacity:.3}
+.arc{width:var(--arc);height:var(--arc);border:2px solid transparent;border-top-color:var(--c);border-right-color:var(--c);opacity:0}
+ /* 内圆不带任何投影与内高光：胶囊只靠描边 + 渐变读作实体。
+     之前那层 box-shadow:0 3px 12px rgba(0,0,0,.5) 会在 36px 外壳外再糊一圈暗边，
+     视觉上把胶囊“撑大”，是“按钮过大”的主因，已整条去掉。 */
+ .core{position:absolute;inset:0;margin:auto;width:var(--core);height:var(--core);border-radius:50%;display:grid;place-items:center;color:var(--c);background:radial-gradient(circle at 50% 30%,#2a3330,#141a18 78%);border:1px solid var(--c)}
+.core svg{width:var(--icon);height:var(--icon);overflow:visible}
+
+/* 待机：中间的“点”向外扩成“圈”，周而复始 */
+.capsule[data-kind="idle"] .ring{animation:ringRise 2.6s cubic-bezier(.32,.72,.3,1) .9s infinite}
+.capsule[data-kind="idle"] .core{animation:coreBreath 2.6s ease-in-out infinite}
+
+/* 预热：外圈缺口旋转，读作“在转” */
+.capsule[data-kind="warming"] .arc{opacity:.95;animation:spin 1.4s linear infinite}
+.capsule[data-kind="warming"] .ring{opacity:.16}
+
+/* 说话：圆环随音量脉动 + 光晕外扩 */
+.capsule[data-kind="listening"] .ring{opacity:.8;box-shadow:0 0 16px rgba(131,222,192,.34);animation:ringPulse .62s ease-in-out infinite alternate}
+.capsule[data-kind="listening"] .halo{animation:haloVoice 1.15s ease-out infinite}
+
+/* 转写 / 整理 / 回填：缺口弧越转越快，读作“在干活” */
+.capsule[data-kind="thinking"] .arc{opacity:1;animation:spin .82s linear infinite}
+.capsule[data-kind="thinking"] .ring{opacity:.24}
+.capsule[data-kind="polish"] .arc{opacity:1;animation:spin .55s linear infinite}
+.capsule[data-kind="polish"] .ring{opacity:.5;box-shadow:0 0 20px rgba(131,222,192,.3);animation:ringPulse .9s ease-in-out infinite alternate}
+.capsule[data-kind="inject"] .arc{opacity:1;animation:spin .4s linear infinite}
+.capsule[data-kind="inject"] .ring{opacity:.35;transform:scale(.86)}
+.capsule[data-kind="inject"] .core svg{animation:dropIn .6s ease-out infinite}
+
+/* 成功：整圈亮起 + 一次性外扩闪光 */
+.capsule[data-kind="ok"] .ring{opacity:1;box-shadow:0 0 22px rgba(131,222,192,.46)}
+.capsule[data-kind="ok"] .halo{animation:okBurst .75s ease-out 1}
+
+ /* 待发送：整理已完成、等用户按发送。既不在采集也不在处理中，
+    所以圆环静态常亮、不脉动、不转弧——别让「已就绪」读成「还在干活」。 */
+ .capsule[data-kind="ready"] .ring{opacity:.62;box-shadow:0 0 18px rgba(131,222,192,.3)}
+
+/* 告警 / 失败 */
+.capsule[data-kind="warn"] .ring{opacity:.7;animation:ringPulse 1.1s ease-in-out infinite alternate}
+.capsule[data-kind="warn"] .halo{animation:haloVoice 2s ease-out infinite}
+.capsule[data-kind="err"] .ring{opacity:.85}
+.capsule[data-kind="err"] .halo{animation:haloVoice 1.6s ease-out infinite}
+.capsule[data-kind="err"]{animation:shake .17s ease-in-out 6}
+
+ /* ---- 面板：轻玻璃，宽度先随文字增长，到 320px 换行增高；窄窗口下再收到视口内 ---- */
+ /* min-height 38：唤醒 / 按下时还没有文字，面板也要以「一块玻璃」出现，
+    不能塌成 56×20 的细线。38 比一行正文（21 + 上下内边距）略矮，
+    读到的就是「待填的空位」而不是内容。 */
+ .panel{position:relative;width:max-content;min-width:56px;min-height:38px;max-width:min(var(--panel-max),calc(100vw - 32px));padding:9px 12px;border-radius:13px;border:1px solid rgba(131,222,192,.2);background:linear-gradient(180deg,rgba(30,43,40,.74),rgba(17,26,25,.68));backdrop-filter:blur(14px) saturate(140%);box-shadow:0 10px 26px rgba(0,0,0,.44),inset 0 1px 0 rgba(255,255,255,.08);overflow:hidden;opacity:0;visibility:hidden;pointer-events:none;transform:translateY(10px) scale(.95);transform-origin:50% 130%;transition:opacity .16s ease-out,transform .24s cubic-bezier(.2,.9,.25,1.12),border-color .2s,box-shadow .2s}
+.panel.open{opacity:1;visibility:visible;transform:none}
+ /* ---- 玻璃上的动效层：作用域是整块玻璃，不是文字框 ----
+    ::before 是 .panel 的绝对定位子元素，inset:0 落在 .panel 的 padding box
+    （内边距区，等于整块玻璃去掉 1px 边框），border-radius:inherit 跟着圆角走，
+    再由 .panel 的 overflow:hidden 裁切。所以扫光横跨整个面板底面，
+    不会只盖住文字那一列。 */
+ .panel::before{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(100deg,transparent 28%,rgba(131,222,192,.16) 50%,transparent 72%);opacity:0;pointer-events:none}
+ /* 录音 / 转写：边框呼吸 + 一道光扫过整块玻璃 */
+ .panel[data-tone="live"]{border-color:rgba(131,222,192,.4);animation:edgePulse 1.3s ease-in-out infinite}
+ .panel[data-tone="live"]::before,.panel[data-tone="busy"]::before{opacity:1;animation:sheen 1.7s linear infinite}
+.panel[data-tone="busy"]{border-color:rgba(131,222,192,.3)}
+.panel[data-tone="warn"]{border-color:rgba(232,182,100,.62)}
+.panel[data-tone="err"]{border-color:rgba(238,133,133,.66)}
+.text{margin:0;position:relative;font-size:14px;line-height:21px;color:#e9f6f1;white-space:pre-wrap;overflow-wrap:anywhere;transition:color .35s ease}
+.text.sealed{color:#8ff5d4;text-shadow:0 0 18px rgba(131,222,192,.5)}
+.text.typing::after{content:"";display:inline-block;width:2px;height:13px;margin-left:2px;vertical-align:-2px;background:var(--accent);animation:blink 1s steps(2) infinite}
+
+/* 底部动作区：没有按钮时整块 display:none——不占高度、不出横隔条；
+    有按钮时横隔条等按钮先露面，再从左侧画开。
+    按钮组靠左对齐，与文字左侧同步；单个按钮内的图标用 grid 居中。 */
+.acts{display:flex;justify-content:flex-start;gap:6px;margin-top:8px;padding-top:7px;position:relative}
+.acts:empty{display:none}
+/* 横隔条：铺满面板内宽，从左侧 scaleX 画开，按钮出现后才淡入 */
+.acts::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,rgba(131,222,192,.34),rgba(255,255,255,.13) 42%,rgba(255,255,255,.03));opacity:0;transform:scaleX(.5);transform-origin:left center;transition:opacity .2s ease-out,transform .34s cubic-bezier(.2,.9,.25,1);pointer-events:none}
+.acts[data-ready]::before{opacity:1;transform:none}
+.acts button{width:26px;height:26px;flex:0 0 auto;padding:0;display:grid;place-items:center;line-height:0;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#dfeee8;cursor:pointer;animation:pop .18s ease-out both}
+.acts button:hover{color:var(--accent);border-color:rgba(131,222,192,.45);background:rgba(131,222,192,.14)}
+.acts button svg{width:15px;height:15px;display:block;margin:0}
+ .panel-wrap{position:absolute;left:50%;bottom:calc(100% + 20px);transform:translateX(-50%);display:block;width:max-content}
+/* 注意：wrap 上不能加 max-width。wrap 被限宽压窄后，translateX(-50%)
+   会按 wrap 宽度居中，面板就会偏离胶囊圆心（窄窗口下尤其明显）。
+   限宽只写在 .panel 自己身上；触发条“胶囊偏到一侧”就是这个原因。 */
+ /* 右下角锚点：面板右边缘对齐胶囊圆心，向内生长。
+    锚点有宽度了，所以右侧偏移要退半个外壳，right:0 会贴到胶囊右缘而不是圆心。 */
+ .stage.corner .panel-wrap{left:auto;right:calc(var(--box)/2);transform:none}
+.stage.corner .panel{transform-origin:100% 130%}
+
+/* ---- 动效关键帧 ---- */
+@keyframes haloIdle{0%{transform:scale(.12);opacity:0}16%{opacity:.62}100%{transform:scale(1);opacity:0}}
+@keyframes ringRise{0%{transform:scale(.2);opacity:0}18%{opacity:.72}100%{transform:scale(1);opacity:0}}
+@keyframes coreBreath{50%{transform:scale(1.06)}}
+@keyframes ringPulse{from{transform:scale(.93)}to{transform:scale(1.07)}}
+@keyframes haloVoice{0%{transform:scale(.55);opacity:.5}100%{transform:scale(1.06);opacity:0}}
+@keyframes okBurst{0%{transform:scale(.4);opacity:.9}100%{transform:scale(1.5);opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes dropIn{0%,100%{transform:translateY(-2px);opacity:.5}55%{transform:translateY(2px);opacity:1}}
+@keyframes edgePulse{50%{box-shadow:0 10px 26px rgba(0,0,0,.44),0 0 0 1px rgba(131,222,192,.26),inset 0 1px 0 rgba(255,255,255,.08)}}
+@keyframes sheen{from{transform:translateX(-62%)}to{transform:translateX(62%)}}
+@keyframes blink{50%{opacity:0}}
+@keyframes pop{from{opacity:0;transform:scale(.82)}to{opacity:1;transform:none}}
+@keyframes shake{25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
+
+@media(max-width:520px){.demo-head{display:none}}
+@media(prefers-reduced-motion:reduce){
+  .halo{animation-duration:6s!important}
+  .capsule[data-kind="listening"] .ring,.capsule[data-kind="polish"] .ring{animation-duration:1.8s!important}
+  .arc{animation-duration:2.4s!important}
+  .panel[data-tone="live"]{animation:none;border-color:rgba(131,222,192,.5)}
+  .panel[data-tone="live"]::before,.panel[data-tone="busy"]::before{animation:none;opacity:.35}
+  .capsule[data-kind="err"]{animation:none}
+   .acts::before{transition:none}
+}
+</style>
+</head>
+<body>
+
+ <svg id="sprite" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+   <symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1.6a3.9 3.9 0 0 1 3.9 3.9v5.2a3.9 3.9 0 0 1-7.8 0V5.5A3.9 3.9 0 0 1 12 1.6Z"/><path d="M4.2 10a7.8 7.8 0 0 0 15.6 0"/><path d="M12 17.8V22.2"/><path d="M7 22.4h10"/></symbol>
+  <symbol id="i-mic-live" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.4a3 3 0 0 1 3 3v4.6a3 3 0 0 1-6 0V5.4a3 3 0 0 1 3-3Z"/><path d="M4.8 10.6a7.2 7.2 0 0 0 14.4 0"/><path d="M12 17.8v3"/><path d="M8 20.8h8"/><path d="M2 8.4a11 11 0 0 0 0 7.6"/><path d="M22 8.4a11 11 0 0 1 0 7.6"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24" fill="currentColor"><circle cx="5.2" cy="12" r="2.7"/><circle cx="12" cy="12" r="2.7"/><circle cx="18.8" cy="12" r="2.7"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9.4 1.2 11.6 6.9 17.3 9.1 11.6 11.3 9.4 17 7.2 11.3 1.5 9.1 7.2 6.9Z"/><path d="M18.2 13.4 19.3 16.3 22.2 17.4 19.3 18.5 18.2 21.4 17.1 18.5 14.2 17.4 17.1 16.3Z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 12 20 4.6l-4.3 14.9-3.5-5.1Z"/><path d="M12.2 14.4 20 4.6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 7h14.8"/><path d="M9.6 7V5.4A1.4 1.4 0 0 1 11 4h2a1.4 1.4 0 0 1 1.4 1.4V7"/><path d="M6.8 7l.8 11.9A1.5 1.5 0 0 0 9.1 20.3h5.8a1.5 1.5 0 0 0 1.5-1.4L17.2 7"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.2"/><path d="M15 6.6V5.6A1.6 1.6 0 0 0 13.4 4H5.6A1.6 1.6 0 0 0 4 5.6v7.8A1.6 1.6 0 0 0 5.6 15h1"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5.2" y="4.6" width="13.6" height="15.8" rx="2.2"/><path d="M9.4 4.6v-.9c0-.6.5-1.1 1.1-1.1h3c.6 0 1.1.5 1.1 1.1v.9"/><path d="M8.8 10h6.4"/><path d="M8.8 14h4.4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 12.4 9 18.8 21.4 4.8"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1.8 22.2 21.4H1.8Z"/><path d="M12 8.6v5.6"/><circle cx="12" cy="18" r="1.3" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1.8v13"/><path d="M6 9.4 12 15.4 18 9.4"/><path d="M3 21.2h18"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 6.4 17.6 17.6"/><path d="M17.6 6.4 6.4 17.6"/></symbol>
+</svg>
+
+<header class="demo-head">
+  <h1>胶囊 + 面板 · 居中动效原型</h1>
+  <p>锚点是屏幕正中：圆环圆心恒在此处，面板向上生长，不推走胶囊。</p>
+    <p>胶囊更小：外壳 36、外圈 27、内圆 21，话筒 20——图标几乎撑满内圆。</p>
+     <p>底部 4 个按钮只在「整理完成 · 待发送」出现；发送失败只给「复制 / 收起」2 个降级按钮。按钮组靠左、图标居中，上方横隔条与按钮同步显隐。</p>
+     <p>唤醒词触发或按下按键时，面板立刻弹出：空内容、无任何提示文字，只有最小宽度的玻璃。</p>
+</header>
+
+<div class="demo-state"><span>状态 <b id="stateLabel">—</b></span><span id="sizeLabel">面板 —</span><span id="capLabel">胶囊 —</span></div>
+
+<main class="stage" id="stage">
+  <div class="anchor">
+    <div class="panel-wrap">
+      <section class="panel" id="panel" data-tone="none" aria-live="polite">
+        <p class="text" id="text"></p>
+        <div class="acts" id="acts"></div>
+      </section>
+    </div>
+    <div class="capsule" id="capsule" data-kind="idle" role="img" aria-label="悬浮胶囊">
+      <i class="halo"></i><i class="ring"></i><i class="arc"></i>
+      <div class="core"><svg viewBox="0 0 24 24" aria-hidden="true"><use id="capUse" href="#i-mic"/></svg></div>
+    </div>
+  </div>
+</main>
+
+<nav class="demo-bar" id="bar" aria-label="原型控制"></nav>
+
+<script>
+// 说明：本文件只是视觉与节奏参考。状态名严格取 C# AppState 与快照条件，不新增状态。
+const $ = id => document.getElementById(id);
+const stage=$('stage'), capsule=$('capsule'), capUse=$('capUse'), panel=$('panel'),
+      text=$('text'), acts=$('acts'), stateLabel=$('stateLabel'), sizeLabel=$('sizeLabel'),
+      capLabel=$('capLabel'), bar=$('bar');
+
+ const ICON={idle:'mic',warming:'loader',listening:'mic-live',ready:'send',thinking:'dots',polish:'spark',inject:'down',ok:'check',warn:'alert',err:'alert'};
+  // ACTS 只在「整理」下发；发送失败改用 COPY。其他状态一律传 null。
+ const ACTS=[['i-send','发送'],['i-spark','整理'],['i-trash','清空'],['i-copy','复制']];
+ const COPY=[['i-copy','复制'],['i-x','收起']];
+const SPEECH_A='把下午的会议改到三点半，';
+const SPEECH_B='顺便提醒我带充电器。';
+const LONG='这是持续说话后逐段转写的一段比较长的文字，宽度达到上限时会换行，第二行和第三行自然撑高玻璃面板。';
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let token = 0, auto = true;
+
+  /* 动作区规则：按状态名白名单判定，只有下面两种状态才发按钮。
+
+     - 待发送（ready）：4 个主按钮（发送 / 整理 / 清空 / 复制）
+     - 发送失败（err）：2 个降级按钮（复制 / 收起）
+     - 其余全部不发：待机、唤醒、预热、说话、转写、整理中、回填、成功
+
+     判定键是「整理完成」而不是「有字」：转写阶段第一句就出字了，
+     那时点发送毫无意义（这句还没转写完、后一句可能马上追加），
+     而且按钮一出现横隔条就跟着把面板底边撑高。
+     「整理中」（polish）也不发：文本还在被改写，看到的不是终稿。
+     返回 null 时 acts 为空，`.acts:empty` 把整块和横隔条一起隐藏，
+     两者显隐天然联动，不存在“有横条没按钮”的中间态。 */
+  function actionsFor(kind){
+    if(kind === 'err') return COPY;
+    if(kind === 'ready') return ACTS;
+    return null;
+  }
+
+  /* open 参数：面板显隐不再等于「有文字」。
+     唤醒词触发、刚按下说话键时，面板要立刻弹出但一个字都没有——
+     这是“可以开口了”的可见反馈，靠的是那块玻璃本身（最小宽度 + min-height
+     38），而不是一句提示文案。所以显隐单独传，缺省仍按是否有内容。 */
+  function setState(kind, tone, content, sealed, open){
+   capsule.dataset.kind = kind;
+   // sprite 里的图标 id 统一带 i- 前缀，拼错就指不到符号，内圆会是空的
+   capUse.setAttribute('href', '#i-' + ICON[kind]);
+   panel.dataset.tone = tone || 'none';
+   text.textContent = content || '';
+   text.classList.toggle('sealed', !!sealed);
+   text.classList.remove('typing');
+   acts.removeAttribute('data-ready');
+   acts.replaceChildren();
+    // 按钮完全由状态名决定，调用点传的 actions 不再参与判定。
+    const list = actionsFor(kind);
+   if(list && list.length){
+     addActions(list);
+     // 横隔条等按钮先露面再画出来，避免“先有一条线、还没有按钮”的空档
+     requestAnimationFrame(()=>requestAnimationFrame(()=>acts.setAttribute('data-ready','1')));
+   }
+   panel.classList.toggle('open', open === undefined ? !!content : !!open);
+ }
+
+/* 图标符号统一按 24×24 满幅画，这里只需把 svg 尺寸给到内圆附近，
+   不再做运行期 viewBox 收紧（那样得依赖 getBBox，加载顺序一乱就会失效）。 */
+function addActions(list){
+  list.forEach(([icon,label],i)=>{
+    const b=document.createElement('button');
+    b.type='button'; b.title=label; b.setAttribute('aria-label',label);
+    b.style.animationDelay=(i*38)+'ms';
+    b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#'+icon+'"/></svg>';
+    acts.append(b);
+  });
+}
+
+function status(label,code){ stateLabel.textContent = code ? label+' · '+code : label; }
+
+async function type(str, ms, live, append){
+  text.classList.add('typing');
+  const base = append ? text.textContent : '';
+  for(let i=1;i<=str.length;i++){
+    if(!live()){ text.classList.remove('typing'); return false; }
+    text.textContent = base + str.slice(0,i);
+    await sleep(ms);
+  }
+  text.classList.remove('typing');
+  return true;
+}
+
+/* ---------------- 连续自动播放：一条完整链路 ---------------- */
+async function playSequence(){
+  const mine = ++token;
+  const live = () => auto && mine === token;
+
+  while(live()){
+    status('待机','Sleeping'); setState('idle','none','',false); await sleep(1000); if(!live())return;
+
+     status('预热','Warming'); setState('warming','busy','正在准备',false); await sleep(820); if(!live())return;
+
+      // 唤醒：不进新状态，只是 Listening。面板立刻弹出、一个字都没有——
+      // 不要写“我在听”之类的提示：进入交互态的反馈由胶囊动效 + 那块空玻璃给。
+      status('唤醒','Listening（唤醒后）'); setState('listening','live','',false,true); await sleep(620); if(!live())return;
+
+      // 说话：按下/刚开口，依然是空面板（最小宽度 + min-height 38），
+      // 不再靠 panel.classList.add('open') 另外插手——显隐统一走 setState 的 open 参数。
+      status('说话','Listening + IsCapturing');
+       setState('listening','live','',false,true);
+      if(!await type(SPEECH_A,32,live,false)) return;
+      await sleep(240); if(!live())return;
+
+
+     status('停顿转写','Transcribing + IsCapturing');
+      setState('thinking','busy',SPEECH_A,false); await sleep(820); if(!live())return;
+
+      status('继续说话','Listening + IsCapturing + HasContent');
+       setState('listening','live',SPEECH_A,false,true);
+      if(!await type(SPEECH_B,32,live,true)) return;
+      await sleep(220); if(!live())return;
+     await sleep(220); if(!live())return;
+
+      // 整理：正文封定但还在被改写，不出按钮（横隔条跟着不出）。
+     status('整理','Polishing');
+      setState('polish','busy',SPEECH_A+SPEECH_B,true,true); await sleep(1000); if(!live())return;
+
+      // 待发送：整理完成、回到 Listening，这时才出 4 个主按钮。
+      // 胶囊用 ready（圆环静态常亮、不脉动），与仍在采集的 listening 区分开。
+     status('待发送','Listening + HasContent（整理完成）');
+      setState('ready','none',SPEECH_A+SPEECH_B,true,true); await sleep(780); if(!live())return;
+
+
+    status('回填','Injecting');
+     setState('inject','busy','正在回填',false); await sleep(700); if(!live())return;
+
+    status('成功','InjectSucceeded');
+     setState('ok','none','已写入',false); await sleep(940); if(!live())return;
+
+    panel.classList.remove('open'); await sleep(420);
+  }
+}
+
+/* ---------------- 单状态预览 ---------------- */
+// 唤醒：只说唤醒词、还没说话。胶囊直接跳进聆听动效（圆环脉动 + 光环外扩），
+// 面板以最小尺寸弹出、不含任何文字；此时没有文字可操作，不发按钮。
+const scenes=[
+   ['待机','Sleeping',()=>setState('idle','none','',false,false)],
+   ['唤醒','Listening（唤醒后）',()=>setState('listening','live','',false,true)],
+   ['预热','Warming',()=>setState('warming','busy','正在准备',false)],
+   ['说话','Listening + IsCapturing',()=>setState('listening','live','把下午的会议改到三点半，',false)],
+   ['转写','Transcribing',()=>setState('thinking','busy','把下午的会议改到三点半，',false)],
+   ['整理','Polishing',()=>setState('polish','busy',SPEECH_A+SPEECH_B,true)],
+   ['待发送','Listening + HasContent（整理完成）',()=>setState('ready','none',SPEECH_A+SPEECH_B,true)],
+   ['回填','Injecting',()=>setState('inject','busy','正在回填',false)],
+   ['成功','InjectSucceeded',()=>setState('ok','none','已写入',false)],
+   ['复制降级','InjectCopiedForManualPaste',()=>setState('warn','warn','已复制，请手动粘贴到当前输入框。',false)],
+   ['失败','InjectFailed',()=>setState('err','err','回填失败，请检查焦点或复制后手动粘贴。',false)],
+   ['长文本换行','Listening + HasContent（整理完成）',()=>setState('ready','none',LONG,true)]
+];
+
+const buttons = [];
+function markActive(index){ buttons.forEach((b,i)=>b.classList.toggle('on', i===index)); }
+
+scenes.forEach(([label,code,render],i)=>{
+  const b=document.createElement('button');
+  b.type='button'; b.textContent=label;
+  b.addEventListener('click',()=>{ auto=false; token++; markActive(i); render(); status(label,code); refreshPlay(); });
+  bar.append(b); buttons.push(b);
+});
+
+const playBtn=document.createElement('button');
+playBtn.type='button'; playBtn.textContent='连续播放';
+playBtn.addEventListener('click',()=>{ auto=true; markActive(-1); playSequence(); refreshPlay(); });
+bar.append(playBtn);
+
+const posBtn=document.createElement('button');
+posBtn.type='button'; posBtn.textContent='位置：居中'; posBtn.className='on';
+posBtn.addEventListener('click',()=>{
+  const corner = stage.classList.toggle('corner');
+  posBtn.textContent = corner ? '位置：右下角' : '位置：居中';
+  posBtn.classList.toggle('on', !corner);
+});
+bar.append(posBtn);
+
+function refreshPlay(){ playBtn.classList.toggle('on', auto); }
+
+/* 尺寸读数：证明宽度随内容变化，到上限后换行增高；同时报胶囊实际像素 */
+setInterval(()=>{
+  sizeLabel.textContent = panel.classList.contains('open')
+    ? '面板 '+Math.round(panel.offsetWidth)+'×'+Math.round(panel.offsetHeight)
+    : '面板 —';
+  const ringW = Math.round(capsule.querySelector('.ring').getBoundingClientRect().width);
+  const iconW = Math.round(capsule.querySelector('.core svg').getBoundingClientRect().width);
+  capLabel.textContent = '胶囊 圈'+ringW+'/话筒'+iconW;
+},140);
+
+/* 深链：?scene=N 定格第 N 个状态，?corner=1 换右下角，?slow=1 只停自动播放 */
+const query = new URLSearchParams(location.search);
+if(query.get('corner') === '1'){ stage.classList.add('corner'); posBtn.textContent='位置：右下角'; posBtn.classList.remove('on'); }
+const pinned = query.get('scene');
+if(pinned !== null && buttons[Number(pinned)]){ auto=false; refreshPlay(); buttons[Number(pinned)].click(); }
+else if(query.get('slow') === '1'){ auto=false; refreshPlay(); }
+else { refreshPlay(); playSequence(); }
+</script>
+</body>
+</html>

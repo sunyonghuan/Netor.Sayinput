@@ -488,6 +488,12 @@
               </TextBlock.IsVisible>
             </TextBlock>
           </StackPanel>
+          <controls:SettingRow Title="启动时预热模型" Hint="关掉后首次按键现场加载，启动更快但第一次会等" Key="asr.warmupOnStart">
+            <controls:SettingRow.Accessory><controls:BrandSwitch IsChecked="{Binding Settings.Draft.AsrWarmupOnStart, Mode=TwoWay}" /></controls:SettingRow.Accessory>
+          </controls:SettingRow>
+          <controls:SettingRow Title="供应商不可用时回落进程内" Hint="关掉后供应商连不上就直接报错，不会把本地模型加载进显存" Key="asr.allowLocalFallback" IsVisible="{Binding Settings.Draft.IsProviderInference}">
+            <controls:SettingRow.Accessory><controls:BrandSwitch IsChecked="{Binding Settings.Draft.AsrAllowLocalFallback, Mode=TwoWay}" /></controls:SettingRow.Accessory>
+          </controls:SettingRow>
           <TextBlock Text="{Binding Settings.ActiveInferenceText}" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Chrome.MutedBrush}" Margin="0,4,0,12" />
         </StackPanel>
       </Border>

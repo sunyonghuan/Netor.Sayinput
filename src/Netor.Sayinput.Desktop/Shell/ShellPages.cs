@@ -48,18 +48,63 @@ public static class ShellPages
         _ => "发送失败，请手动复制。",
     };
 
-    /// <summary>转写失败原因的中文说明：面板与日志共用一份映射，避免两边措辞不一致。</summary>
+    /// <summary>
+    /// 转写失败原因的中文说明：面板与日志共用一份映射，避免两边措辞不一致。
+    /// <para>
+    /// <c>NoSpeech</c> 与 <c>EngineError</c> 必须是两句话。「引擎跑完但没认出字」多数是这句话太短或太泥，
+    /// 跟模型没加载、供应商报错是两回事；把它们合并成「转写引擎出错」，用户会去重启应用，而真正该做的是再说一遍。
+    /// </para>
+    /// </summary>
     public static string TranscriptionHint(string? reason, string? detail) => reason switch
     {
         null or "" => string.Empty,
         "LowPeak" => "没检测到有效语音，请靠近麦克风再说一次。",
+        "NoSpeech" => "这句没听清，靠近麦克风再说一遍。",
         "NoValidChars" => "这一句没识别出文字。",
         "JapaneseOrKorean" => "识别到日文或韩文，已按设置丢弃。",
         "LowConfidence" => "置信度太低，已丢弃。",
-        "EngineError" when detail is { Length: > 0 } => "转写引擎出错：" + detail,
+        "EngineError" when detail is { Length: > 0 } => "转写引擎出错：" + FriendlyEngineError(detail),
         "EngineError" => "转写引擎出错，请查看运行日志。",
         _ => "转写失败：" + reason,
     };
+
+    /// <summary>
+    /// 把引擎异常拆成用户能看懂的一句。
+    /// <para>
+    /// 以前直接把 <c>异常类型名: 消息</c> 贴到面板上，用户看到的是
+    /// <c>AsrInferenceException: 供应商未能返回识别文本。</c> — 既没法照着做，又把英文类名漏到了界面上。
+    /// 这里只翻译已知原因，剩下的一律引导看日志；完整原文仍在日志里，排查不受影响。
+    /// </para>
+    /// </summary>
+    public static string FriendlyEngineError(string detail)
+    {
+        if (detail.Contains("未配置 API Key", StringComparison.Ordinal))
+        {
+            return "线上服务还没填 API Key，去设置里补齐，或改用本地模型。";
+        }
+
+        if (detail.Contains("超时", StringComparison.Ordinal))
+        {
+            return "线上服务响应超时，请检查网络后再说一遍。";
+        }
+
+        if (detail.Contains("无法连接", StringComparison.Ordinal) || detail.Contains("连接失败", StringComparison.Ordinal))
+        {
+            return "连不上线上服务，请检查地址、网络或代理设置。";
+        }
+
+        if (detail.Contains("还没加载", StringComparison.Ordinal) || detail.Contains("未就绪", StringComparison.Ordinal))
+        {
+            return "模型还没加载好，等预热完成再说。";
+        }
+
+        if (detail.Contains("供应商未能返回识别文本", StringComparison.Ordinal))
+        {
+            return "线上语音服务这次没返回文字，再说一遍试试。";
+        }
+
+        return "请查看运行日志。";
+    }
 
     public static string Theme(bool dark) => dark ? "深色" : "浅色";
 
@@ -73,14 +118,6 @@ public static class ShellPages
 
     public static string Panel(bool transcribing, bool hasContent) =>
         transcribing ? "正在整理…" : hasContent ? "缓冲" : "";
-
-    /// <summary>
-    /// 面板空着时的说明。以前空面板一个像素不变、也不给一句话，
-    /// 用户看到的是一个“卡住了”的透明窗，无法判断是在等语音还是已经挂了。
-    /// </summary>
-    public static string PanelEmptyHint(bool autoPaste) => autoPaste
-        ? "在等语音。说完会自动转写并回填到这里。"
-        : "在等语音。当前不自动粘贴，转写后请手动复制。";
 
     public static string InputMode(bool wake) => wake ? "语音唤醒" : "按住说话";
 

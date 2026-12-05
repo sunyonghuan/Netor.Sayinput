@@ -17,12 +17,27 @@ public sealed class HttpPolishEngine : IPolishEngine, IAsyncDisposable
 
     public bool IsAvailable => _session.State == EngineState.Ready;
 
+    /// <summary>
+    /// 建立外部服务会话。转写走供应商时 HTTP 会话不会因转写预热而被拉起，
+    /// 整理必须自己把它叫起来，否则 <see cref="PolishAsync"/> 永远在未就绪上失败。
+    /// </summary>
+    public Task WarmupAsync(CancellationToken ct) => _session.LoadAsync(ct);
+
+
     public async Task<PolishResult> PolishAsync(string text, PolishMode mode, CancellationToken ct)
     {
         var original = text ?? string.Empty;
         if (PolishGuard.ShouldSkipModel(original))
         {
             return PolishResponses.Original(original, mode);
+        }
+
+        // 兜底：用户关掉「启动预热」时共享会话一直未起，以前这里会直接撞上
+        // CompleteAsync 的「推理引擎未就绪」，表现为整理永远失败且看不出原因。
+        // 与 InProcessPolishEngine 保持同一行为：整理是用户显式动作，按需加载一次。
+        if (!IsAvailable)
+        {
+            await _session.LoadAsync(ct).ConfigureAwait(false);
         }
 
         var system = await _session.Prompts.LoadAsync(mode, ct).ConfigureAwait(false);

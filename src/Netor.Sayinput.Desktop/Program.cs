@@ -157,7 +157,10 @@ public static class Program
             return new JsonAppSettings(
                 Path.Combine(userData, "config.json"),
                 [new V1ToV2ConfigMigrator()],
-                NullLogger<JsonAppSettings>.Instance).Current;
+                NullLogger<JsonAppSettings>.Instance,
+                // 引导阶段只为拿日志目录等路径，不需要也不应该改盘：
+                // 这里没有文件日志，改了也没人记录。真正的自愈交给 DI 里带真实 logger 的实例。
+                repairOnLoad: false).Current;
         }
         catch (Exception)
         {

@@ -48,6 +48,9 @@ public sealed class AudioReplayRunner
     public enum SegmentDropReason
     {
         LowPeak,
+
+        /// <summary>引擎跑完但没有文本，与 Application 的 <c>NoSpeech</c> 同义。</summary>
+        NoSpeech,
         NoValidChars,
         JapaneseOrKorean,
         LowConfidence,
@@ -207,21 +210,29 @@ public sealed class AudioReplayRunner
             return (new ReplaySegment(0, string.Empty, null, SegmentDropReason.LowPeak), null);
         }
 
+        // 与 TranscriptionPipeline 同步补静音：回放要能代表生产链路，
+        // 否则 CLI 会把真实的短句空结果跳过，测不出问题。
+        var padded = SpeechPadding.PadForTranscription(segment.Samples, segment.SampleRate);
         TranscriptionResult result;
         try
         {
-            result = await _asr.TranscribeAsync(segment.Samples, string.Empty, ct).ConfigureAwait(false);
+            result = await _asr.TranscribeAsync(padded, string.Empty, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (AsrEmptyResultException ex)
+        {
+            // 没听到可识别的话：不是引擎故障，回放必须分开报，否则 CLI 退出码会误导排查方向。
+            _logger.LogWarning("[Replay] 转写结果为空：{Message}", ex.Message);
+            return (new ReplaySegment(0, string.Empty, null, SegmentDropReason.NoSpeech), null);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "[Replay] 转写失败。");
             return (new ReplaySegment(0, string.Empty, null, SegmentDropReason.EngineError), ex.Message);
         }
-
         var text = (result.Text ?? string.Empty).Trim();
         if (!TranscriptionTextFilter.HasValidCharacters(text))
         {

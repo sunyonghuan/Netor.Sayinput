@@ -6,6 +6,7 @@ using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Infrastructure.Composition;
 using Netor.Sayinput.Infrastructure.Inference;
 using Netor.Sayinput.Infrastructure.Platform.Config;
+using Netor.Sayinput.Infrastructure.Providers;
 
 namespace Netor.Sayinput.Infrastructure.Tests;
 
@@ -83,6 +84,39 @@ public sealed class InferenceRegistrationTests
             provider.GetRequiredService<IOnlineModelCatalog>(),
             provider.GetRequiredService<IOnlineModelCatalog>());
     }
+
+    [TestMethod]
+    public async Task Provider_FallbackDisabled_HasNoLocalEngineToFallBackTo()
+    {
+        // 关掉回落就不能把本地大模型当兵底：构造出来的引擎没有 fallback，
+        // 供应商不可用时直接报错，而不是悄悄把 1.4GB 权重加载进显存。
+        await using var provider = Infer(options: new AppOptions
+        {
+            Asr = new AsrOptions { Engine = AsrEngineKind.Provider, AllowLocalFallback = false },
+        });
+
+        var engine = Assert.IsInstanceOfType<ProviderAsrEngine>(provider.GetRequiredService<IAsrEngine>());
+        Assert.IsFalse(engine.HasFallback, "关掉回落时不得挂进程内兵底引擎");
+
+        await Assert.ThrowsExactlyAsync<AsrLoadException>(
+            () => engine.WarmupAsync(CancellationToken.None));
+    }
+
+    [TestMethod]
+    public async Task Provider_FallbackEnabled_KeepsLocalEngineAsFallback()
+    {
+        // 默认仍允许回落：供应商一时连不上时用户还要能说话。
+        await using var provider = Infer(options: new AppOptions
+        {
+            Asr = new AsrOptions { Engine = AsrEngineKind.Provider },
+        });
+
+        var engine = Assert.IsInstanceOfType<ProviderAsrEngine>(provider.GetRequiredService<IAsrEngine>());
+        Assert.IsTrue(engine.HasFallback, "默认应保留进程内兵底");
+    }
+
+    /// <summary>带供应商桩的容器；不带桩时 Provider 引擎无法解析。</summary>
+    private static ServiceProvider Infer(AppOptions options) => InferenceRegistration.Build(options);
 
     private static ServiceProvider Build(AppOptions options)
     {

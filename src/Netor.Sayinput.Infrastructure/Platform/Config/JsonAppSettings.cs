@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Models;
+using Netor.Sayinput.Domain.Logic;
 
 namespace Netor.Sayinput.Infrastructure.Platform.Config;
 
@@ -17,17 +18,32 @@ public sealed class JsonAppSettings : IAppSettings
     private readonly string _configPath;
     private readonly IReadOnlyList<IConfigMigrator> _migrators;
     private readonly ILogger<JsonAppSettings> _logger;
+    private readonly bool _repairOnLoad;
 
     private AppOptions _current;
 
+    /// <summary>
+    /// 创建实例并加载配置。
+    /// </summary>
+    /// <param name="configPath">config.json 路径。</param>
+    /// <param name="migrators">迁移器集合，按 <c>FromVersion</c> 顺序执行。</param>
+    /// <param name="logger">日志。</param>
+    /// <param name="repairOnLoad">
+    /// 加载时是否做自愈（目前只有「引擎不读的供应商选择」，见 <see cref="ProviderSelectionCleanup"/>）。
+    /// 默认 <see langword="true" />；程序引导阶段那次「只为拿日志目录」的预读传 <see langword="false" />——
+    /// 那里的 logger 是空实现，若让它改盘，真正的写盘就发生在无日志上下文里，用户配置被改却无痕迹。
+    /// 真正的实例由 DI 创建，带真实文件日志，由它完成自愈并留下记录。
+    /// </param>
     public JsonAppSettings(
         string configPath,
         IReadOnlyList<IConfigMigrator> migrators,
-        ILogger<JsonAppSettings> logger)
+        ILogger<JsonAppSettings> logger,
+        bool repairOnLoad = true)
     {
         _configPath = Path.GetFullPath(configPath);
         _migrators = migrators;
         _logger = logger;
+        _repairOnLoad = repairOnLoad;
         _current = Load();
     }
 
@@ -38,6 +54,19 @@ public sealed class JsonAppSettings : IAppSettings
     public async Task SaveAsync(AppOptions options, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(options);
+
+        // 保存前先自愈：用户可能在设置页把引擎从供应商改回进程内，此时旧选择应一并落盘清掉，
+        // 否则写进文件的仍是一条永不生效的选择，下次启动还得再清一次。
+        var repaired = ProviderSelectionCleanup.Normalize(options, out var clearedProvider);
+        if (repaired is not null)
+        {
+            _logger.LogInformation(
+                "保存配置时清除残留的供应商选择：asr.engine={Engine} 不走供应商，原值 {Provider}",
+                repaired.Asr.Engine,
+                clearedProvider);
+            options = repaired;
+        }
+
 
         var serialized = JsonSerializer.SerializeToNode(options, AppOptionsJson.Context.AppOptions)!.AsObject();
         var merged = serialized;
@@ -133,14 +162,32 @@ public sealed class JsonAppSettings : IAppSettings
 
         // 补齐缺失项，保留用户值（07 §2.3）。
         var merged = MergeDefaults(json, DefaultJson());
+        var options = JsonSerializer.Deserialize(merged.ToJsonString(), AppOptionsJson.Context.AppOptions)
+            ?? new AppOptions();
+
+        // 自愈：引擎不会读取的供应商选择留在配置里只会误导（见 ProviderSelectionCleanup）。
+        // 有清理就以清理结果为准回写一次；否则回到「补齐缺失项」的常规回写。
+        if (_repairOnLoad)
+        {
+            var repaired = ProviderSelectionCleanup.Normalize(options, out var clearedProvider);
+            if (repaired is not null)
+            {
+                _logger.LogInformation(
+                    "配置自愈：asr.engine={Engine} 不走语音供应商，已清空 provider.active.asr（原值 {Provider}）",
+                    repaired.Asr.Engine,
+                    clearedProvider);
+                Write(repaired);
+                return repaired;
+            }
+        }
+
         if (!JsonObjectEquals(json, merged))
         {
             // 有新增项，补写回盘。
             WriteJson(merged);
         }
 
-        return JsonSerializer.Deserialize(merged.ToJsonString(), AppOptionsJson.Context.AppOptions)
-            ?? new AppOptions();
+        return options;
     }
 
     private JsonObject Migrate(JsonObject json, int fromVersion)

@@ -158,7 +158,9 @@ public sealed class ReminderServiceTests
 
         public Exception? Error { get; set; }
 
-        public List<IReadOnlyList<ChatMessage>> Calls { get; } = [];
+         public List<IReadOnlyList<ChatMessage>> Calls { get; } = [];
+
+         public Task WarmupAsync(CancellationToken ct) => Task.CompletedTask;
 
         public Task<PolishResult> PolishAsync(string text, PolishMode mode, CancellationToken ct) =>
             throw new NotSupportedException();

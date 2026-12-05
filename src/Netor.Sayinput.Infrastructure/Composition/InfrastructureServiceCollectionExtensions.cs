@@ -107,11 +107,16 @@ public static class InfrastructureServiceCollectionExtensions
         if (options.Asr.Engine == AsrEngineKind.Provider)
         {
             // 供应商子进程为主，进程内宿主作为回落（05 §7.3）：两者共用同一份进程内实现。
+            // 供应商子进程为主，进程内宿主作为回落（05 §7.3）：两者共用同一份进程内实现。
+            // AllowLocalFallback 关掉时不传回落：供应商不可用就该直接报错，
+            // 而不是把本地大模型悄悄加载进显存——只想用线上的用户不该为兜底付显存。
             services.AddSingleton<IAsrEngine>(sp => new ProviderAsrEngine(
                 sp.GetRequiredService<IProviderRegistry>(),
                 sp.GetRequiredService<ISpeechStreamClient>(),
                 sp.GetRequiredService<ILogger<ProviderAsrEngine>>(),
-                sp.GetRequiredService<InProcessInferencePair>().Asr));
+                options.Asr.AllowLocalFallback
+                    ? sp.GetRequiredService<InProcessInferencePair>().Asr
+                    : null));
         }
         else
         {

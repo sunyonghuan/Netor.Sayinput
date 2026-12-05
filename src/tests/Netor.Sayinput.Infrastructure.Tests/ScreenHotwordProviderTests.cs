@@ -166,7 +166,9 @@ public sealed class ScreenHotwordProviderTests
 
         public bool IsAvailable { get; set; } = true;
 
-        public int Calls { get; private set; }
+         public int Calls { get; private set; }
+
+         public Task WarmupAsync(CancellationToken ct) => Task.CompletedTask;
 
         public Task<PolishResult> PolishAsync(string text, PolishMode mode, CancellationToken ct) =>
             throw new NotSupportedException();

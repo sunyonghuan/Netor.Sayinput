@@ -6,8 +6,8 @@
         xmlns:shell="using:Netor.Sayinput.Desktop.Shell"
         x:DataType="vm:ShellViewModel"
         Title="{x:Static shell:WindowTitles.Overlay}"
-        Width="48"
-        Height="64"
+         Width="60"
+         Height="60"
         WindowDecorations="None"
         Background="Transparent"
         TransparencyLevelHint="Transparent"
@@ -16,5 +16,8 @@
         ShowInTaskbar="False"
         CanResize="False"
         AutomationProperties.Name="悬浮胶囊">
+  <!-- 尺寸只是初值：真正的大小由 OverlayWindow.FitSize 按「胶囊尺寸」设置与 DPI 算出来，
+       这里写 56 是为了让窗口在第一次布局前就有一个合理的正方形安全边界，
+       否则首帧会以 0×0 出现，圆环被裁成一条线。 -->
   <controls:CapsuleControl x:Name="Capsule" />
 </Window>

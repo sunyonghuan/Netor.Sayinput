@@ -118,6 +118,98 @@ public sealed class AudioResamplerTests
         }
     }
 
+    /// <summary>
+    /// 长时连续分块必须一直有输出且不越界。
+    /// <para>
+    /// 回归背景：48 kHz → 16 kHz 的步长正好是 3，一包 320 点时相位会推进到 321
+    /// （第 322 个点要等下一包）。旧实现按 <c>(int)_position</c> 无条件前进读取位置，
+    /// 于是 <c>_readOffset</c> 每包都比缓冲多走一点，十几包后压缩缓冲时
+    /// <c>RemoveRange</c> 越界抛异常，采集会话被拆掉重建——
+    /// 表现为每十几包断一次音频，转写与语音唤醒都会跟着断。
+    /// </para>
+    /// </summary>
+    [TestMethod]
+    public void 长时连续分块不越界且持续有输出()
+    {
+        var packet = SourceRate / 50;
+        var output = new List<float>();
+        var resampler = new AudioResampler(SourceRate, TargetRate);
+        var counts = new List<int>();
+
+        // 200 包 = 4 秒。旧实现在第 13 包左右就会因为压缩缓冲越界而抛异常。
+        for (var index = 0; index < 200; index++)
+        {
+            var before = output.Count;
+            resampler.Append(output, Sine(SourceRate, 1.0, 440).AsSpan(0, packet));
+            counts.Add(output.Count - before);
+        }
+
+        resampler.Flush(output);
+
+        Assert.AreEqual(200 * 960 / 3, output.Count, 1, "4 秒 48 kHz 共 64000 点");
+        // 每包都应有输出：某包为 0 说明相位卡住或已丢数据。
+        CollectionAssert.DoesNotContain(counts, 0, "每一包都必须产出采样点");
+    }
+
+    /// <summary>同一约束在 44.1 kHz 上也要成立：步长不是整数，小数相位会持续累积。</summary>
+    [TestMethod]
+    public void 四十四点一千赫连续分块不越界()
+    {
+        const int rate = 44100;
+        var packet = rate / 50;
+        var output = new List<float>();
+        var resampler = new AudioResampler(rate, TargetRate);
+
+        for (var index = 0; index < 200; index++)
+        {
+            resampler.Append(output, Sine(rate, 1.0, 440).AsSpan(0, packet));
+        }
+
+        resampler.Flush(output);
+
+        Assert.AreEqual(64000L, (long)output.Count, 2, "4 秒 44.1 kHz 共 64000 点");
+    }
+
+    /// <summary>
+    /// 非整步长 + 变长包：真机 WASAPI 共享模式每次交的帧数并不固定，
+    /// 44.1k → 16k 的步长是 2.75625，相位末尾会残留小数。
+    /// <para>
+    /// 回归背景：<c>Drain</c> 用 <c>(int)_position</c> 无条件前进读取位置，
+    /// 当 <c>_position</c> 因为小数累加越过 <c>available</c> 时，
+    /// <c>_readOffset</c> 会越过缓冲长度，压缩时 <c>RemoveRange</c> 抛
+    /// <c>ArgumentException</c>，采集线程被杀、会话重建——
+    /// 表现为每几秒断一次音频，转写与语音唤醒跟着断。
+    /// </para>
+    /// </summary>
+    [TestMethod]
+    public void 非整步长变长包不越界()
+    {
+        const int rate = 44100;
+        var output = new List<float>();
+        var resampler = new AudioResampler(rate, TargetRate);
+        var source = Sine(rate, 1.0, 440);
+
+        // 刻意用非 441 倍数的包长（真机共享模式就是这种变长交付），让相位停在 x.xx 上。
+        var lengths = new[] { 1000, 733, 512, 1111, 640 };
+        var offset = 0;
+        for (var index = 0; index < 600; index++)
+        {
+            var length = lengths[index % lengths.Length];
+            var take = new float[length];
+            for (var i = 0; i < length; i++)
+            {
+                take[i] = source[(offset + i) % source.Length];
+            }
+
+            offset += length;
+            resampler.Append(output, take);
+        }
+
+        resampler.Flush(output);
+        Assert.IsTrue(output.Count > 0, "持续有输出才能继续跑 VAD");
+    }
+
+
     [TestMethod]
     public void 相同采样率直通()
     {

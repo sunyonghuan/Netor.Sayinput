@@ -49,8 +49,15 @@ public sealed class ProviderAsrEngine : IAsrEngine
         _fallback = fallback;
         _time = time ?? TimeProvider.System;
     }
+
     /// <summary>当前是否在用进程内推理兜底。</summary>
     public bool IsUsingFallback => _usingFallback;
+
+    /// <summary>
+    /// 是否挂了进程内兜底引擎。<c>asr.allowLocalFallback</c> 关掉时为 false：
+    /// 供应商不可用就只能报错，不能悄悄把本地大模型加载进显存。
+    /// </summary>
+    internal bool HasFallback => _fallback is not null;
 
     /// <summary>子进程状态优先；回落时反映兜底引擎的状态。</summary>
     public EngineState State => _usingFallback
@@ -195,7 +202,14 @@ public sealed class ProviderAsrEngine : IAsrEngine
 
         if (text.Length == 0)
         {
-            throw new AsrInferenceException(failure ?? "供应商未能返回识别文本。");
+            // 供应商真的报了失败（会话断开、鉴权、超时）才算引擎故障；
+            // 什么都没回但也没报错，说明这段它没听到字，与本地引擎的空结果同类。
+            if (failure is { Length: > 0 })
+            {
+                throw new AsrInferenceException(failure);
+            }
+
+            throw new AsrEmptyResultException(samples.Length / 16000d);
         }
 
         return new TranscriptionResult

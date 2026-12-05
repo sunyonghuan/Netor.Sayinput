@@ -1,0 +1,198 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Netor.Sayinput.Desktop.Controls;
+using Netor.Sayinput.Desktop.Shell;
+using Netor.Sayinput.Desktop.ViewModels;
+
+namespace Netor.Sayinput.Desktop.Views;
+
+/// <summary>
+/// 面板玻璃与正文的绘制：底色、描边、投影、文字色、行入场、低置信度提示。
+/// <para>
+/// 单独成 partial 文件：这些方法只把「当前该是什么颜色/位置」写到控件上，
+/// 不决定显隐与动作区时序（那些在 <c>PanelWindow.axaml.cs</c>）。
+/// 分开之后两边都能落在 400 行以内，也便于按「视觉」与「时序」分别核对原型。
+/// </para>
+/// </summary>
+public partial class PanelWindow
+{
+    private void ApplyPalette(ShellViewModel viewModel)
+    {
+        var palette = OverlayPalette.Floating(Accessibility.HighContrast);
+        if (palette.Equals(_palette))
+        {
+            return;
+        }
+
+        _palette = palette;
+        foreach (var button in _actions)
+        {
+            button.Palette = palette;
+        }
+
+        Overlay.Palette = palette;
+        ApplyTextColors(palette);
+    }
+
+    /// <summary>正文与提示行的文字色统一在这里写：所有文字都落在同一块深色玻璃上。</summary>
+    private void ApplyTextColors(OverlayPalette palette)
+    {
+        CleanText.Foreground = new SolidColorBrush(palette.Ink);
+        RawText.Foreground = new SolidColorBrush(palette.Ink);
+        FrozenText.Foreground = new SolidColorBrush(palette.SealedInk);
+
+        // 提示行是辅助信息，用语义色 + 弱色：失败 / 低置信度用 err，其余用 muted。
+        var muted = new SolidColorBrush(palette.Muted);
+        var err = new SolidColorBrush(palette.Err);
+        LowConfText.Foreground = err;
+        PolishFailureText.Foreground = err;
+        CopyFailedText.Foreground = err;
+        TranscriptionHintText.Foreground = muted;
+        DeliveryHintText.Foreground = muted;
+        PasteHintText.Foreground = muted;
+    }
+
+    /// <summary>
+    /// 玻璃底色、描边与投影。色调只改描边色，不改底色：
+    /// 底色一变整块玻璃的明度就跳，在高对比壁纸上会显得闪。原型也是同一个做法（只换 border-color）。
+    /// </summary>
+    private void PaintGlass(PanelTone tone, double seconds)
+    {
+        var palette = _palette;
+        var color = tone switch
+        {
+            PanelTone.Failed => palette.Err,
+            PanelTone.Warn => palette.Warn,
+            _ => palette.Accent,
+        };
+        var alpha = tone switch
+        {
+            PanelTone.Failed => 0.66,
+            PanelTone.Warn => 0.62,
+            PanelTone.Live => 0.40,
+            PanelTone.Busy => 0.30,
+            _ => 0.20,
+        };
+
+        Glass.BorderBrush = new SolidColorBrush(OverlayPalette.Fade(color, alpha));
+        Glass.Background = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(palette.GlassTop, 0),
+                new GradientStop(palette.GlassBottom, 1),
+            },
+        };
+
+        // box-shadow:0 10px 26px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,255,255,.08)
+        // 外层投影与内高光都交给 Border 的 BoxShadow：它原生支持模糊，
+        // 内高光用 IsInset 表达，比自绘叠圆干净。
+        Glass.BoxShadow = BuildGlassShadow(palette);
+    }
+
+    private static BoxShadows BuildGlassShadow(OverlayPalette palette) =>
+        new(
+            new BoxShadow
+            {
+                OffsetX = 0,
+                OffsetY = 10,
+                Blur = 26,
+                Spread = 0,
+                Color = palette.BoxShadow,
+            },
+            [
+                new BoxShadow
+                {
+                    OffsetX = 0,
+                    OffsetY = 1,
+                    Blur = 0,
+                    Spread = 0,
+                    Color = palette.CoreHighlight,
+                    IsInset = true,
+                },
+            ]);
+
+    private void PaintOverlay(PanelTone tone, double seconds, bool reduceMotion)
+    {
+        Overlay.Tone = tone;
+        Overlay.Seconds = seconds;
+        Overlay.ReduceMotion = reduceMotion;
+    }
+
+    private void AnimateLines(ShellViewModel viewModel, double dt, bool snap)
+    {
+        if (snap)
+        {
+            _rawLength = viewModel.RawPreview.Length;
+            _frozen = viewModel.Frozen;
+            _lineOffset = 0;
+            _lineOpacity = 1;
+            _frozenOpacity = 1;
+        }
+        else
+        {
+            // 新一句追加时，新行从下方 6px 淡入（原型「新句淡入 150ms」）。
+            if (viewModel.RawPreview.Length > _rawLength)
+            {
+                _lineOffset = 6;
+                _lineOpacity = 0;
+            }
+
+            _rawLength = viewModel.RawPreview.Length;
+            _lineOffset = Spring(_lineOffset, 0, 420, 28);
+            _lineOpacity = Math.Min(1, _lineOpacity + dt / 0.15);
+
+            if (!string.Equals(_frozen, viewModel.Frozen, StringComparison.Ordinal))
+            {
+                _frozen = viewModel.Frozen;
+                _frozenOpacity = 0;
+            }
+
+            _frozenOpacity = Math.Min(1, _frozenOpacity + dt / 0.22);
+        }
+
+        RawText.Opacity = _lineOpacity;
+        RawText.Margin = new Thickness(0, _lineOffset, 0, 0);
+        FrozenText.Opacity = _frozenOpacity;
+    }
+
+    private void PaintConfidence(ShellViewModel viewModel, double seconds, bool snap)
+    {
+        if (!viewModel.IsLowConfidence)
+        {
+            _lowArmed = false;
+            FrozenBox.BorderBrush = Brushes.Transparent;
+            return;
+        }
+
+        if (!_lowArmed)
+        {
+            _lowArmed = true;
+            _pulseStart = seconds;
+        }
+
+        var elapsed = seconds - _pulseStart;
+        var alpha = 0.7;
+        if (!snap && elapsed <= 0.6)
+        {
+            // 定稿区描边染红，脉动 2 次（原型 lowConf 提示）。
+            var wave = Math.Abs(Math.Sin(elapsed / 0.6 * Math.PI * 2));
+            alpha = 0.16 + 0.7 * wave;
+        }
+
+        FrozenBox.BorderBrush = new SolidColorBrush(OverlayPalette.Fade(_palette.Err, alpha));
+    }
+
+    /// <summary>
+    /// 行入场的指数逼近：按 stiffness / damping 算出每帧步长，
+    /// 夹在 0.05–0.4 之间，保证既不会一帧跳到位、也不会慢到看不出在动。
+    /// </summary>
+    private static double Spring(double current, double target, double stiffness, double damping)
+    {
+        var step = 1 - Math.Exp(-stiffness / Math.Max(1, damping) / 16d);
+        return current + (target - current) * Math.Clamp(step, 0.05, 0.4);
+    }
+}
