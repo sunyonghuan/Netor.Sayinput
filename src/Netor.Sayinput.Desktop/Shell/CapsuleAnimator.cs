@@ -46,12 +46,12 @@ public readonly record struct CapsuleFrame(
 /// 纯函数、无状态、无分配：每次调用只做浮点运算，单元测试可以直接断言任意时刻的值。
 /// </para>
 /// </summary>
-public static class CapsuleAnimator
+public static partial class CapsuleAnimator
 {
-    // ---- 原型里各项动画的时长（秒），与 HTML 的 animation 简写逐条对应 ----
+    // ---- 待机专属时长。待机分支抽到 CapsuleAnimator.Idle.cs，
+    // 因为它的参数与原型差异最大、注释最长，留在主文件会把行数顶过 400。 ----
     private const double HaloIdlePeriod = 2.6;
     private const double RingRisePeriod = 2.6;
-    private const double RingRiseDelay = 0.9;
     private const double CoreBreathPeriod = 2.6;
     private const double RingPulseFast = 0.62;
     private const double RingPulseSlow = 1.1;
@@ -75,9 +75,12 @@ public static class CapsuleAnimator
     // .arc{2.4s!important} / err 抖动 animation:none。
     // 原型不是「统一乘一个系数」：内圆呼吸没被覆盖，告警圆环脉动也没被覆盖，
     // 所以这里也是逐项给值，不能共用一份时长。
+    // 待机不在原型 @media 的覆盖表里，但把待机波纹放慢到 4 秒是本项目追加的取值：
+    // 原型若直接套用「减少动画 = 几乎不动」，待机就会和卡死分不开，见策划 01 §3.5。
     private const double ReducedHaloPeriod = 6;
     private const double ReducedRingPulse = 1.8;
     private const double ReducedSpin = 2.4;
+    private const double ReducedIdlePeriod = 4;
 
     public static CapsuleFrame Frame(
         CapsuleKind kind,
@@ -229,28 +232,12 @@ public static class CapsuleAnimator
         };
     }
 
-    private static CapsuleFrame Idle(CapsuleFrame frame, double age, bool reduceMotion)
-    {
-        var ring = RingRise(age, RingRisePeriod, RingRiseDelay);
-        // coreBreath 不在 reduced-motion 的覆盖列表里，保持原周期。
-        var breath = CoreBreath(age);
-        return frame with
-        {
-            RingScale = ring.Scale,
-            RingOpacity = ring.Opacity,
-            // 待机不叠最外圈光环（原型 .halo，38px）：
-            // 它和 ringRise（32px）同周期一起向外扩，两者只差 6px（缩放后更近），
-            // 叠在一起就是两圈叠加的模糊轮廓，谁都不清。保留唯一一道波纹后，
-            // 「点扩成圈」才读得出来。说话 / 告警 / 成功仍保留各自的光环：
-            // 那些状态下圆环是静态的或只做微幅脉动，光环是唯一的外扩信号。
-            HaloScale = 1,
-            HaloOpacity = 0,
-            CoreScale = breath,
-        };
-    }
-
     /// <summary>
     /// 待机光环：<c>haloIdle</c>。0% 缩到 .12、透明，16% 到 .62 亮度，100% 扩到 1 并消失。
+    /// <para>
+    /// 预热 / 转写 / 整理 / 回填共用这一条：那些状态下圆环是静态的或只做微幅脉动，
+    /// 光环是唯一的外扩信号，所以照原型原样跑，不参与待机的错峰改造。
+    /// </para>
     /// </summary>
     private static (double Scale, double Opacity) HaloIdle(double age, double period)
     {
@@ -260,34 +247,6 @@ public static class CapsuleAnimator
             ? Lerp(0, 0.62, Easing.Emphasis.At(t / 0.16))
             : Lerp(0.62, 0, Easing.Emphasis.At((t - 0.16) / 0.84));
         return (scale, opacity);
-    }
-
-    /// <summary>
-    /// 待机圆环：<c>ringRise</c>，延迟 .9 秒启动。启动前保持静态 <c>opacity:.3</c>，
-    /// 之后每 2.6 秒从圆点扩成一整圈再淡出——这就是原型说的「点扩成圈」。
-    /// </summary>
-    private static (double Scale, double Opacity) RingRise(double age, double period, double delay)
-    {
-        if (age < delay)
-        {
-            return (1, 0.3);
-        }
-
-        var t = Phase(age - delay, period);
-        var scale = Lerp(0.2, 1, Easing.Emphasis.At(t));
-        var opacity = t < 0.18
-            ? Lerp(0, 0.72, Easing.Emphasis.At(t / 0.18))
-            : Lerp(0.72, 0, Easing.Emphasis.At((t - 0.18) / 0.82));
-        return (scale, opacity);
-    }
-
-    /// <summary>内圆呼吸：<c>coreBreath</c>，50% 放大到 1.06。</summary>
-    private static double CoreBreath(double age)
-    {
-        var t = Phase(age, CoreBreathPeriod);
-        return t < 0.5
-            ? Lerp(1, 1.06, Easing.InOut.At(t / 0.5))
-            : Lerp(1.06, 1, Easing.InOut.At((t - 0.5) / 0.5));
     }
 
     /// <summary>

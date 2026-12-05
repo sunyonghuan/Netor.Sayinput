@@ -55,6 +55,16 @@ public readonly record struct CapsuleMetrics(
     public const double RingPeakScale = 1.07;
 
     /// <summary>
+    /// 待机圆环 <c>ringRise</c> 的峰值：从 0.80 外扩到 1.30（与原型 .2 → 1 有意不同，
+    /// 理由见策划 01：原区间整圈藏在不透明内圆底下）。
+    /// <para>
+    /// 单独给出是因为它比 <see cref="RingPeakScale"/> 大得多：窗口若仍按 1.07 估算，
+    /// 待机波纹的外缘就会被边长切成一道直边。
+    /// </para>
+    /// </summary>
+    public const double RingIdlePeakScale = 1.30;
+
+    /// <summary>
     /// 圆环柔光的扩散距离，相对 <see cref="Box"/> 的倍数。
     /// 对应 <see cref="Controls.CapsuleControl"/> 里 <c>DrawSoftGlow</c> 的 <c>spread</c>：
     /// 原型是 <c>box-shadow:0 0 16px</c>，这里按外框比例给，缩放时衰减形状保持一致。
@@ -111,10 +121,13 @@ public readonly record struct CapsuleMetrics(
         var box = BaseBox * ratio;
 
         // 窗口必须容下「所有状态里画得最远的那一层」，否则外缘被裁成一条直边。
-        // 候选只有两层：光晕环（描边中线再加半个描边）与圆环柔光（向外渐变衰减）。
+        // 候选有三层：光晕环（描边中线再加半个描边）、说话柔光与待机圆环（向外渐变 / 外扩）。
+        // 待机圆环 1.30 倍数下外缘只有 18.55，远小于柔光的 28.125，通常是柔光领先；
+        // 但仍按两者的较大值取，免得以后调大待机峰值时窗口静默地不够用。
         var haloOuter = BaseHalo * ratio / 2 * HaloPeakScale + stroke / 2;
         var glowOuter = BaseRing * ratio / 2 * RingPeakScale + box * GlowSpread;
-        var reach = Math.Max(haloOuter, glowOuter) + GlowPad;
+        var idleOuter = BaseRing * ratio / 2 * RingIdlePeakScale + stroke / 2;
+        var reach = Math.Max(haloOuter, Math.Max(glowOuter, idleOuter)) + GlowPad;
 
         // 偶数边长：圆心落在整数像素上，1–2px 的描边才不会被半像素采样糊开。
         var side = 2 * (int)Math.Ceiling(reach);

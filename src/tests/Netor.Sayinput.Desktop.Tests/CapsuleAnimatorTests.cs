@@ -15,40 +15,119 @@ namespace Netor.Sayinput.Desktop.Tests;
 public sealed class CapsuleAnimatorTests
 {
     [TestMethod]
-    public void 待机波纹从中心扩散到边缘()
+    public void 待机波纹从内圆边缘向外扩散()
     {
-        // 原型 ringRise：0% transform:scale(.2)，100% 到 1，延迟 .9 秒起步。
-        var start = CapsuleAnimator.Frame(CapsuleKind.Idle, 0.95, 0.95, reduceMotion: false, level: 0);
-        var late = CapsuleAnimator.Frame(CapsuleKind.Idle, 3.4, 3.4, reduceMotion: false, level: 0);
+        // 有意偏离原型：原型 ringRise 是 scale(.2) → 1，但内圆（21）是不透明填充且后画，
+        // 直径 5.4 的圆点整圈藏在内圆底下，最亮那帧（直径 13.3）根本看不见。
+        // 所以起点抬到 0.80：直径 21.6 紧贴内圆边缘，全程不被遮挡。详见策划 01 §3.1。
+        var early = CapsuleAnimator.Frame(CapsuleKind.Idle, 0.02, 0.02, reduceMotion: false, level: 0);
+        var late = CapsuleAnimator.Frame(CapsuleKind.Idle, 2.4, 2.4, reduceMotion: false, level: 0);
 
-        Assert.IsTrue(start.RingScale < 0.3, "起点必须很小，否则读不出「从中心扩散」");
-        Assert.IsTrue(late.RingScale > 0.9, "到周期末必须接近满尺寸");
+        Assert.IsTrue(late.RingScale > early.RingScale, "圆环必须持续向外扩");
+        Assert.IsTrue(late.RingScale > 1.25, "到周期末必须扩到 1.30 附近，可见位移才够");
+    }
+
+    [TestMethod]
+    public void 待机波纹峰值不被内圆遮挡()
+    {
+        // 感知弱的根因：圆环最亮的时刻直径小于内圆，整圈被不透明内圆盖住。
+        // 这里按绘制几何反算：峰值那一帧的直径必须大于内圆直径。
+        var metrics = CapsuleMetrics.Default;
+        var best = (Scale: 0d, Opacity: 0d);
+        var haloBest = (Scale: 0d, Opacity: 0d);
+        for (var t = 0d; t < 2.6; t += 0.005)
+        {
+            var frame = CapsuleAnimator.Frame(CapsuleKind.Idle, t, t, reduceMotion: false, level: 0);
+            if (frame.RingOpacity > best.Opacity)
+            {
+                best = (frame.RingScale, frame.RingOpacity);
+            }
+
+            if (frame.HaloOpacity > haloBest.Opacity)
+            {
+                haloBest = (frame.HaloScale, frame.HaloOpacity);
+            }
+        }
+
+        var ringDiameter = metrics.Ring * best.Scale;
+        Assert.IsTrue(
+            ringDiameter > metrics.Core,
+            $"圆环峰值直径 {ringDiameter:0.##} 不大于内圆 {metrics.Core}，最亮的一帧会被整圈盖住");
+
+        var haloDiameter = metrics.Halo * haloBest.Scale;
+        Assert.IsTrue(
+            haloDiameter > metrics.Core,
+            $"光晕峰值直径 {haloDiameter:0.##} 不大于内圆 {metrics.Core}");
     }
 
     [TestMethod]
     public void 待机波纹一个周期后归零()
     {
         // 一个完整周期（2.6s）之后应当重新从透明开始，不能一直亮着。
-        // 延迟 .9 秒起步，所以完整跑到 3.5 秒处才算第一圈结束。
-        var atEnd = CapsuleAnimator.Frame(CapsuleKind.Idle, 3.48, 3.48, reduceMotion: false, level: 0);
-        var restart = CapsuleAnimator.Frame(CapsuleKind.Idle, 3.52, 3.52, reduceMotion: false, level: 0);
+        var atEnd = CapsuleAnimator.Frame(CapsuleKind.Idle, 2.58, 2.58, reduceMotion: false, level: 0);
+        var restart = CapsuleAnimator.Frame(CapsuleKind.Idle, 2.62, 2.62, reduceMotion: false, level: 0);
 
         Assert.IsTrue(atEnd.RingOpacity < 0.12, "周期末必须淡到接近透明");
         Assert.IsTrue(restart.RingScale < atEnd.RingScale, "新周期必须从更小的尺寸重新开始");
     }
 
     [TestMethod]
-    public void 待机不叠最外圈光环()
+    public void 待机两道波纹错峰而不叠成双圈()
     {
-        // 回归背景：原型 .halo（38px）与 ringRise（32px）同周期外扩，只差几像素，
-        // 叠在一起是两圈模糊重叠，波纹反而看不出来。待机只保留一道波纹。
-        for (var t = 0d; t < 6; t += 0.05)
+        // 原型 .halo 与 ringRise 同周期同起点，只差几像素，叠在一起是两圈模糊重叠。
+        // 本轮改成错峰 1.4s（不是直觉上的半周期 1.3s：那会让两道波的波谷撞在一起）。
+        // 验收两条：两道不同时亮到 0.25 以上；不存在超过一帧的暗场。
+        // 暗场用一帧作阈值而不是要求“永远有光”：波纹必须从透明起步才能读成“从中心生出”，
+        // 而两道交替已经把重启时的那一刻接住了——仅在程序刚启动的那一帧是全黑的。
+        var metrics = CapsuleMetrics.Default;
+        const double frameSeconds = 1.0 / 60;
+        var darkSince = -1d;
+        var longestDark = 0d;
+        for (var t = 0d; t < 2.6 * 4; t += 0.005)
         {
             var frame = CapsuleAnimator.Frame(CapsuleKind.Idle, t, t, reduceMotion: false, level: 0);
-            Assert.AreEqual(0, frame.HaloOpacity, 0.001, $"待机第 {t:0.00} 秒不应有最外圈光环");
-        }
-    }
+            var brightest = Math.Max(frame.RingOpacity, frame.HaloOpacity);
 
+            if (brightest < 0.08)
+            {
+                darkSince = darkSince < 0 ? t : darkSince;
+                longestDark = Math.Max(longestDark, t - darkSince);
+            }
+            else
+            {
+                darkSince = -1;
+            }
+
+            if (frame.RingOpacity > 0.25 && frame.HaloOpacity > 0.25)
+            {
+                var gap = Math.Abs(metrics.Halo * frame.HaloScale - metrics.Ring * frame.RingScale);
+                Assert.IsTrue(
+                    gap >= 6,
+                    $"待机第 {t:0.00} 秒两道波纹同时亮且只差 {gap:0.##}px，会糊成双圈");
+            }
+        }
+
+        Assert.IsTrue(
+            longestDark <= frameSeconds,
+            $"待机存在 {longestDark:0.000}s 的暗场，超过一帧就看起来像停住了");
+    }
+    [TestMethod]
+    public void 待机亮度起伏读得出节奏()
+    {
+        // 只保证「有变化」还不够：变化幅度太小和静止分不出来。
+        // 一个周期内最亮那道波纹必须经历一次 ≥ 0.5 的明暗变化。
+        var min = 1d;
+        var max = 0d;
+        for (var t = 0d; t < 2.6; t += 0.005)
+        {
+            var frame = CapsuleAnimator.Frame(CapsuleKind.Idle, t, t, reduceMotion: false, level: 0);
+            var brightest = Math.Max(frame.RingOpacity, frame.HaloOpacity);
+            min = Math.Min(min, brightest);
+            max = Math.Max(max, brightest);
+        }
+
+        Assert.IsTrue(max - min >= 0.5, $"一个周期内亮度只变化了 {max - min:0.##}，看不太出来在动");
+    }
 
     [TestMethod]
     public void 预热转写整理回填仍在跑待机光环()
@@ -123,15 +202,35 @@ public sealed class CapsuleAnimatorTests
     }
 
     [TestMethod]
-    public void 减少动画时仍然看得出在动()
+    public void 减少动画时待机仍然看得出在动()
     {
-        // 减少动画不等于静止：弧仍要转，只是统一放慢到 2.4 秒一圈；否则用户分不清「省电」和「卡死」。
-        var early = CapsuleAnimator.Frame(CapsuleKind.Polishing, 0, 0, reduceMotion: true, level: 0);
-        var later = CapsuleAnimator.Frame(CapsuleKind.Polishing, 1.2, 1.2, reduceMotion: true, level: 0);
+        // 待机不在原型 @media 的覆盖表里，但把波纹放慢到 4 秒是本项目追加的取值：
+        // 待机是用户看到时间最长的形态，放成“几乎不动”就和卡死分不开。
+        var min = 1d;
+        var max = 0d;
+        for (var t = 0d; t < 4; t += 0.005)
+        {
+            var frame = CapsuleAnimator.Frame(CapsuleKind.Idle, t, t, reduceMotion: true, level: 0);
+            var brightest = Math.Max(frame.RingOpacity, frame.HaloOpacity);
+            min = Math.Min(min, brightest);
+            max = Math.Max(max, brightest);
+        }
 
-        Assert.AreNotEqual(early.ArcRotation, later.ArcRotation);
-        Assert.AreEqual(180, later.ArcRotation, 0.5, "1.2 秒应正好转过半圈（2.4 秒一圈）");
+        Assert.IsTrue(max - min >= 0.25, $"减少动画时待机亮度只变化了 {max - min:0.##}，与卡死分不开");
     }
+
+    [TestMethod]
+    public void 减少动画时待机周期放慢到四秒()
+    {
+        // 同一个相位在两个时刻上取值相同，用这个反推周期：4s 处必须回到起点。
+        var start = CapsuleAnimator.Frame(CapsuleKind.Idle, 0.1, 0.1, reduceMotion: true, level: 0);
+        var wrapped = CapsuleAnimator.Frame(CapsuleKind.Idle, 4.1, 4.1, reduceMotion: true, level: 0);
+        var halfway = CapsuleAnimator.Frame(CapsuleKind.Idle, 2.1, 2.1, reduceMotion: true, level: 0);
+
+        Assert.AreEqual(start.RingScale, wrapped.RingScale, 1e-6, "4 秒应该正好一圈");
+        Assert.AreNotEqual(start.RingScale, halfway.RingScale, "2 秒处不应回到起点，否则周期是 2 秒");
+    }
+
 
     [TestMethod]
     public void 减少动画时失败态不再抖动()

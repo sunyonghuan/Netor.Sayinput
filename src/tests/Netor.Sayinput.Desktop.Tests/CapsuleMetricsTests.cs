@@ -81,6 +81,8 @@ public sealed class CapsuleMetricsTests
             // 圆环柔光：环边向外渐变到透明，扩散距离按外框比例。
             var glowOuter = metrics.Ring / 2 * CapsuleMetrics.RingPeakScale
                 + metrics.Box * CapsuleMetrics.GlowSpread;
+            // 待机圆环：外扩到 1.30，比说话脉动的 1.07 大得多。
+            var idleOuter = metrics.Ring / 2 * CapsuleMetrics.RingIdlePeakScale + metrics.Stroke / 2;
 
             Assert.IsTrue(
                 halfWindow >= haloOuter,
@@ -88,6 +90,9 @@ public sealed class CapsuleMetricsTests
             Assert.IsTrue(
                 halfWindow >= glowOuter,
                 $"{size}：窗口半宽 {halfWindow:0.##} 容不下柔光外缘 {glowOuter:0.##}，阴影会被切");
+            Assert.IsTrue(
+                halfWindow >= idleOuter,
+                $"{size}：窗口半宽 {halfWindow:0.##} 容不下待机圆环外缘 {idleOuter:0.##}，波纹会被切");
         }
     }
 

@@ -74,7 +74,14 @@ public partial class PanelWindow : Window
         // 而悬浮层是盖在任意桌面上的独立视觉，不能依赖主窗口的配色假设。
         ApplyTextColors(OverlayPalette.Dark);
 
-        Opened += (_, _) => WindowChrome.ApplyFloating(this);
+        Opened += (_, _) =>
+        {
+            WindowChrome.ApplyFloating(this);
+            // 与胶囊同一理由：X11 下钉到所有虚拟桌面，否则切工作区后面板也一起消失。
+            // 面板是懒创建（第一次需要时 Show），Opened 只会在那时触发一次，
+            // 之后显隐只改 IsVisible，不再重新映射，所以不必重复应用。
+            X11Workspace.Apply(this);
+        };
         ReadOnlyText.DoubleTapped += (_, _) =>
         {
             if (DataContext is ShellViewModel viewModel)

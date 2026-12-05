@@ -88,7 +88,6 @@ public sealed partial class CapsuleControl : Control
     private void DrawCore(
         DrawingContext context,
         OverlayPalette palette,
-        Color accent,
         Point center,
         CapsuleFrame frame)
     {
@@ -114,8 +113,11 @@ public sealed partial class CapsuleControl : Control
         };
         context.DrawEllipse(fill, null, center, radius, radius);
 
-        // 1px 主色描边（原型 border:1px solid var(--c)）。
-        var border = new Pen(new SolidColorBrush(accent), Math.Max(1, _metrics.Stroke * 0.5));
+        // 内圆描边（原型 border:1px solid var(--c)），但改为半透明：
+        // 满不透明度的主色在 21px 小圆上偏亮偏硬，与“胶囊靠渐变让人读出实体”的初衷相悖。
+        // 透明度放在调色板里而不是写死：高对比模式必须回到不透明，否则描边失去对比度保障。
+        // 半径同步乘 CoreScale：原型里 .core 整体缩放（含 border），描边随之变大。
+        var border = new Pen(new SolidColorBrush(palette.CoreBorder), Math.Max(1, _metrics.Stroke * 0.5));
         context.DrawEllipse(null, border, center, radius, radius);
     }
 
@@ -124,12 +126,17 @@ public sealed partial class CapsuleControl : Control
         var iconCenter = new Point(center.X, center.Y + frame.IconOffsetY);
         var color = OverlayPalette.Fade(accent, Math.Clamp(frame.IconOpacity, 0, 1));
 
+        // 图标跟着内圆缩放：原型里 .core svg 就在 .core 内部，coreBreath 缩放整个 .core 时
+        // 图标同步变大。不跟着缩放的话，内圆放大时图标相对变小，两个变化互相抵消，
+        // 呼吸就读不出来。用同一个 CoreScale，不另外发明一套图标动效。
+        var icon = _metrics.Icon * Math.Max(0.01, frame.CoreScale);
+
         switch (_kind)
         {
             case CapsuleKind.Transcribing:
                 // 原型 #i-dots 按 var(--icon) 尺寸渲染（和别的图标同一个 20px 设计框），
                 // 不是按内圆 21 渲染。
-                OverlayIcons.DrawDots(context, iconCenter, _metrics.Icon, color);
+                OverlayIcons.DrawDots(context, iconCenter, icon, color);
                 return;
 
             case CapsuleKind.Warming:
@@ -138,35 +145,35 @@ public sealed partial class CapsuleControl : Control
                 return;
 
             case CapsuleKind.Listening:
-                OverlayIcons.Draw(context, OverlayIcons.MicLive, iconCenter, _metrics.Icon, color);
+                OverlayIcons.Draw(context, OverlayIcons.MicLive, iconCenter, icon, color);
                 return;
 
             case CapsuleKind.Polishing:
-                OverlayIcons.Draw(context, OverlayIcons.Spark, iconCenter, _metrics.Icon, color);
+                OverlayIcons.Draw(context, OverlayIcons.Spark, iconCenter, icon, color);
                 return;
 
             case CapsuleKind.Injecting:
-                OverlayIcons.Draw(context, OverlayIcons.Down, iconCenter, _metrics.Icon, color);
+                OverlayIcons.Draw(context, OverlayIcons.Down, iconCenter, icon, color);
                 return;
 
             case CapsuleKind.Ready:
                 // 待发送：图标换成发送箭头，和“整理已完成、等按住发送”对应。
-                OverlayIcons.Draw(context, OverlayIcons.Send, iconCenter, _metrics.Icon, color);
+                OverlayIcons.Draw(context, OverlayIcons.Send, iconCenter, icon, color);
                 return;
 
             case CapsuleKind.Done:
-                OverlayIcons.Draw(context, OverlayIcons.Check, iconCenter, _metrics.Icon, color);
+                OverlayIcons.Draw(context, OverlayIcons.Check, iconCenter, icon, color);
                 return;
 
             case CapsuleKind.Warn:
             case CapsuleKind.Failed:
-                OverlayIcons.Draw(context, OverlayIcons.Alert, iconCenter, _metrics.Icon, color);
+                OverlayIcons.Draw(context, OverlayIcons.Alert, iconCenter, icon, color);
                 return;
 
             default:
                 // 原型待机图标是 #i-mic（普通话筒），不是品牌图形。
                 // 胶囊按原型还原，品牌图形保留在托盘与应用图标上（见 AppIdentityTests 的说明）。
-                OverlayIcons.Draw(context, OverlayIcons.Mic, iconCenter, _metrics.Icon, color);
+                OverlayIcons.Draw(context, OverlayIcons.Mic, iconCenter, icon, color);
                 return;
         }
     }

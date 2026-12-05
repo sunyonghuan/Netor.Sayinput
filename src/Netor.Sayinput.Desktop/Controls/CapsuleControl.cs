@@ -158,7 +158,7 @@ public sealed partial class CapsuleControl
         DrawHalo(context, accent, center, frame);
         DrawRing(context, palette, accent, center, frame);
         DrawArc(context, accent, center, frame);
-        DrawCore(context, palette, accent, center, frame);
+        DrawCore(context, palette, center, frame);
         DrawGlyph(context, accent, center, frame);
     }
 
