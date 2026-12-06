@@ -37,7 +37,7 @@ speechs/
 
 1. **可执行体名用段名**：文件名等于 provider id 的连字符分段逐段首字母大写后拼接，Windows 加 `.exe`（05 §3.2）。`echo` → `Echo(.exe)`；`mosslive` → `Mosslive(.exe)`；`qianwen-asr` → `QianwenAsr(.exe)`。csproj 的 `AssemblyName` 与 manifest 的 `runtimes[].entry` 必须逐字一致，发布脚本按同一规则推导文件名并捕获缺失。
 2. **按 RID 分子目录**：可执行文件放在 `<providerId>/<rid>/` 下，`entry` 写 `<rid>/<段名>`。不分子目录会让多平台产物互相覆盖。
-3. **一律 Self-Contained + Native AOT 单文件**：产物中不得出现 `*.dll`、`*.deps.json`、`*.runtimeconfig.json`、`hostfxr*`。发布脚本会扫描并拒绝非 AOT 产物。
+3. **单文件原生可执行体**：产物中不得出现 `*.dll`、`*.deps.json`、`*.runtimeconfig.json`、`hostfxr*`、`coreclr*`。.NET 实现必须 `Self-Contained + PublishAot`；其他语言产出原生二进制天然满足。发布脚本会扫描并拒绝不合规产物。
 4. **stdout 语义互斥**：`serve` 模式只输出二进制帧；CLI 模式只输出单行结果 JSON。日志一律走 stderr。
 5. **不输出配置值**：stderr 不得打印 API Key、Token、请求头等配置内容。
 
@@ -51,12 +51,18 @@ speechs/
 - [ ] `commands[].name` 在子进程代码里都有对应分支
 - [ ] `fields[].choices.command` 指向的命令已声明，且输出带 `data.choices`
 - [ ] `commands[].icon` 取值在 05 §6.1 白名单内（或留空）
-- [ ] `capabilities.partial` 与子进程实际行为一致（`snapshot` / `delta` / `none`）
+- [ ] `capabilities.partial` 声明为 `snapshot`（主进程只按覆盖式处理，`delta` 会把文本拆碎）
 - [ ] 五平台产物均已发布到对应 RID 子目录
 - [ ] `dotnet test` 中 `ManifestValidatorTests` 全通过
 
 ## 契约文档
 
-- 帧级协议：[03-stdio桥接契约](../docs/构架重构/策划/03-stdio桥接契约.md)
-- manifest 与 CLI：[05-语音供应商manifest与CLI契约](../docs/构架重构/策划/05-语音供应商manifest与CLI契约.md)
+**接入开发请看**：[语音供应商开发规范](../docs/开发接口/语音供应商/README.md)——一份以主进程真实行为为准的完整契约，含 manifest、stdio 帧协议、CLI 与配置，适用于任意实现语言。
+
+设计背景与决策记录：
+
+- 帧级协议设计：[03-stdio桥接契约](../docs/构架重构/策划/03-stdio桥接契约.md)
+- manifest 与 CLI 设计：[05-语音供应商manifest与CLI契约](../docs/构架重构/策划/05-语音供应商manifest与CLI契约.md)
 - 定位与决策：[02-语音桥接子进程规划](../docs/构架重构/策划/02-语音桥接子进程规划.md)
+
+设计文档与开发规范冲突时以开发规范为准（差异清单见规范 README §5）。
