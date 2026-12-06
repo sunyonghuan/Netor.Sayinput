@@ -3,7 +3,9 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Netor.Sayinput.Providers.QianwenAsr</RootNamespace>
-    <AssemblyName>provider</AssemblyName>
+    <!-- 05 §3.2：可执行体名等于 provider id 的连字符段名（echo → Echo，qianwen-asr → QianwenAsr）。
+         发布脚本按同一规则推导文件名，manifest 的 runtimes[].entry 必须与之逐字一致。 -->
+    <AssemblyName>QianwenAsr</AssemblyName>
     <!-- Directory.Build.props 把 PlatformTarget 统一定为 x64，与 osx-arm64 / linux-arm64 等 RID 冲突
          （NETSDK1032）。子进程按 RID 决定架构，因此这里改回 AnyCPU。 -->
     <PlatformTarget>AnyCPU</PlatformTarget>

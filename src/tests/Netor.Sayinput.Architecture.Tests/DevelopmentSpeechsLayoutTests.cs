@@ -48,8 +48,8 @@ public sealed class DevelopmentSpeechsLayoutTests
         var gitignore = File.ReadAllText(GitIgnoreFile);
 
         // 产物总量约 5 MB × 供应商 × RID，入库会污染历史；manifest 与 README 例外。
-        StringAssert.Contains(gitignore, "speechs/*/*/provider", "缺少 speechs 子进程入口的忽略规则");
-        StringAssert.Contains(gitignore, "speechs/*/*/provider.exe", "缺少 Windows 子进程入口的忽略规则");
+        // 可执行体名不再是固定的 provider，所以断言 RID 子目录整体忽略，而不是写死某个文件名。
+        StringAssert.Contains(gitignore, "speechs/*/*/*", "缺少 speechs RID 子目录产物的忽略规则");
         StringAssert.Contains(gitignore, "!speechs/**/manifest.json", "manifest.json 必须入库");
     }
 
@@ -70,7 +70,18 @@ public sealed class DevelopmentSpeechsLayoutTests
                 "工程命名规则必须与 release.ps1 一致：id 的连字符分段转 PascalCase");
         }
 
-        // 脚本的落盘位置必须就是 manifest 的 entry 首段（<rid>/provider），否则校验器仍判不可用。
+        // 可执行体名（05 §3.2）同样由 id 推导：<rid>/<段名>(.exe)。两个脚本各持一份实现，
+        // 所以只断言两边都定义了同一函数名与同一拼接写法，避免一边改成 provider 而另一边漏改。
+        foreach (var script in new[] { dev, release })
+        {
+            StringAssert.Contains(script, "Get-ProviderExecutableName", "必须由 id 推导可执行体名，不得写死 provider");
+            StringAssert.Contains(script, "-split '-'", "段名规则：按连字符分段后逐段首字母大写");
+            Assert.IsFalse(
+                script.Contains("'provider.exe'", StringComparison.Ordinal),
+                "不得再把 provider.exe 当作固定文件名");
+        }
+
+        // 脚本的落盘位置必须就是 manifest 的 entry 首段（<rid>），否则校验器仍判不可用。
         StringAssert.Contains(dev, "speechs", "产物必须落在 speechs/<id>/<rid>/ 下");
         StringAssert.Contains(dev, "-p:PublishAot=true", "子进程必须是 Native AOT 单文件");
     }

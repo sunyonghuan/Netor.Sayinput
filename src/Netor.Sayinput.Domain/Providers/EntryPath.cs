@@ -43,8 +43,8 @@ public static class EntryPath
 
         if (segments.Length != 2)
         {
-            // 05 §3.2：entry 形如 <rid>/provider(.exe)，只允许一层 RID 子目录。
-            reason = "entry 必须形如 <rid>/provider(.exe)（只允许一层 RID 子目录）";
+            // 05 §3.2：entry 形如 <rid>/<段名>(.exe)，只允许一层 RID 子目录。
+            reason = "entry 必须形如 <rid>/<段名>(.exe)（只允许一层 RID 子目录）";
             return false;
         }
 

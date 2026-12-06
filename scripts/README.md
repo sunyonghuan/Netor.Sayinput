@@ -13,7 +13,7 @@
 | `new-pinyin-table.py` | 生成并校验 `res/kws/pinyin-table.bin`（汉字读音表） | 已创建，已实测 |
 | `new-app-icons.py` | 生成应用图标候选并落地选定的 `res/icons/app.ico` 与 `app.png` | 已创建，已实测 |
 | `release.ps1` | 发布实现：递增版本号、逐平台 AOT 发布、打包（含 zip Unix 权限位）、模型包内容寻址上传、推送 | 已创建，已实测（`0.1.0`–`0.1.2`） |
-| `dev-providers.ps1` | 为宿主 RID 发布 `speechs/<id>/<rid>/provider(.exe)`，供 `dotnet run` 调试期看到供应商下拉与命令按钮 | 已创建，已实测（`win-x64`：echo + mosslive） |
+| `dev-providers.ps1` | 为宿主 RID 发布 `speechs/<id>/<rid>/<段名>(.exe)`（段名 = provider id 各段 PascalCase 拼接），供 `dotnet run` 调试期看到供应商下拉与命令按钮 | 已创建，已实测（`win-x64`：echo + mosslive） |
 | `debug.ps1` | 一键构建并启动调试实例：环境/单实例/供应商产物自检 → 构建 → 启动 → 打印日志尾部与 ERROR 摘要 | 已创建，已实测（`win-x64`，Debug，后台启动成功） |
 | 其他 | 验证、初始化、模型校验等 | 按需新增 |
 
@@ -53,7 +53,7 @@
 
 ## `dev-providers.ps1`
 
-为**宿主 RID** 发布 `speechs/` 下所有供应商子进程，产物落到 `speechs/<id>/<rid>/provider(.exe)`（与 `release.ps1` 同一位置，已被 `.gitignore` 忽略）。
+为**宿主 RID** 发布 `speechs/` 下所有供应商子进程，产物落到 `speechs/<id>/<rid>/<段名>(.exe)`（段名 = provider id 各段 PascalCase 拼接，与 `release.ps1` 同一位置，已被 `.gitignore` 忽略）。
 
 **为何需要它**：开发期 `dotnet run` 的安装目录是 `AppContext.BaseDirectory`，即 `src/Netor.Sayinput.Desktop/bin/<Config>/net10.0/`。那里原本只有 `terms.txt` 与 `models` / `kws-model` 两个 junction，没有 `speechs/`，`ProviderRegistry` 扫出「可用 0，不可用 0」，设置页的供应商下拉是空的。`Netor.Sayinput.Desktop.csproj` 的 `LinkLocalSpeechs` target 已把仓库 `speechs/` 挂到输出目录；本脚本补齐另一半——当前 RID 的 `provider` 产物本身不在仓库里。
 
@@ -72,7 +72,7 @@
 
 开发期一键启动：构建并拉起 Debug 实例，顺带把「看起来没启动」「供应商下拉是空的」「只出托盘没主界面」这三类误判挡在前面。根目录 `debug.cmd` 是薄入口。
 
-执行顺序：环境自检（SDK、Desktop 工程、`models/` 关键资产）→ 单实例自检（已有进程默认拦下）→ 供应商产物自检（缺 `speechs/<id>/<rid>/provider(.exe)` 时自动调 `dev-providers.ps1` 补齐）→ `dotnet build` → 启动 `bin/<Config>/net10.0/Sayinput(.exe)` → 打印最后 400 行里的 ERROR 摘要与日志尾部。
+执行顺序：环境自检（SDK、Desktop 工程、`models/` 关键资产）→ 单实例自检（已有进程默认拦下）→ 供应商产物自检（缺 `speechs/<id>/<rid>/<段名>(.exe)` 时自动调 `dev-providers.ps1` 补齐）→ `dotnet build` → 启动 `bin/<Config>/net10.0/Sayinput(.exe)` → 打印最后 400 行里的 ERROR 摘要与日志尾部。
 
 启动前会把 `%LOCALAPPDATA%\Sayinput\.launch-count` 临时置为 `1`，让本次启动直接打开主界面（启动次数 ≥ 2 时只出托盘与胶囊）；脚本结束（含 Ctrl+C）把原值写回。
 

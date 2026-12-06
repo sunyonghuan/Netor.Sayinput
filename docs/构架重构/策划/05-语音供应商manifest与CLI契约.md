@@ -17,11 +17,11 @@ speechs/
 └─ qwen3-cloud-asr/                 ← 目录名须等于 manifest.id
    ├─ manifest.json                 ← 入库全量；发布时按 RID 裁剪（§9）
    ├─ win-x64/
-   │  └─ provider.exe               ← 自包含 Native AOT 单文件
+   │  └─ Qwen3CloudAsr.exe            ← 自包含 Native AOT 单文件；文件名 = id 的段名
    ├─ osx-arm64/
-   │  └─ provider
+   │  └─ Qwen3CloudAsr
    └─ linux-x64/
-      └─ provider
+      └─ Qwen3CloudAsr
 ```
 
 ```text
@@ -34,7 +34,7 @@ speechs/
 
 `<用户数据目录>` 见 07 §1.2（Windows 为 `%LocalAppData%\Sayinput`）。`speechs/` 随程序发布，只读；`providers/` 用户可写。
 
-**按 RID 分子目录是硬要求**：`entry` 若只写文件名，多平台产物在同一目录内会互相覆盖（`osx-arm64` 与 `linux-x64` 的可执行名都是 `provider`）。分子目录后每个 RID 自成一包，发布时只复制当前 RID 的那一个子目录（§9.2）。
+**按 RID 分子目录是硬要求**：`entry` 必须带一层 RID 子目录，只写文件名会把五个平台的产物全挤进同一层。分子目录后每个 RID 自成一包，发布时只复制当前 RID 的那一个子目录（§9.2）。
 
 ## 2. 主程序如何使用 manifest
 
@@ -77,22 +77,36 @@ flowchart TD
 
 ```json
 "runtimes": [
-  { "rid": "win-x64",   "entry": "win-x64/provider.exe" },
-  { "rid": "osx-arm64", "entry": "osx-arm64/provider" },
-  { "rid": "linux-x64", "entry": "linux-x64/provider" }
+  { "rid": "win-x64",   "entry": "win-x64/Qwen3CloudAsr.exe" },
+  { "rid": "osx-arm64", "entry": "osx-arm64/Qwen3CloudAsr" },
+  { "rid": "linux-x64", "entry": "linux-x64/Qwen3CloudAsr" }
 ]
 ```
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `rid` | String | 是 | 目标 RID，取值限定：`win-x64`、`osx-x64`、`osx-arm64`、`linux-x64`、`linux-arm64` |
-| `entry` | String | 是 | 相对 `speechs/<id>/` 的路径，**首段必须等于本条 `rid`**，形如 `<rid>/provider(.exe)` |
+| `entry` | String | 是 | 相对 `speechs/<id>/` 的路径，**首段必须等于本条 `rid`**，形如 `<rid>/<段名>(.exe)` |
 
 - 同一 `rid` 重复出现：取第一条，记诊断。
 - 当前平台不在 `runtimes` 中：provider 在设置页可见但灰显，标注「不支持当前系统」，不可选中、不可运行。
 - `entry` 必须落在 `speechs/<id>/<rid>/` 之内：拒绝 `..`、拒绝绝对路径、拒绝符号链接逃逸（§8 校验第 6 条）。
 - 目录内的可执行文件一律为**自包含 Native AOT 单文件**，不附带托管运行时与程序集（02 §9 D8）。`speechs/` 下不存在 `hostfxr`、`*.dll` 依赖链。
 - 入库 manifest 保留全部 RID；发布产物只保留当前 RID 一条（§9.2 裁剪）。因此**产物里的 `runtimes` 是入库文件的真子集**，不是改写语义。
+
+#### 3.2.1 可执行体文件名（段名）
+
+文件名不得写死为 `provider`，而是由 `id` 推导：**按 `-` 分段，每段首字母大写后直接拼接**，Windows 加 `.exe`（PowerShell 与 C# 测试内各自实现同一规则）。
+
+| `id` | 可执行体名（Linux / macOS） | Windows |
+| --- | --- | --- |
+| `echo` | `Echo` | `Echo.exe` |
+| `mosslive` | `Mosslive` | `Mosslive.exe` |
+| `qianwen-asr` | `QianwenAsr` | `QianwenAsr.exe` |
+
+- 这条规则与工程名推导（`Netor.Sayinput.Providers.<段名>`）是**同一个变换**，只保留一份实现思路：`scripts/release.ps1`、`scripts/dev-providers.ps1`、`scripts/debug.ps1` 均调用 `Get-ProviderExecutableName`，不得内联字符串。
+- 子进程 csproj 的 `AssemblyName` 必须等于该段名（否则 publish 产出的文件名对不上，脚本发布后直接报「未产出」）。
+- `.gitignore` 用 `speechs/*/*/*` 忽略整个 RID 子目录，不依赖具体文件名。
 
 ## 4. `capabilities`
 
@@ -501,9 +515,9 @@ flowchart TD
 | 3 | `speechs/<id>/` 下只有当前 RID 一个子目录 | 同上 |
 | 4 | `entry` 指向的文件存在且非空 | 「缺少可执行文件」 |
 | 5 | `speechs/` 下不存在 `*.dll`、`*.deps.json`、`*.runtimeconfig.json`、`hostfxr*` | 不是 AOT 产物 |
-| 6 | 宿主 RID 包：手动跑 `provider --help` 返回退出码 ≤ 2（仅冒烟，不解析 manifest） | 入口不可执行 |
+| 6 | 宿主 RID 包：跑 `speechs/<id>/<rid>/<段名>(.exe) --help` 返回退出码 ≤ 2（仅冒烟，不解析 manifest） | 入口不可执行 |
 
-第 6 条只对宿主 RID 执行，因为其他 RID 的二进制在本机跑不了。
+第 6 条只对宿主 RID 执行，因为其他 RID 的二进制在本机跑不了。可执行体名由 `id` 推导（§3.2.1），脚本不得写死为 `provider`。
 
 ## 10. 完整示例
 
@@ -516,9 +530,9 @@ flowchart TD
   "version": "1.2.0",
   "slot": "asr",
   "runtimes": [
-    { "rid": "win-x64", "entry": "win-x64/provider.exe" },
-    { "rid": "osx-arm64", "entry": "osx-arm64/provider" },
-    { "rid": "linux-x64", "entry": "linux-x64/provider" }
+    { "rid": "win-x64", "entry": "win-x64/Qwen3CloudAsr.exe" },
+    { "rid": "osx-arm64", "entry": "osx-arm64/Qwen3CloudAsr" },
+    { "rid": "linux-x64", "entry": "linux-x64/Qwen3CloudAsr" }
   ],
   "capabilities": {
     "partial": "delta",

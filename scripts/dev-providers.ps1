@@ -4,7 +4,7 @@
     为宿主 RID 发布 speechs/ 下所有供应商子进程，供 dotnet run / F5 调试使用。
 
 .DESCRIPTION
-    开发期跑起来看不到供应商下拉，最常见的原因是仓库里没有 speechs/<id>/<rid>/provider(.exe)：
+开发期跑起来看不到供应商下拉，最常见的原因是仓库里没有 speechs/<id>/<rid>/<段名>(.exe)：
     ManifestValidator 规则 13 判定入口缺失 → 该供应商按不可用处理 → 设置页不渲染字段表单。
 
     本脚本只发布宿主 RID（交叉产物无法在本机执行），产物写入 speechs/<id>/<rid>/，
@@ -67,10 +67,23 @@ function Get-ProviderProject([string] $id) {
     return $csproj
 }
 
+function Get-ProviderExecutableBase([string] $id) {
+    # 可执行体名 = provider id 的连字符分段逐段首字母大写后拼接（05 §3.2）：
+    # echo -> Echo；mosslive -> Mosslive；qianwen-asr -> QianwenAsr。
+    # 与 Get-ProviderProject 的工程名推导同一条规则，两边漂移会导致找不到刚发布的产物。
+    return ((($id -split '-') | ForEach-Object { if ($_) { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) } }) -join '')
+}
+
+function Get-ProviderExecutableName([string] $id, [string] $rid) {
+    $base = Get-ProviderExecutableBase $id
+    if ($rid.StartsWith('win')) { return "$base.exe" }
+    return $base
+}
+
 # ---------------------------------------------------------------- 发布
 
 $hostRid = Resolve-HostRid
-$exeName = if ($hostRid.StartsWith('win')) { 'provider.exe' } else { 'provider' }
+
 
 if (-not (Test-Path -LiteralPath $SpeechsRoot)) { Fail "speechs/ 不存在：$SpeechsRoot" }
 
@@ -96,6 +109,7 @@ foreach ($id in $ids) {
     if (-not (Test-Path -LiteralPath $manifestPath)) { Fail "$id 缺 manifest.json：$manifestPath" }
 
     $ridDir = Join-Path $providerDir $hostRid
+    $exeName = Get-ProviderExecutableName $id $hostRid
     $exePath = Join-Path $ridDir $exeName
 
     if ((Test-Path -LiteralPath $exePath) -and -not $Force) {

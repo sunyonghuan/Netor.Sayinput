@@ -252,7 +252,7 @@ internal static class ProviderLocator
             ? "Debug"
             : "Release";
 
-        var name = OperatingSystem.IsWindows() ? "provider.exe" : "provider";
+        var name = OperatingSystem.IsWindows() ? "QianwenAsr.exe" : "QianwenAsr";
         var path = Path.Combine(
             RepoRoot,
             "src",

@@ -249,7 +249,7 @@ internal static class ProviderLocator
             ? "Debug"
             : "Release";
 
-        var name = OperatingSystem.IsWindows() ? "provider.exe" : "provider";
+        var name = OperatingSystem.IsWindows() ? "Mosslive.exe" : "Mosslive";
         var path = Path.Combine(
             RepoRoot,
             "src",

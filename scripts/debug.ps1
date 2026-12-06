@@ -8,7 +8,7 @@
 
     1. 环境自检：dotnet SDK、Desktop 工程、models/ 关键资产是否存在。
     2. 单实例自检：已在运行的 Sayinput 会与新实例抢托盘与日志，默认拦下，-Kill 先结束。
-    3. 供应商产物自检：speechs/<id>/<rid>/provider(.exe) 缺失时调用 dev-providers.ps1 补齐，
+3. 供应商产物自检：speechs/<id>/<rid>/<段名>(.exe) 缺失时调用 dev-providers.ps1 补齐，
        否则设置页的供应商下拉是空的（ManifestValidator 规则 13 判定入口缺失）。
     4. 构建并启动：dotnet build 后启动 bin 目录下的可执行文件，
        退出或启动稳定后打印日志尾部与新增 ERROR 摘要。
@@ -110,10 +110,18 @@ function Get-ProviderIds {
     return @($ids | Sort-Object)
 }
 
-function Get-MissingProviderIds([string] $rid, [string] $exeName) {
+function Get-ProviderExecutableName([string] $id, [string] $rid) {
+    # 与 release.ps1 / dev-providers.ps1 同一规则（05 §3.2）：provider id 的连字符分段逐段首字母大写后拼接。
+    # echo -> Echo；mosslive -> Mosslive；qianwen-asr -> QianwenAsr；Windows 加 .exe。
+    $base = ((($id -split '-') | ForEach-Object { if ($_) { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) } }) -join '')
+    if ($rid.StartsWith('win')) { return "$base.exe" }
+    return $base
+}
+
+function Get-MissingProviderIds([string] $rid) {
     $missing = @()
     foreach ($id in Get-ProviderIds) {
-        $exePath = Join-Path (Join-Path (Join-Path (Join-Path $Root 'speechs') $id) $rid) $exeName
+        $exePath = Join-Path (Join-Path (Join-Path (Join-Path $Root 'speechs') $id) $rid) (Get-ProviderExecutableName $id $rid)
         if (-not (Test-Path -LiteralPath $exePath)) { $missing += $id }
     }
 
@@ -249,7 +257,6 @@ if ($running.Count -gt 0) {
 # ---------------------------------------------------------------- 3 供应商产物
 
 $hostRid = Resolve-HostRid
-$providerExe = if ($hostRid.StartsWith('win')) { 'provider.exe' } else { 'provider' }
 
 if ($SkipProviders) {
     Write-Note '按 -SkipProviders 跳过供应商产物检查'
@@ -265,7 +272,7 @@ else {
         if ($LASTEXITCODE -ne 0) { Fail "dev-providers.ps1 失败（退出码 $LASTEXITCODE）" }
     }
     else {
-        $missingProviders = @(Get-MissingProviderIds $hostRid $providerExe)
+        $missingProviders = @(Get-MissingProviderIds $hostRid)
         if ($missingProviders.Count -eq 0) {
             Write-Ok "供应商子进程就位（$hostRid：$($providerIds -join ', ')）"
         }

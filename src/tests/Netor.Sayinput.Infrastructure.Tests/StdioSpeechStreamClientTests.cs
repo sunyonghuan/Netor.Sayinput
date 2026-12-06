@@ -8,7 +8,7 @@ namespace Netor.Sayinput.Infrastructure.Tests;
 
 /// <summary>
 /// <c>StdioSpeechStreamClient</c>（执行单 S6、03 全篇）。用已 AOT 发布的 echo 做真实子进程集成验证：
-/// 完整会话、ready 状态、断管后退避重启。未发布 <c>speechs/echo/&lt;rid&gt;/provider</c> 时 Inconclusive。
+/// 完整会话、ready 状态、断管后退避重启。未发布 <c>speechs/echo/&lt;rid&gt;/Echo</c> 时 Inconclusive。
 /// </summary>
 [TestClass]
 public sealed class StdioSpeechStreamClientTests
@@ -61,15 +61,19 @@ public sealed class StdioSpeechStreamClientTests
             return null;
         }
 
-        var exeName = rid.StartsWith("win", StringComparison.Ordinal) ? "provider.exe" : "provider";
+        var exeName = EchoExecutableName(rid);
         var root = Path.Combine(RepoRoot(), "speechs", "echo");
         return File.Exists(Path.Combine(root, rid, exeName)) ? root : null;
     }
 
+    /// <summary>echo 的可执行体名：provider id 的段名（05 §3.2），Windows 加 .exe。</summary>
+    private static string EchoExecutableName(string rid) =>
+        rid.StartsWith("win", StringComparison.Ordinal) ? "Echo.exe" : "Echo";
+
     private static ProviderDescriptor EchoDescriptor(string directoryPath)
     {
         var rid = ProviderRuntimeId.Current!;
-        var exeName = rid.StartsWith("win", StringComparison.Ordinal) ? "provider.exe" : "provider";
+        var exeName = EchoExecutableName(rid);
         return new ProviderDescriptor
         {
             Id = "echo",
@@ -111,7 +115,7 @@ public sealed class StdioSpeechStreamClientTests
         var directory = EchoProviderDirectory();
         if (directory is null)
         {
-            Assert.Inconclusive("未发布 speechs/echo/<rid>/provider，跳过真实子进程集成用例（执行单 S5 产物缺失）");
+            Assert.Inconclusive("未发布 speechs/echo/<rid>/Echo，跳过真实子进程集成用例（执行单 S5 产物缺失）");
             return;
         }
 
@@ -159,7 +163,7 @@ public sealed class StdioSpeechStreamClientTests
         var directory = EchoProviderDirectory();
         if (directory is null)
         {
-            Assert.Inconclusive("未发布 speechs/echo/<rid>/provider，跳过真实子进程集成用例（执行单 S5 产物缺失）");
+            Assert.Inconclusive("未发布 speechs/echo/<rid>/Echo，跳过真实子进程集成用例（执行单 S5 产物缺失）");
             return;
         }
 
@@ -228,7 +232,7 @@ public sealed class StdioSpeechStreamClientTests
         var directory = EchoProviderDirectory();
         if (directory is null)
         {
-            Assert.Inconclusive("未发布 speechs/echo/<rid>/provider，跳过真实子进程集成用例（执行单 S5 产物缺失）");
+            Assert.Inconclusive("未发布 speechs/echo/<rid>/Echo，跳过真实子进程集成用例（执行单 S5 产物缺失）");
             return;
         }
 
@@ -252,7 +256,7 @@ public sealed class StdioSpeechStreamClientTests
     private static bool KillChild(StdioSpeechStreamClient client)
     {
         _ = client;
-        var processes = System.Diagnostics.Process.GetProcessesByName("provider");
+        var processes = System.Diagnostics.Process.GetProcessesByName("Echo");
         try
         {
             foreach (var process in processes)

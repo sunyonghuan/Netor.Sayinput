@@ -6,15 +6,14 @@
 speechs/
 ├─ README.md
 ├─ echo/                             ← 占位验证器：不做真实转写，只回显帧数与字节数
-├─ echo/                             ← 占位验证器：不做真实转写，只回显帧数与字节数
 ├─ mosslive/                         ← MOSS-Live 实时转写（真实供应商）
 └─ qianwen-asr/                      ← 千问（阿里云百炼）实时转写（真实供应商）
    ├─ manifest.json                 ← 入库保留全部 RID；发布产物只留当前 RID
-   ├─ win-x64/provider.exe
-   ├─ osx-x64/provider
-   ├─ osx-arm64/provider
-   ├─ linux-x64/provider
-   └─ linux-arm64/provider
+   ├─ win-x64/QianwenAsr.exe
+   ├─ osx-x64/QianwenAsr
+   ├─ osx-arm64/QianwenAsr
+   ├─ linux-x64/QianwenAsr
+   └─ linux-arm64/QianwenAsr
 ```
 
 `<providerId>` 必须匹配 `^[a-z0-9][a-z0-9-]{1,48}$`。
@@ -36,10 +35,11 @@ speechs/
 
 ## 硬性要求
 
-1. **按 RID 分子目录**：可执行文件放在 `<providerId>/<rid>/` 下，manifest 的 `entry` 写 `<rid>/provider`（Windows 加 `.exe`）。不分子目录会让多平台产物互相覆盖。
-2. **一律 Self-Contained + Native AOT 单文件**：产物中不得出现 `*.dll`、`*.deps.json`、`*.runtimeconfig.json`、`hostfxr*`。发布脚本会扫描并拒绝非 AOT 产物。
-3. **stdout 语义互斥**：`serve` 模式只输出二进制帧；CLI 模式只输出单行结果 JSON。日志一律走 stderr。
-4. **不输出配置值**：stderr 不得打印 API Key、Token、请求头等配置内容。
+1. **可执行体名用段名**：文件名等于 provider id 的连字符分段逐段首字母大写后拼接，Windows 加 `.exe`（05 §3.2）。`echo` → `Echo(.exe)`；`mosslive` → `Mosslive(.exe)`；`qianwen-asr` → `QianwenAsr(.exe)`。csproj 的 `AssemblyName` 与 manifest 的 `runtimes[].entry` 必须逐字一致，发布脚本按同一规则推导文件名并捕获缺失。
+2. **按 RID 分子目录**：可执行文件放在 `<providerId>/<rid>/` 下，`entry` 写 `<rid>/<段名>`。不分子目录会让多平台产物互相覆盖。
+3. **一律 Self-Contained + Native AOT 单文件**：产物中不得出现 `*.dll`、`*.deps.json`、`*.runtimeconfig.json`、`hostfxr*`。发布脚本会扫描并拒绝非 AOT 产物。
+4. **stdout 语义互斥**：`serve` 模式只输出二进制帧；CLI 模式只输出单行结果 JSON。日志一律走 stderr。
+5. **不输出配置值**：stderr 不得打印 API Key、Token、请求头等配置内容。
 
 ## 自检清单
 
@@ -47,6 +47,7 @@ speechs/
 
 - [ ] `manifest.json` 的 `id` 等于目录名
 - [ ] `manifest.json` 的 `version` 等于子进程 csproj 的 `Version`
+- [ ] 子进程 csproj 的 `AssemblyName` 等于 id 的段名拼接，manifest 每条 `entry` 与之逐字一致
 - [ ] `commands[].name` 在子进程代码里都有对应分支
 - [ ] `fields[].choices.command` 指向的命令已声明，且输出带 `data.choices`
 - [ ] `commands[].icon` 取值在 05 §6.1 白名单内（或留空）

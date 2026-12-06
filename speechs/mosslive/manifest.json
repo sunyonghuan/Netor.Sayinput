@@ -6,11 +6,11 @@
   "version": "0.1.0",
   "slot": "asr",
   "runtimes": [
-    { "rid": "win-x64", "entry": "win-x64/provider.exe" },
-    { "rid": "osx-x64", "entry": "osx-x64/provider" },
-    { "rid": "osx-arm64", "entry": "osx-arm64/provider" },
-    { "rid": "linux-x64", "entry": "linux-x64/provider" },
-    { "rid": "linux-arm64", "entry": "linux-arm64/provider" }
+    { "rid": "win-x64", "entry": "win-x64/Mosslive.exe" },
+    { "rid": "osx-x64", "entry": "osx-x64/Mosslive" },
+    { "rid": "osx-arm64", "entry": "osx-arm64/Mosslive" },
+    { "rid": "linux-x64", "entry": "linux-x64/Mosslive" },
+    { "rid": "linux-arm64", "entry": "linux-arm64/Mosslive" }
   ],
   "capabilities": {
     "partial": "snapshot",

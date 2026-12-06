@@ -423,6 +423,20 @@ foreach ($rid in $rids) {
 
 $SpeechsRoot = Join-Path $Root 'speechs'
 
+function Get-ProviderExecutableBase([string]$id) {
+    # 可执行体名 = provider id 的连字符分段逐段首字母大写后拼接（05 §3.2）：
+    # echo -> Echo；mosslive -> Mosslive；qianwen-asr -> QianwenAsr。
+    # 与 Get-ProviderProject 的工程名推导同一条规则，两边漂移会导致找不到刚发布的产物。
+    return ((($id -split '-') | ForEach-Object { if ($_) { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) } }) -join '')
+}
+
+function Get-ProviderExecutableName([string]$id, [string]$rid) {
+    $base = Get-ProviderExecutableBase $id
+    if ($rid.StartsWith('win')) { return "$base.exe" }
+    return $base
+}
+
+
 function Get-ProviderProject([string]$id) {
     # 约定：provider id 的连字符分段转 PascalCase，得到工程名。
     # echo -> Netor.Sayinput.Providers.Echo；my-asr -> Netor.Sayinput.Providers.MyAsr。
@@ -458,9 +472,9 @@ function Publish-ProviderRid([string]$id, [string]$csproj, [string]$rid) {
 
     Invoke-Checked 'dotnet' $publishArgs "dotnet publish ($id/$rid)"
 
-    $exeName = if ($rid.StartsWith('win')) { 'provider.exe' } else { 'provider' }
+    $exeName = Get-ProviderExecutableName $id $rid
     $exePath = Join-Path $outDir $exeName
-    if (-not (Test-Path -LiteralPath $exePath)) { Fail "$id/$rid 未产出 $exeName" }
+    if (-not (Test-Path -LiteralPath $exePath)) { Fail "$id/$rid 未产出 $exeName（csproj 的 AssemblyName 必须等于 $((Get-ProviderExecutableBase $id))）" }
 
     # 05 §9.4 第 5 项：子进程必须是自包含单文件，不能带托管运行时或程序集。
     $stray = @(Get-ChildItem -LiteralPath $outDir -Recurse -File |
@@ -570,12 +584,12 @@ else {
     # 第 6 项冒烟：只有宿主 RID 的产物能在本机执行，交叉产物只做结构断言。
     if ($rids -contains $hostRid) {
         foreach ($id in $providerIds) {
-            $smoke = Join-Path (Join-Path (Join-Path (Join-Path $publishDirs[$hostRid] 'speechs') $id) $hostRid) 'provider'
-            if ($hostRid.StartsWith('win')) { $smoke = "$smoke.exe" }
+            $smokeName = Get-ProviderExecutableName $id $hostRid
+            $smoke = Join-Path (Join-Path (Join-Path (Join-Path $publishDirs[$hostRid] 'speechs') $id) $hostRid) $smokeName
             $script:LastInvokeOutput = @(& $smoke '--help' 2>&1 | ForEach-Object { "$_" })
             $smokeCode = $LASTEXITCODE
             # 约定：--help 属于参数层成功或参数错误，两者都算通过（05 §9.4 第 6 项）。
-            if ($smokeCode -gt 2) { Fail "$id/$hostRid 冒烟失败：provider --help 退出码 $smokeCode" }
+            if ($smokeCode -gt 2) { Fail "$id/$hostRid 冒烟失败：$smokeName --help 退出码 $smokeCode" }
             Write-Ok "$id/$hostRid 冒烟通过（--help 退出码 $smokeCode）"
         }
     }
@@ -854,7 +868,7 @@ if ($Final) {
                 # 供应商子进程同样是可执行体，必须一并给 0755，否则解包后无法拉起。
                 $executables = @($execName)
                 foreach ($id in $providerIds) {
-                    $executables += "speechs/$id/$rid/provider"
+                    $executables += "speechs/$id/$rid/$(Get-ProviderExecutableName $id $rid)"
                 }
                 $fixedCount = Set-ZipUnixPermissions $zipPath $executables
                 Write-Info "$rid 已补 Unix 权限位（$($executables -join ', ') = 0755，其余 0644，$fixedCount 个条目）"

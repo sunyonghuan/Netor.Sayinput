@@ -165,6 +165,60 @@ public sealed class ManifestConsistencyTests
         }
     }
 
+    /// <summary>
+    /// 可执行体文件名 = provider id 的段名（05 §3.2.1）：csproj 的 AssemblyName、manifest 的每一条 entry、
+    /// 以及发布脚本的推导函数必须三者一致。任一处漂移都会让发布产物对不上 manifest 声明。
+    /// </summary>
+    [TestMethod]
+    public void 可执行体文件名等于id的段名()
+    {
+        foreach (var directory in ProviderDirectories())
+        {
+            var id = Path.GetFileName(directory);
+            var expectedBase = ToPascal(id);
+
+            var csproj = Path.Combine(
+                RepoLayout.SrcDirectory,
+                "Netor.Sayinput.Providers." + expectedBase,
+                "Netor.Sayinput.Providers." + expectedBase + ".csproj");
+            Assert.IsTrue(File.Exists(csproj), $"找不到 {id} 的子进程工程：{csproj}");
+
+            var assemblyName = Regex.Match(File.ReadAllText(csproj), @"<AssemblyName>\s*([^<]+?)\s*</AssemblyName>");
+            Assert.IsTrue(assemblyName.Success, $"{csproj} 未声明 AssemblyName");
+            Assert.AreEqual(
+                expectedBase,
+                assemblyName.Groups[1].Value,
+                $"{id} 的 AssemblyName 必须等于段名 {expectedBase}，否则 publish 产出文件名与 manifest entry 对不上");
+
+            using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, ProviderManifest.FileName)));
+            foreach (var runtime in document.RootElement.GetProperty("runtimes").EnumerateArray())
+            {
+                var rid = runtime.GetProperty("rid").GetString();
+                var entry = runtime.GetProperty("entry").GetString();
+                var expectedEntry = rid + "/" + expectedBase + (rid!.StartsWith("win", StringComparison.Ordinal) ? ".exe" : string.Empty);
+
+                Assert.AreEqual(expectedEntry, entry, $"{id} 的 entry 必须等于 {expectedEntry}");
+            }
+        }
+    }
+
+    /// <summary>发布脚本不得再把可执行体名写死为 provider：三个脚本都经同一个推导函数取名。</summary>
+    [TestMethod]
+    public void 发布脚本用段名推导可执行体文件名()
+    {
+        foreach (var name in new[] { "release.ps1", "dev-providers.ps1", "debug.ps1" })
+        {
+            var path = Path.Combine(RepoLayout.RootDirectory, "scripts", name);
+            Assert.IsTrue(File.Exists(path), $"缺少脚本：{path}");
+
+            var script = File.ReadAllText(path);
+            StringAssert.Contains(script, "Get-ProviderExecutableName", $"{name} 必须调用 Get-ProviderExecutableName");
+            Assert.IsFalse(
+                script.Contains("'provider.exe'", StringComparison.Ordinal),
+                $"{name} 不得把 provider.exe 写死为文件名");
+        }
+    }
+
     private static string ToPascal(string id) =>
         string.Concat(id.Split('-', StringSplitOptions.RemoveEmptyEntries)
             .Select(part => char.ToUpperInvariant(part[0]) + part[1..]));

@@ -8,7 +8,7 @@ namespace Netor.Sayinput.Infrastructure.Tests;
 /// <summary>
 /// <c>ProviderCliRunner</c>（执行单 S7、05 §6）。用仓库内已 AOT 发布的 echo 子进程做真实进程验证：
 /// 只依赖 echo 的两个行为——未知命令退出码 2、<c>--help</c> 退出码 0。
-/// 未发布 <c>speechs/echo/&lt;rid&gt;/provider</c> 时标记 Inconclusive，不伪装通过。
+/// 未发布 <c>speechs/echo/&lt;rid&gt;/Echo</c> 时标记 Inconclusive，不伪装通过。
 /// </summary>
 [TestClass]
 public sealed class ProviderCliRunnerTests
@@ -40,11 +40,15 @@ public sealed class ProviderCliRunnerTests
             return null;
         }
 
-        var exeName = rid.StartsWith("win", StringComparison.Ordinal) ? "provider.exe" : "provider";
+        var exeName = EchoExecutableName(rid);
         var directory = RepoRoot();
         var root = Path.Combine(directory, "speechs", "echo");
         return File.Exists(Path.Combine(root, rid, exeName)) ? root : null;
     }
+
+    /// <summary>echo 的可执行体名：provider id 的段名（05 §3.2），Windows 加 .exe。</summary>
+    private static string EchoExecutableName(string rid) =>
+        rid.StartsWith("win", StringComparison.Ordinal) ? "Echo.exe" : "Echo";
 
     private static string RepoRoot()
     {
@@ -74,7 +78,7 @@ public sealed class ProviderCliRunnerTests
         Name = "回声供应商",
         Version = "0.1.0",
         DirectoryPath = directoryPath,
-        Runtimes = [new ProviderRuntimeEntry { Rid = ProviderRuntimeId.Current!, Entry = ProviderRuntimeId.Current! + "/provider.exe" }],
+        Runtimes = [new ProviderRuntimeEntry { Rid = ProviderRuntimeId.Current!, Entry = ProviderRuntimeId.Current! + "/" + EchoExecutableName(ProviderRuntimeId.Current!) }],
         Capabilities = new ProviderCapabilities(),
         Fields = [],
         Commands =
@@ -101,7 +105,7 @@ public sealed class ProviderCliRunnerTests
         var directory = EchoProviderDirectory();
         if (directory is null)
         {
-            Assert.Inconclusive("未发布 speechs/echo/<rid>/provider，跳过真实进程用例（执行单 S5 产物缺失）");
+            Assert.Inconclusive("未发布 speechs/echo/<rid>/Echo，跳过真实进程用例（执行单 S5 产物缺失）");
             return;
         }
 
@@ -122,7 +126,7 @@ public sealed class ProviderCliRunnerTests
         var directory = EchoProviderDirectory();
         if (directory is null)
         {
-            Assert.Inconclusive("未发布 speechs/echo/<rid>/provider，跳过真实进程用例（执行单 S5 产物缺失）");
+            Assert.Inconclusive("未发布 speechs/echo/<rid>/Echo，跳过真实进程用例（执行单 S5 产物缺失）");
             return;
         }
 
@@ -156,7 +160,7 @@ public sealed class ProviderCliRunnerTests
         var directory = EchoProviderDirectory();
         if (directory is null)
         {
-            Assert.Inconclusive("未发布 speechs/echo/<rid>/provider，跳过真实进程用例（执行单 S5 产物缺失）");
+            Assert.Inconclusive("未发布 speechs/echo/<rid>/Echo，跳过真实进程用例（执行单 S5 产物缺失）");
             return;
         }
 
@@ -182,7 +186,7 @@ public sealed class ProviderCliRunnerTests
         var directory = EchoProviderDirectory();
         if (directory is null)
         {
-            Assert.Inconclusive("未发布 speechs/echo/<rid>/provider，跳过真实进程用例（执行单 S5 产物缺失）");
+            Assert.Inconclusive("未发布 speechs/echo/<rid>/Echo，跳过真实进程用例（执行单 S5 产物缺失）");
             return;
         }
 
