@@ -59,7 +59,11 @@ public sealed partial class ProviderAsrEngine
         return words.Length == 0 ? null : words;
     }
 
-    private static void WriteChunk(ReadOnlySpan<float> source, byte[] destination)
+    /// <summary>
+    /// float32 -1..1 → s16le 写入固定长度缓冲，不足部分清零。
+    /// 流式会话按 640 样本一帧调用它，整段转写按 1280 字节一块调用，编码规则只此一处。
+    /// </summary>
+    internal static void WriteChunk(ReadOnlySpan<float> source, byte[] destination)
     {
         var target = MemoryMarshal.Cast<byte, short>(destination.AsSpan());
         target.Clear();

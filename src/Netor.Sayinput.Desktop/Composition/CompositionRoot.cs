@@ -77,6 +77,15 @@ public static class CompositionRoot
         services.AddSingleton<ITranscriptionPreviewSink>(sp =>
             (ITranscriptionPreviewSink)sp.GetRequiredService<ITextBufferService>());
         services.AddSingleton<TranscriptionPipeline>();
+        // 流式会话协调器：采集旁路与执行器共用同一实例。
+        // IStreamingAsrSource 由引擎实现；进程内引擎不支持流式，容器里拿不到就是 null，协调器自动退化。
+        services.AddSingleton<IStreamingTranscriptionCoordinator>(sp => new StreamingTranscriptionCoordinator(
+            sp.GetService<IAsrEngine>() as IStreamingAsrSource,
+            sp.GetService<ITranscriptionPreviewSink>(),
+            options,
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StreamingTranscriptionCoordinator>>()));
+        services.AddSingleton<IStreamingAudioTap>(sp =>
+            (IStreamingAudioTap)sp.GetRequiredService<IStreamingTranscriptionCoordinator>());
         services.AddSingleton<WarmupCoordinator>();
         services.AddSingleton<DeferredSegmentQueue>();
         services.AddSingleton<IPttSessionOrchestrator, PttSessionOrchestrator>();

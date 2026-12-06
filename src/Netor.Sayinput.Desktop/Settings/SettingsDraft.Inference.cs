@@ -11,6 +11,7 @@ public sealed partial class SettingsDraft
     private bool _asrWarmupOnStart = true;
     private bool _asrAllowLocalFallback = true;
     private bool _asrStreamingPreview = true;
+    private bool _asrStreamingTranscribe;
 
     /// <summary>启动时是否预热模型。关掉后首次按键会现加载，用户可自行决定。</summary>
     public bool AsrWarmupOnStart
@@ -42,6 +43,19 @@ public sealed partial class SettingsDraft
         set => SetField(ref _asrStreamingPreview, value);
     }
 
+    /// <summary>
+    /// 按住说话期间就建连推流（语音识别/策划/02）。默认关闭。
+    /// <para>
+    /// 与 <see cref="AsrStreamingPreview"/> 是两个旋钮：这个决定「早不早开始识别」，
+    /// 那个决定「识别中途的字上不上屏」。两者都开时草稿来自同一条会话。
+    /// </para>
+    /// </summary>
+    public bool AsrStreamingTranscribe
+    {
+        get => _asrStreamingTranscribe;
+        set => SetField(ref _asrStreamingTranscribe, value);
+    }
+
     /// <summary>把推理部分写回配置。与 <see cref="SettingsDraft.cs"/> 的 ToOptions 配套。</summary>
     private AsrOptions ApplyAsrDraft(AsrOptions baseline) => baseline with
     {
@@ -52,5 +66,6 @@ public sealed partial class SettingsDraft
         WarmupOnStart = _asrWarmupOnStart,
         AllowLocalFallback = _asrAllowLocalFallback,
         StreamingPreview = _asrStreamingPreview,
+        StreamingTranscribe = _asrStreamingTranscribe,
     };
 }

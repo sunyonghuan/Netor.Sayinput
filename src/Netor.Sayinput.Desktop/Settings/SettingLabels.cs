@@ -99,6 +99,17 @@ public static class SettingLabels
     public const string StreamingPreviewHint =
         "关掉后只在整句识别完成后一次性出字，面板不显示未定稿草稿。";
 
+    /// <summary>
+    /// 按住即识别的说明。「按住即识别」与「实时预览草稿」是两个旋钮：
+    /// 前者决定多早开始识别，后者决定中途的字上不上屏。
+    /// <para>
+    /// 必须写出代价：这个开关会让静音时长也计入识别会话，且上游中途失败时这一句没文本。
+    /// 只写好处等于让用户在不知情的情况下多付钱。
+    /// </para>
+    /// </summary>
+    public const string StreamingTranscribeHint =
+        "开启后按下即开始识别，不等静音切句，文字出现更早。代价：静音时长也计入供应商会话，中途失败时这一句可能没有文字。";
+
     /// <summary>静音切句的补充说明：它同时决定实时预览的句子边界。</summary>
     public const string SilenceSecondsHint =
         "静音多少秒切一句 0.2–2.0。调短能让文字更早出现，但句子会被切碎，整理质量下降。";

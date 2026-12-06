@@ -293,6 +293,7 @@ public sealed partial class SettingsDraft : Bindable
             _asrWarmupOnStart = options.Asr.WarmupOnStart,
             _asrAllowLocalFallback = options.Asr.AllowLocalFallback,
             _asrStreamingPreview = options.Asr.StreamingPreview,
+            _asrStreamingTranscribe = options.Asr.StreamingTranscribe,
         };
     }
 

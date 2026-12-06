@@ -36,6 +36,19 @@ public sealed record AsrOptions
     /// </summary>
     public bool StreamingPreview { get; init; } = true;
 
+    /// <summary>
+    /// 是否在按住说话期间就建连并实时推音频（语音识别/策划/02 §1）。
+    /// <para>
+    /// 默认关闭，因为这项能力同时改变三件事：会话从「一句一段」变成「一次按压一条」、
+    /// 静音时长也计费、上游中途失败时这一句会丢。三者都不应在用户不知情时发生。
+    /// 开启后要求供应商 manifest 声明 <c>capabilities.streaming</c>，进程内推理不参与。
+    /// </para>
+    /// <para>
+    /// 与 <see cref="StreamingPreview"/> 相互独立：那个只管草稿上不上屏，这个管音频推不推流。
+    /// 两者都开时，草稿来自同一会话的 Partial（02 §5）。
+    /// </para>
+    /// </summary>
+    public bool StreamingTranscribe { get; init; }
     // 供应商选择不在此处
     // 供应商选择不在此处：唯一来源是 AppOptions.Provider.Active["asr"]（05 §7.3、07 §2.2）。
 

@@ -449,10 +449,18 @@
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="实时预览草稿"
-                               Hint="{x:Static settings:SettingLabels.StreamingPreviewHint}"
-                               Key="asr.streamingPreview"
-                               IsVisible="{Binding Settings.ShowStreamingPreviewSwitch}">
+                              Hint="{x:Static settings:SettingLabels.StreamingPreviewHint}"
+                              Key="asr.streamingPreview"
+                              IsVisible="{Binding Settings.ShowStreamingPreviewDraftSwitch}">
             <controls:SettingRow.Accessory><controls:BrandSwitch IsChecked="{Binding Settings.Draft.AsrStreamingPreview, Mode=TwoWay}" /></controls:SettingRow.Accessory>
+          </controls:SettingRow>
+          <!-- 实时识别：按下就开始推流，不等静音切句。与上一行是两个旋钮，
+               上一行只管草稿上不上屏，这一行决定多早开始识别、也决定计费时长。 -->
+          <controls:SettingRow Title="按住即识别"
+                              Hint="{x:Static settings:SettingLabels.StreamingTranscribeHint}"
+                              Key="asr.streamingTranscribe"
+                              IsVisible="{Binding Settings.ShowStreamingPreviewSwitch}">
+            <controls:SettingRow.Accessory><controls:BrandSwitch IsChecked="{Binding Settings.Draft.AsrStreamingTranscribe, Mode=TwoWay}" /></controls:SettingRow.Accessory>
           </controls:SettingRow>
           <controls:SettingRow Title="推理后端" Hint="保存后重启才切换" Key="asr.backend" IsVisible="{Binding Settings.Draft.IsInProcessInference}">
             <controls:SettingRow.Accessory>

@@ -57,6 +57,45 @@ public sealed class TranscriptionPipeline
         }
     }
 
+    /// <summary>
+    /// 对一条已有文本做与整段转写完全相同的后置判定：有效字、日韩、置信度、繁简。
+    /// <para>
+    /// 流式会话的终稿不经过 <see cref="RunAsync"/>（音频已在 <c>Listening</c> 期间推完了），
+    /// 但判定规则必须一模一样——否则同一句话会因为走哪条路而得到不同结果。
+    /// </para>
+    /// </summary>
+    public TranscriptionOutcome Evaluate(
+        string rawText,
+        double? confidence,
+        double elapsedMs,
+        AppState currentStatus)
+    {
+        var text = (rawText ?? string.Empty).Trim();
+        if (!TranscriptionTextFilter.HasValidCharacters(text))
+        {
+            return new TranscriptionOutcome.Dropped(DropReason.NoValidChars, null);
+        }
+
+        if (!JapaneseKoreanGuard.Passes(text, _options.Asr.ChineseEnglishOnly))
+        {
+            return new TranscriptionOutcome.Dropped(DropReason.JapaneseOrKorean, null);
+        }
+
+        if (!ConfidenceFilter.Passes(confidence, _options.Asr.MinConfidence))
+        {
+            var detail = currentStatus == AppState.NagListening ? "silent" : "cue";
+            return new TranscriptionOutcome.Dropped(DropReason.LowConfidence, detail);
+        }
+
+        text = ChineseScriptNormalizer.ToSimplified(text, _options.Output.Simplified);
+        return new TranscriptionOutcome.Success(new TranscriptionResult
+        {
+            Text = text,
+            Confidence = confidence,
+            ElapsedMs = elapsedMs,
+        });
+    }
+
     private async Task<TranscriptionOutcome> TranscribeCoreAsync(
         ReadOnlyMemory<float> samples,
         string bias,
@@ -87,30 +126,9 @@ public sealed class TranscriptionPipeline
             return new TranscriptionOutcome.Dropped(DropReason.EngineError, Describe(ex));
         }
 
-        var text = (result.Text ?? string.Empty).Trim();
-        if (!TranscriptionTextFilter.HasValidCharacters(text))
-        {
-            return new TranscriptionOutcome.Dropped(DropReason.NoValidChars, null);
-        }
-
-        if (!JapaneseKoreanGuard.Passes(text, _options.Asr.ChineseEnglishOnly))
-        {
-            return new TranscriptionOutcome.Dropped(DropReason.JapaneseOrKorean, null);
-        }
-
-        if (!ConfidenceFilter.Passes(result.Confidence, _options.Asr.MinConfidence))
-        {
-            var detail = currentStatus == AppState.NagListening ? "silent" : "cue";
-            return new TranscriptionOutcome.Dropped(DropReason.LowConfidence, detail);
-        }
-
-        text = ChineseScriptNormalizer.ToSimplified(text, _options.Output.Simplified);
-        return new TranscriptionOutcome.Success(new TranscriptionResult
-        {
-            Text = text,
-            Confidence = result.Confidence,
-            ElapsedMs = result.ElapsedMs,
-        });
+        // 判定规则只在 Evaluate 里写一份：流式会话的终稿走同一个入口，
+        // 避免两条路径日后各自漂移。
+        return Evaluate(result.Text ?? string.Empty, result.Confidence, result.ElapsedMs, currentStatus);
     }
 
     /// <summary>
@@ -160,7 +178,11 @@ public sealed class TranscriptionPipeline
     private static string FormatSeconds(double seconds) =>
         seconds <= 0 ? string.Empty : $"{seconds:0.00} 秒";
 
-    private string BuildBias()
+    /// <summary>
+    /// 当前热词偏置文本。公开给流式会话在按下时取一次：
+    /// 会话一旦建好，中途改偏置对上游无效，必须在开口前定下。
+    /// </summary>
+    public string BuildBias()
     {
         var snapshot = _hotwords.Capture();
         var commands = new List<string>();

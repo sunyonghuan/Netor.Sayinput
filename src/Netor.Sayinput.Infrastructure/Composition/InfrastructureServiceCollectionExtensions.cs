@@ -137,6 +137,13 @@ public static class InfrastructureServiceCollectionExtensions
     }
 
     /// <summary>
+    /// 采集旁路的惰性转发器。流式能力由上层引擎决定，这里不做判断：
+    /// 解析到就转发，解析不到就当没有（进程内推理）。
+    /// </summary>
+    private static IStreamingAudioTap StreamingTap(IServiceProvider sp) =>
+        new StreamingAudioTapRelay(() => sp.GetService<IStreamingAudioTap>());
+
+    /// <summary>
     /// 线上接口的公共部分：一次 HTTP 传输层 + 模型目录。不联网、不加载模型。
     /// 工具层与目录都是单例，释放交给容器；HttpChatTransport 不释放外部传入的 handler。
     /// </summary>
@@ -226,7 +233,10 @@ public static class InfrastructureServiceCollectionExtensions
             sp.GetRequiredService<EchoGuard>(),
             sp.GetRequiredService<IWakeWordSpotter>(),
             sp.GetRequiredService<IPipelineEventIngress>(),
-            () => sp.GetRequiredService<IAsrEngine>().State == EngineState.Ready));
+            () => sp.GetRequiredService<IAsrEngine>().State == EngineState.Ready,
+            // 惰性取：流式旁路由上层（Desktop）注册，注册顺序不确定；
+            // 而且不能强依赖——没有流式能力时它就是 null，采集照旧。
+            StreamingTap(sp)));
         services.AddSingleton<IAudioCapture>(sp => sp.GetRequiredService<AudioCapture>());
         services.AddSingleton<ISpeechSegmenter>(sp => SpeechSegmenterFactory.Create(
             options.Audio,

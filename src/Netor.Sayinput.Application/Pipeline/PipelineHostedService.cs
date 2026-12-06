@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Application.Services;
+using Netor.Sayinput.Application.Speech;
 using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Domain.Events;
 using Netor.Sayinput.Domain.Models;
@@ -16,6 +17,7 @@ public sealed class PipelineHostedService
     private readonly DeferredSegmentQueue? _deferred;
     private readonly InputMode _inputMode;
     private readonly IPttSessionOrchestrator? _sessions;
+    private readonly IStreamingTranscriptionCoordinator? _streaming;
     private readonly ILogger<PipelineHostedService> _logger;
 
     public PipelineHostedService(
@@ -26,7 +28,8 @@ public sealed class PipelineHostedService
         DeferredSegmentQueue? deferred = null,
         AppOptions? options = null,
         IPttSessionOrchestrator? sessions = null,
-        ILogger<PipelineHostedService>? logger = null)
+        ILogger<PipelineHostedService>? logger = null,
+        IStreamingTranscriptionCoordinator? streaming = null)
     {
         ArgumentNullException.ThrowIfNull(channel);
         ArgumentNullException.ThrowIfNull(machine);
@@ -37,6 +40,7 @@ public sealed class PipelineHostedService
         _deferred = deferred;
         _inputMode = options?.InputMode ?? InputMode.PushToTalk;
         _sessions = sessions;
+        _streaming = streaming;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineHostedService>.Instance;
     }
 
@@ -63,6 +67,23 @@ public sealed class PipelineHostedService
         if (pipelineEvent is PttReleasedEvent && _sessions is { IsActive: true })
         {
             await _sessions.StopAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+
+        // 流式会话持有本轮全部音频，VAD 段是同一段声音的另一种切法。
+        // 两者都送下去就是同一句话进缓冲两次，而且两份文本的分段边界不同，拼起来是错的。
+        // 在这里拦而不在状态机里拦：Listening 不该因为「段被跳过了」而跑进 Transcribing。
+        //
+        // 段本身不丢：交给协调器暂存。会话成功时它是冗余的（音频已随流推上去），
+        // 终稿拿不到时它是唯一退路——那时这些段早已被跳过，不存就真的没东西可转了。
+        if (pipelineEvent is SegmentReadyEvent held
+            && _streaming is { IsActive: true }
+            && !ShouldDropDeferred(held))
+        {
+            _logger.LogDebug(
+                "[Pipeline] 流式会话进行中，暂存 VAD 段 {Seconds:0.00}s",
+                held.Segment.DurationSeconds);
+            _streaming.HoldSegment(held.Segment);
             return true;
         }
 
@@ -159,11 +180,18 @@ public sealed class PipelineHostedService
             return;
         }
 
-        if (_inputMode == InputMode.VoiceWake && result.Previous == AppState.Warming)
+        if (ShouldDropDeferred(ready))
         {
             return;
         }
 
         _deferred.Enqueue(ready.Segment);
     }
+
+    /// <summary>
+    /// 预热阶段的语音唤醒段是唤醒词与噪声，不是要转写的内容；
+    /// 流式拦截与延迟队列共用这一判断，避免两条路径对同一段给出不同结论。
+    /// </summary>
+    private bool ShouldDropDeferred(SegmentReadyEvent ready) =>
+        _inputMode == InputMode.VoiceWake && _machine.Current.Status == AppState.Warming;
 }

@@ -156,6 +156,13 @@ public sealed partial class SettingsViewModel : Bindable
 
     /// <summary>实时预览开关只在「供应商引擎 + 供应商声明 streaming」时才有意义，其余情况隐藏。</summary>
     public bool ShowStreamingPreviewSwitch =>
+        Draft.IsProviderInference && SelectedProviderCapabilities() is { Streaming: true };
+
+    /// <summary>
+    /// 「实时预览草稿」是否可用。声明了 streaming 但 partial=none 时可以按住即识别，
+    /// 只是没有中途草稿可上屏；两者用同一个显隐会把这种供应商的开关藏掉。
+    /// </summary>
+    public bool ShowStreamingPreviewDraftSwitch =>
         Draft.IsProviderInference && SelectedProviderCapabilities() is { Streaming: true, Partial: not PartialMode.None };
 
     private ProviderCapabilities? SelectedProviderCapabilities() =>
@@ -173,7 +180,6 @@ public sealed partial class SettingsViewModel : Bindable
         {
             null => SettingLabels.RealtimeUnsupportedProvider,
             { Streaming: false } => SettingLabels.RealtimeUnsupportedProvider,
-            { Partial: PartialMode.None } => SettingLabels.RealtimeUnsupportedNoPartial,
             _ => SettingLabels.RealtimeSupported,
         };
     }
@@ -183,6 +189,7 @@ public sealed partial class SettingsViewModel : Bindable
     {
         OnPropertyChanged(nameof(RealtimeCapabilityText));
         OnPropertyChanged(nameof(ShowStreamingPreviewSwitch));
+        OnPropertyChanged(nameof(ShowStreamingPreviewDraftSwitch));
     }
 
     /// <summary>

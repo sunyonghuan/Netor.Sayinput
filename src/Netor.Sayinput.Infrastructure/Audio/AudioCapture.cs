@@ -16,6 +16,7 @@ public sealed class AudioCapture : IAudioCapture
     private readonly IPrerollBuffer? _preroll;
     private readonly IEchoGuard? _echo;
     private readonly IWakeWordSpotter? _wake;
+    private readonly IStreamingAudioTap? _streaming;
     private readonly IPipelineEventIngress? _events;
     private readonly Func<bool>? _modelLoaded;
     private readonly object _gate = new();
@@ -39,7 +40,8 @@ public sealed class AudioCapture : IAudioCapture
         IEchoGuard? echo = null,
         IWakeWordSpotter? wake = null,
         IPipelineEventIngress? events = null,
-        Func<bool>? modelLoaded = null)
+        Func<bool>? modelLoaded = null,
+        IStreamingAudioTap? streaming = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(queue);
@@ -48,6 +50,7 @@ public sealed class AudioCapture : IAudioCapture
         _preroll = preroll;
         _echo = echo;
         _wake = wake;
+        _streaming = streaming;
         _events = events;
         _modelLoaded = modelLoaded;
         _deviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId;
@@ -142,7 +145,28 @@ public sealed class AudioCapture : IAudioCapture
         if (spotting)
             ReportWake(block);
 
+        // 流式旁路：PTT 期间同时给实时转写一份。放在入队之后，保证即使旁路抛错
+        // 也不影响 VAD 链路——面板上的草稿是附加信息，不能拖垮正式识别。
+        if (ptt)
+            TapStreaming(block);
+
         return true;
+    }
+
+    private void TapStreaming(AudioBlock block)
+    {
+        if (_streaming is null || block.Samples.IsEmpty)
+            return;
+
+        try
+        {
+            _streaming.Accept(block.Samples.Span, block.SampleRate);
+        }
+        catch
+        {
+            // 回调路径不写日志、不抛错（02 §6.1）。丢一块只是少几个字，
+            // 不影响终稿：那段音频仍然完整地进了 VAD 队列。
+        }
     }
 
     private void ReportWake(AudioBlock block)

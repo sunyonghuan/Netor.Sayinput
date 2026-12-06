@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Application.Injection;
 using Netor.Sayinput.Application.Reminders;
 using Netor.Sayinput.Application.Services;
+using Netor.Sayinput.Application.Speech;
 using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Events;
@@ -37,6 +38,7 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
     private readonly ICrashDumpSink _dump;
     private readonly NagCoordinator _nag;
     private readonly ISpeechService _speech;
+    private readonly IStreamingTranscriptionCoordinator? _streaming;
     private readonly ILogger<PipelineEffectExecutor> _logger;
 
 
@@ -59,7 +61,8 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
         NagCoordinator nag,
         ISpeechService speech,
         ILogger<PipelineEffectExecutor>? logger = null,
-        ITranscriptionPreviewSink? preview = null)
+        ITranscriptionPreviewSink? preview = null,
+        IStreamingTranscriptionCoordinator? streaming = null)
     {
         _options = options;
         _machine = machine;
@@ -69,6 +72,7 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
         _buffer = buffer;
         _transcription = transcription;
         _preview = preview;
+        _streaming = streaming;
         _warmup = warmup;
         _injection = injection;
         _injector = injector;
@@ -100,15 +104,45 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
             await OpenGateAsync(true, ct).ConfigureAwait(false);
         }
 
+        // 进入 Listening 就是「人开始说话了」的那一刻：这里开会话，
+        // 握手（实测约 1.8 s）与说话并行，这就是 L2 相对 L1 的全部差别（语音识别/策划/03 §4）。
+        // 模型预热完成才进 Listening，所以 Warming 阶段不会白建一条连接。
+        if (result.Next == AppState.Listening && source is PttPressedEvent or WarmupCompletedEvent)
+        {
+            StartStreaming();
+        }
 
+        // 松手后状态机直接进 Polishing 并读缓冲。终稿必须在 RunPolishEffect 之前落盘，
+        // 否则整理读到的是上一轮的文本（03 §4.2）。
+        var streamed = StreamOutcome.Fallback;
+        if (source is PttReleasedEvent && result.Next == AppState.Polishing)
+        {
+            streamed = await SealStreamingAsync(result.Previous, ct).ConfigureAwait(false);
+        }
+
+        // 取消、休眠、退出都是「这次没说完」：不封口、不落缓冲，直接丢掉会话。
+        if (source is PttCancelledEvent or SessionCancelledEvent or IdleTimeoutEvent or QuitRequestedEvent)
+        {
+            await CancelStreamingAsync(ct).ConfigureAwait(false);
+        }
 
         if (source is NagStartedEvent && result.Next == AppState.NagListening)
         {
             await EnsureNagCaptureAsync(ct).ConfigureAwait(false);
         }
+
         foreach (var effect in result.Effects)
         {
             ct.ThrowIfCancellationRequested();
+
+            // 命令词已经派发了动作，这一轮就不该再去整理和回填：
+            // 「发送」会自己投 SendRequested，再跑一遍 RunPolishEffect 等于对着空缓冲整理。
+            if (streamed == StreamOutcome.CommandDispatched
+                && effect is RunPolishEffect or RunInjectionEffect)
+            {
+                continue;
+            }
+
             await ExecuteOneAsync(source, result, effect, ct).ConfigureAwait(false);
         }
 
