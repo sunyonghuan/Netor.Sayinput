@@ -104,27 +104,10 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
             await OpenGateAsync(true, ct).ConfigureAwait(false);
         }
 
-        // 进入 Listening 就是「人开始说话了」的那一刻：这里开会话，
-        // 握手（实测约 1.8 s）与说话并行，这就是 L2 相对 L1 的全部差别（语音识别/策划/03 §4）。
-        // 模型预热完成才进 Listening，所以 Warming 阶段不会白建一条连接。
-        if (result.Next == AppState.Listening && source is PttPressedEvent or WarmupCompletedEvent)
-        {
-            StartStreaming();
-        }
-
-        // 松手后状态机直接进 Polishing 并读缓冲。终稿必须在 RunPolishEffect 之前落盘，
-        // 否则整理读到的是上一轮的文本（03 §4.2）。
-        var streamed = StreamOutcome.Fallback;
-        if (source is PttReleasedEvent && result.Next == AppState.Polishing)
-        {
-            streamed = await SealStreamingAsync(result.Previous, ct).ConfigureAwait(false);
-        }
-
-        // 取消、休眠、退出都是「这次没说完」：不封口、不落缓冲，直接丢掉会话。
-        if (source is PttCancelledEvent or SessionCancelledEvent or IdleTimeoutEvent or QuitRequestedEvent)
-        {
-            await CancelStreamingAsync(ct).ConfigureAwait(false);
-        }
+        // 流式转写的三个钩子（开会话 / 封口取终稿 / 丢弃）全在 partial 文件里，
+        // 这里只留调用点：主文件已接近 400 行上限（AT-07），再展开就过界。
+        StartStreaming(result, source);
+        var streamed = await HandleStreamingAsync(result, source, ct).ConfigureAwait(false);
 
         if (source is NagStartedEvent && result.Next == AppState.NagListening)
         {
@@ -145,7 +128,6 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
 
             await ExecuteOneAsync(source, result, effect, ct).ConfigureAwait(false);
         }
-
         if (source is NagAcknowledgedEvent or NagFinishedEvent && result.Next == AppState.Sleeping)
         {
             ReleaseNagCapture(result);
@@ -375,54 +357,4 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
             Post(new SendRequestedEvent(_options.Ptt.AutoEnter, SendSource.VoiceCommand, Guid.NewGuid().ToString("N")));
         }
     }
-
-
-    private async Task DispatchCommandAsync(VoiceCommand command, CancellationToken ct)
-    {
-        switch (command)
-        {
-            case VoiceCommand.Send:
-                Post(new SendRequestedEvent(_options.Output.AutoEnter, SendSource.VoiceCommand, Guid.NewGuid().ToString("N")));
-                break;
-            case VoiceCommand.ConfirmDialog:
-                await _injector.ClickPermissionButtonAsync(null, ct).ConfigureAwait(false);
-                break;
-            case VoiceCommand.Polish:
-                Post(new SendRequestedEvent(false, SendSource.VoiceCommand, Guid.NewGuid().ToString("N")));
-                break;
-            case VoiceCommand.Sleep:
-                Post(new IdleTimeoutEvent("命令词"));
-                break;
-            case VoiceCommand.CancelSession:
-                Post(new SessionCancelledEvent("命令词"));
-                break;
-            case VoiceCommand.Quit:
-                Post(new QuitRequestedEvent(true));
-                break;
-            case VoiceCommand.ToDictation:
-                Post(new ExitToDictationEvent());
-                break;
-            case VoiceCommand.Undo:
-                await UndoAsync(ct).ConfigureAwait(false);
-                break;
-            case VoiceCommand.Backspace:
-                _buffer.DeleteLastCharacter();
-                break;
-            case VoiceCommand.Clear:
-                _buffer.Clear();
-                break;
-        }
-    }
-
-    private async Task UndoAsync(CancellationToken ct)
-    {
-        var undone = _buffer.Undo();
-        if (undone is null || undone.CharacterCount <= 0)
-        {
-            return;
-        }
-
-        await _injector.SendBackspaceAsync(undone.CharacterCount, ct).ConfigureAwait(false);
-    }
-
 }

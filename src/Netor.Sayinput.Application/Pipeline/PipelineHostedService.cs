@@ -80,8 +80,9 @@ public sealed class PipelineHostedService
             && _streaming is { IsActive: true }
             && !ShouldDropDeferred(held))
         {
+            // 日志保持英文：服务层的中文字面量要走资源，架构测试会拦（UiTextTests）。
             _logger.LogDebug(
-                "[Pipeline] 流式会话进行中，暂存 VAD 段 {Seconds:0.00}s",
+                "[Pipeline] Holding VAD segment {Seconds:0.00}s while streaming",
                 held.Segment.DurationSeconds);
             _streaming.HoldSegment(held.Segment);
             return true;

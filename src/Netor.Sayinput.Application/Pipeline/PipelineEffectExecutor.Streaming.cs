@@ -36,16 +36,45 @@ public sealed partial class PipelineEffectExecutor
     /// <summary>
     /// 按下进入 Listening 时开会话。不可流式时什么也不做，
     /// 音频照旧走 VAD → 整段转写，与引入 L2 之前完全一致（AC-8）。
+    /// <para>
+    /// 进入 Listening 就是「人开始说话了」的那一刻：握手（实测约 1.8 s）与说话并行，
+    /// 这就是 L2 相对 L1 的全部差别（语音识别/策划/03 §4）。
+    /// 模型预热完成才进 Listening，所以 Warming 阶段不会白建一条连接。
+    /// </para>
     /// </summary>
-    private void StartStreaming()
+    private void StartStreaming(TransitionResult result, PipelineEvent source)
     {
-        if (_streaming is null)
+        if (_streaming is null
+            || result.Next != AppState.Listening
+            || source is not (PttPressedEvent or WarmupCompletedEvent))
         {
             return;
         }
 
         var started = _streaming.TryStart(_transcription.BuildBias());
         _logger.LogInformation("[Executor] StartStreaming → {Started}", started);
+    }
+
+    /// <summary>
+    /// 封口与丢弃两个钩子。不封口的那次转移直接返回：只有松手才需要终稿，
+    /// 取消、休眠、退出都是「这次没说完」，直接丢掉会话，不落缓冲。
+    /// </summary>
+    private async Task<StreamOutcome> HandleStreamingAsync(
+        TransitionResult result,
+        PipelineEvent source,
+        CancellationToken ct)
+    {
+        if (source is PttReleasedEvent && result.Next == AppState.Polishing)
+        {
+            return await SealStreamingAsync(result.Previous, ct).ConfigureAwait(false);
+        }
+
+        if (source is PttCancelledEvent or SessionCancelledEvent or IdleTimeoutEvent or QuitRequestedEvent)
+        {
+            await CancelStreamingAsync(ct).ConfigureAwait(false);
+        }
+
+        return StreamOutcome.Fallback;
     }
 
     /// <summary>
