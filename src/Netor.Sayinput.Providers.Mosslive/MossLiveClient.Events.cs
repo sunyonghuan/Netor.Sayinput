@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Netor.Sayinput.Domain.Speech;
 
 namespace Netor.Sayinput.Providers.Mosslive;
@@ -290,6 +291,16 @@ internal sealed partial class MossLiveClient
         return new MossUpstreamException(SpeechErrorCode.ProviderConnectFailed, "无法连接语音服务");
     }
 
+    /// <summary>
+    /// 从握手异常里取 HTTP 状态码，用来区分「密钥错」与「真的连不上」。
+    /// <para>
+    /// .NET 10 实测：握手返回 401 时 <see cref="ClientWebSocket"/> 抛的是
+    /// <c>WebSocketException(NotAWebSocket)</c>，<c>InnerException</c> 为 null，状态码只出现在消息文本里。
+    /// 早先只按内层 <see cref="HttpRequestException"/> 取值，全部落空，401 于是退化成 1001「无法连接」，
+    /// 用户照「检查地址、网络或代理」去查永远查不到真正原因。
+    /// 本工程开着 <c>UseSystemResourceKeys</c>，消息还会被裁成资源键，所以文本解析必须兼容两种措辞。
+    /// </para>
+    /// </summary>
     private static int? TryGetStatusCode(WebSocketException ex)
     {
         for (Exception? current = ex; current is not null; current = current.InnerException)
@@ -297,6 +308,51 @@ internal sealed partial class MossLiveClient
             if (current is HttpRequestException { StatusCode: { } status })
             {
                 return (int)status;
+            }
+        }
+
+        return ParseStatusCodeFromMessage(ex.Message);
+    }
+
+    /// <summary>
+    /// 从消息文本里取三位数状态码，跳过我方期望的 101。
+    /// <para>
+    /// 两种已知措辞都要认得，所以不锁死整句，只扫数字 token：
+    /// </para>
+    /// <list type="bullet">
+    /// <item>常规：<c>The server returned status code '401' when status code '101' was expected.</c></item>
+    /// <item>裁剪资源键（本工程开着 <c>UseSystemResourceKeys</c>）：<c>net_WebSockets_ConnectStatusExpected, 401, 101</c></item>
+    /// </list>
+    /// </summary>
+    private static int? ParseStatusCodeFromMessage(string? message)
+    {
+        if (string.IsNullOrEmpty(message))
+        {
+            return null;
+        }
+
+        var index = 0;
+        while (index < message.Length)
+        {
+            if (!char.IsAsciiDigit(message[index]))
+            {
+                index++;
+                continue;
+            }
+
+            var start = index;
+            while (index < message.Length && char.IsAsciiDigit(message[index]))
+            {
+                index++;
+            }
+
+            // 只收三位数：四位数以上绝不是状态码，也不会被误当成状态码。
+            if (index - start == 3
+                && int.TryParse(message.AsSpan(start, 3), out var code)
+                && code is >= 100 and <= 599
+                && code != 101)
+            {
+                return code;
             }
         }
 

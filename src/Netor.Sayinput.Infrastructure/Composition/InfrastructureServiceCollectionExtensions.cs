@@ -120,7 +120,8 @@ public static class InfrastructureServiceCollectionExtensions
                     ? sp.GetRequiredService<InProcessInferencePair>().Asr
                     : null,
                 time: null,
-                preview: options.Asr.StreamingPreview ? sp.GetService<ITranscriptionPreviewSink>() : null));
+                preview: options.Asr.StreamingPreview ? sp.GetService<ITranscriptionPreviewSink>() : null,
+                asr: options.Asr));
         }
         else
         {

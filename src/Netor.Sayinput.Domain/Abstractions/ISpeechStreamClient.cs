@@ -66,6 +66,37 @@ public sealed record SpeechSessionOptions
     public IReadOnlyList<string>? Hotwords { get; init; }
 
     public string? Persona { get; init; }
+
+    /// <summary>
+    /// 主进程配置里的语言标识映射到供应商协议值。
+    /// <para>
+    /// <c>Auto</c> 必须映射成 <c>auto</c> 并原样下传：供应商用它表示「不提示语种」
+    /// （qianwen 的 <c>HasLanguageHint</c> 就靠这个语义决定上不上送 language 字段）。
+    /// 把未知值原样转小写而不是默认成 <c>zh</c>：写死中文会让设置里的语言选择变成假开关。
+    /// </para>
+    /// </summary>
+    public static string NormalizeLanguage(string? language)
+    {
+        if (string.IsNullOrWhiteSpace(language))
+        {
+            return "zh";
+        }
+
+        var trimmed = language.Trim();
+        if (trimmed.Equals("Chinese", StringComparison.OrdinalIgnoreCase))
+        {
+            return "zh";
+        }
+
+        if (trimmed.Equals("English", StringComparison.OrdinalIgnoreCase))
+        {
+            return "en";
+        }
+
+        return trimmed.Equals("Auto", StringComparison.OrdinalIgnoreCase)
+            ? "auto"
+            : trimmed.ToLowerInvariant();
+    }
 }
 
 /// <summary>下行事件（03 §5）。<c>Pong</c> 与 <c>ProcessState</c> 由客户端内部消化，不进事件流。</summary>

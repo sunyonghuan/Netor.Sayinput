@@ -29,6 +29,12 @@ internal sealed partial class QianwenAsrClient : IAsyncDisposable
     private Task? _receiveLoop;
     private int _disposed;
 
+    /// <summary>
+    /// 是否已上报过「夹在 <c>result-generated</c> 里的错误」。上游会逐帧重复同一个原因，
+    /// 只报第一次，避免把界面与日志刷满。见 <c>QianwenAsrClient.Events.cs</c> 的 <c>PublishInlineError</c>。
+    /// </summary>
+    private int _inlineErrorReported;
+
     /// <summary>会话内上游事件；连接断开后通道以 <see cref="QianwenEventKind.Disconnected"/> 收尾。</summary>
     public ChannelReader<QianwenEvent> Events => _events.Reader;
 

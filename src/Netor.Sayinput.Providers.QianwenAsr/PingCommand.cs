@@ -5,8 +5,8 @@ using Netor.Sayinput.Domain.Speech;
 namespace Netor.Sayinput.Providers.QianwenAsr;
 
 /// <summary>
-/// CLI 命令 <c>ping</c>：用当前配置真实建连一次（run-task 到 task-started）并立即收尾，
-/// 验证地址、密钥与模型可用。stdout 只输出单行结果 JSON（05 §6.3），日志走 stderr，退出码按 05 §6.5。
+/// CLI 命令 <c>ping</c>：用当前配置真实跑一轮「建连 → 送音频 → 收尾 → 拿 task-finished」，
+/// 验证地址、密钥、模型与上行通路可用。stdout 只输出单行结果 JSON（05 §6.3），日志走 stderr，退出码按 05 §6.5。
 /// </summary>
 internal static class PingCommand
 {
@@ -14,6 +14,16 @@ internal static class PingCommand
     private const int ExitConfigInvalid = 1;
     private const int ExitArgument = 2;
     private const int ExitNetwork = 4;
+
+    /// <summary>
+    /// 测试用的静音帧数（5 × 40 ms = 200 ms）。
+    /// <para>
+    /// 不能用真实语音（测试连接不应依赖麦克风），又必须真的推送音频：
+    /// 实测有些模型能把 <c>run-task</c> 走到 <c>task-started</c>，却在收到音频帧后才逐帧报错，
+    /// 只测到握手就宣布成功等于给用户一个假绿灯。
+    /// </para>
+    /// </summary>
+    private const int PingSilenceFrames = 5;
 
     public static async Task<int> RunAsync(string[] args)
     {
@@ -37,14 +47,50 @@ internal static class PingCommand
         try
         {
             await using var client = new QianwenAsrClient();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             await client.ConnectAsync(config, hotwords: null, timeout.Token).ConfigureAwait(false);
+
+            // 只建连到 task-started 就宣布成功是个语义陷阱：实测 qwen3-asr-flash-realtime
+            // 能连上、task-started 也回，但一送音频就逐帧回 invalid_value，全程没有一句文本。
+            // 设置页「测试连接」因此报“成功”，用户去说话却每句都收到“这句没听清”。
+            // 这里补送一小段静音并走完 finish-task，至少验证「上行音频 → 收尾 → task-finished」
+            // 整条通路是通的。
+            var silence = new byte[SpeechFrameType.AudioChunkBytes];
+            for (var i = 0; i < PingSilenceFrames; i++)
+            {
+                await client.SendAudioAsync(silence, timeout.Token).ConfigureAwait(false);
+            }
+
+            await client.FinishAsync(timeout.Token).ConfigureAwait(false);
+
+            // 服务端会先回 task-finished；出错则回 task-failed，或把错误夹在 result-generated 里。
+            // 两种都必须算失败，否则测试连接又把不可用的模型报成可用。
+            string? upstreamError = null;
+            await foreach (var evt in client.Events.ReadAllAsync(timeout.Token).ConfigureAwait(false))
+            {
+                if (evt.Kind == QianwenEventKind.Error)
+                {
+                    upstreamError = evt.Text;
+                    break;
+                }
+
+                if (evt.Kind is QianwenEventKind.Finished or QianwenEventKind.Disconnected)
+                {
+                    break;
+                }
+            }
+
+            if (upstreamError is not null)
+            {
+                throw new QianwenUpstreamException(SpeechErrorCode.ProviderConfigInvalid, upstreamError);
+            }
+
             await client.CloseAsync().ConfigureAwait(false);
 
             stopwatch.Stop();
             WriteResult(
                 ok: true,
-                message: "连接成功，识别任务启动耗时 " + (int)stopwatch.Elapsed.TotalMilliseconds + " ms",
+                message: "连接成功，已完整收发一轮音频，耗时 " + (int)stopwatch.Elapsed.TotalMilliseconds + " ms",
                 data: new QianwenCommandData
                 {
                     LatencyMs = (int)stopwatch.Elapsed.TotalMilliseconds,
@@ -65,6 +111,9 @@ internal static class PingCommand
         }
     }
 
+    /// <summary>
+    /// 失败收尾：先写结果 JSON，再按 03 §5.7 把错误码换成退出码。
+    /// </summary>
     private static int Fail(int code, string message)
     {
         WriteResult(ok: false, message: message, data: null);

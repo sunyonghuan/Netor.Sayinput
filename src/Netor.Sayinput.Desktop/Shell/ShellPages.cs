@@ -88,6 +88,14 @@ public static class ShellPages
             return "线上服务响应超时，请检查网络后再说一遍。";
         }
 
+        // 鉴权失败与「连不上」必须分开说：前者去改密钥，后者去查网络。
+        // 回归背景：握手 401 曾被映射成 1001，文案提示「检查地址、网络或代理」，
+        // 实际原因是 API Key 漏了 sk-ws- 前缀，用户照提示排查了半天也查不到。
+        if (detail.Contains("鉴权失败", StringComparison.Ordinal))
+        {
+            return "线上服务说密钥不对，请检查 API Key 是否完整（含前缀）且没有添多余字符。";
+        }
+
         if (detail.Contains("无法连接", StringComparison.Ordinal) || detail.Contains("连接失败", StringComparison.Ordinal))
         {
             return "连不上线上服务，请检查地址、网络或代理设置。";

@@ -99,6 +99,21 @@ public sealed class ShellPagesOutputHintTests
     }
 
     [TestMethod]
+    public void 鉴权失败与连不上给出不同排查方向()
+    {
+        // 回归背景：握手 401 曾被映射成 1001，面板提示「检查地址、网络或代理」，
+        // 而真实原因是 API Key 漏了 sk-ws- 前缀。两条文案必须能分开，否则修的方向就是错的。
+        var auth = ShellPages.FriendlyEngineError("AsrInferenceException: 语音服务鉴权失败，请检查 API Key");
+        var connect = ShellPages.FriendlyEngineError("AsrInferenceException: 无法连接语音服务");
+
+        Assert.AreNotEqual(auth, connect);
+        StringAssert.Contains(auth, "密钥");
+        Assert.IsFalse(auth.Contains("网络", StringComparison.Ordinal), "鉴权失败不该让用户去查网络");
+        Assert.IsFalse(auth.Contains("日志", StringComparison.Ordinal), "已知原因不该只丢一句看日志");
+        StringAssert.Contains(connect, "网络");
+    }
+
+    [TestMethod]
     public void 未知引擎原因只引导看日志且不泄露类型名()
     {
         var friendly = ShellPages.FriendlyEngineError("AsrLoadException: 找不到显卡 Vulkan1。");

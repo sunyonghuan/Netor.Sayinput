@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Application.Services;
+using Netor.Sayinput.Application.Speech;
 using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Domain.Events;
 using Netor.Sayinput.Domain.Logic;
@@ -34,20 +35,35 @@ public sealed partial class PipelineEffectExecutor
     }
 
     /// <summary>
-    /// 按下进入 Listening 时开会话。不可流式时什么也不做，
-    /// 音频照旧走 VAD → 整段转写，与引入 L2 之前完全一致（AC-8）。
+    /// 进入 Listening 时开会话，但**只对「按住说话」这一路**。
     /// <para>
-    /// 进入 Listening 就是「人开始说话了」的那一刻：握手（实测约 1.8 s）与说话并行，
-    /// 这就是 L2 相对 L1 的全部差别（语音识别/策划/03 §4）。
-    /// 模型预热完成才进 Listening，所以 Warming 阶段不会白建一条连接。
+    /// 会话唯一的收尾点是 <see cref="HandleStreamingAsync"/> 里的松手封口，而唤醒态永远不会有这个事件：
+    /// 开了会话就封不了口，VAD 段会被 <see cref="PipelineHostedService"/> 持续拦下暂存，
+    /// 文本既不上屏也不落缓冲，表现为彻底静默（语音识别/策划/02 §2）。
+    /// 因此唤醒路径不开流式，音频照旧走 VAD → 整段转写、逐句出字。
+    /// </para>
+    /// <para>
+    /// 不可流式（进程内推理、未声明 streaming、子进程未就绪）时同样什么也不做。
     /// </para>
     /// </summary>
     private void StartStreaming(TransitionResult result, PipelineEvent source)
     {
-        if (_streaming is null
-            || result.Next != AppState.Listening
-            || source is not (PttPressedEvent or WarmupCompletedEvent))
+        if (_streaming is null)
         {
+            return;
+        }
+
+        // 判定集中在 StreamingSessionGate：只有「按住说话」这一路有封口时机。
+        if (!StreamingSessionGate.ShouldStart(source, _machine.WarmupSourceKind, result.Next))
+        {
+            if (result.Next == AppState.Listening)
+            {
+                // 日志保持英文：服务层的中文字面量要走资源，架构测试会拦（UiTextTests）。
+                _logger.LogInformation(
+                    "[Executor] Skip streaming session: {Source} has no seal point, fallback to segment transcription",
+                    source.GetType().Name);
+            }
+
             return;
         }
 

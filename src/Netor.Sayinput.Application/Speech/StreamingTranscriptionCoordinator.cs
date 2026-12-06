@@ -37,7 +37,6 @@ public sealed class StreamingTranscriptionCoordinator : IStreamingTranscriptionC
         ILogger<StreamingTranscriptionCoordinator>? logger = null)
     {
         _source = source;
-        _source = source;
         _options = options ?? throw new ArgumentNullException(nameof(options));
         // 关掉预览时直接不持有 Sink：会话照常推流、终稿照常落缓冲，只是不上屏草稿。
         // 比在每个 Publish 前面加判断少一处漏写的机会。
@@ -101,12 +100,13 @@ public sealed class StreamingTranscriptionCoordinator : IStreamingTranscriptionC
         }
 
         // StartAsync 内部只起泵任务，不 await 握手；这里不等待，用户按下的第一秒照常录音。
-        var options = new SpeechSessionOptions
+        var sessionOptions = new SpeechSessionOptions
         {
-            Language = "zh",
+            // 语言取用户配置而不是写死：写死 zh 会让设置里的语言选择永远是假的。
+            Language = SpeechSessionOptions.NormalizeLanguage(_options.Asr.Language),
             Hotwords = SplitHotwords(biasContext),
         };
-        _ = session.StartAsync(options, CancellationToken.None);
+        _ = session.StartAsync(sessionOptions, CancellationToken.None);
         _logger.LogInformation("[Streaming] 流式会话已开启");
         return true;
     }

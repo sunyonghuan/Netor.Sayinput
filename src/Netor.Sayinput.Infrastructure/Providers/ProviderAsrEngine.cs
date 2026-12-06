@@ -20,6 +20,7 @@ public sealed partial class ProviderAsrEngine : IAsrEngine
     private readonly ISpeechStreamClient _stream;
     private readonly IAsrEngine? _fallback;
     private readonly ITranscriptionPreviewSink? _preview;
+    private readonly AsrOptions? _asr;
     private readonly ILogger<ProviderAsrEngine> _logger;
     private readonly TimeProvider _time;
 
@@ -44,7 +45,8 @@ public sealed partial class ProviderAsrEngine : IAsrEngine
         ILogger<ProviderAsrEngine> logger,
         IAsrEngine? fallback = null,
         TimeProvider? time = null,
-        ITranscriptionPreviewSink? preview = null)
+        ITranscriptionPreviewSink? preview = null,
+        AsrOptions? asr = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(stream);
@@ -55,6 +57,7 @@ public sealed partial class ProviderAsrEngine : IAsrEngine
         _fallback = fallback;
         _time = time ?? TimeProvider.System;
         _preview = preview;
+        _asr = asr;
     }
 
     /// <summary>当前是否在用进程内推理兜底。</summary>
@@ -158,7 +161,8 @@ public sealed partial class ProviderAsrEngine : IAsrEngine
         var provider = _registry.Active(ProviderSlot.Asr);
         var options = new SpeechSessionOptions
         {
-            Language = "zh",
+            // 语言取用户配置：写死 zh 会让设置里的语言选择变成假开关（语音识别/策划/02 §5.3）。
+            Language = SpeechSessionOptions.NormalizeLanguage(_asr?.Language),
             Hotwords = SplitHotwords(biasContext),
         };
         // 预览是否开启只看 manifest 声明，不按 providerId 分支（硬约束 3、FR-ASR-13）。

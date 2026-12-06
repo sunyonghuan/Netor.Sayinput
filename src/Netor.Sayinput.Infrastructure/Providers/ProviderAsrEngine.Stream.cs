@@ -35,6 +35,10 @@ public sealed partial class ProviderAsrEngine : IStreamingAsrSource
     /// <summary>
     /// 开一条新会话。构造时不建连，由调用方先 <see cref="IStreamingAsrSession.Push"/> 缓存音频，
     /// 再 <see cref="IStreamingAsrSession.StartAsync"/> 等握手——这样按下的第一秒不会因为等建连而丢。
+    /// <para>
+    /// 会话参数（语言、热词）不从这里传入：<see cref="IStreamingAsrSession.StartAsync"/> 才是参数的传递点，
+    /// 在工厂方法上再加一份只会多出一个可能与前者不一致的入口。
+    /// </para>
     /// </summary>
     /// <exception cref="InvalidOperationException">当前不可流式，调用方应先看 <see cref="CanStream"/>。</exception>
     public IStreamingAsrSession CreateSession()
@@ -53,13 +57,4 @@ public sealed partial class ProviderAsrEngine : IStreamingAsrSource
 
         return new ProviderStreamingSession(_stream, provider, _logger);
     }
-
-    /// <summary>
-    /// 流式会话的会话参数：与整段转写一致的语言与热词，保证同一段话两条路径给出的偏置相同。
-    /// </summary>
-    internal SpeechSessionOptions BuildStreamOptions(string biasContext) => new()
-    {
-        Language = "zh",
-        Hotwords = SplitHotwords(biasContext),
-    };
 }

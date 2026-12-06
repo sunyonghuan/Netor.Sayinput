@@ -81,7 +81,9 @@ public sealed class PipelineHostedService
             && !ShouldDropDeferred(held))
         {
             // 日志保持英文：服务层的中文字面量要走资源，架构测试会拦（UiTextTests）。
-            _logger.LogDebug(
+            // 用 INFO 而不是 Debug：这一行是「本段被拦下了」的唯一证据，默认级别看不到时，
+            // 排查现场会呈现「日志干净、但一个字都没出」，曾因此把静默缺陷误判成模型问题。
+            _logger.LogInformation(
                 "[Pipeline] Holding VAD segment {Seconds:0.00}s while streaming",
                 held.Segment.DurationSeconds);
             _streaming.HoldSegment(held.Segment);

@@ -18,10 +18,32 @@ public static class QianwenModels
     public const string Streaming = "qwen-audio-3.1-asr-flash-streaming";
 
     /// <summary>内置候选：推荐项在前，其余保持文档顺序。</summary>
+    /// <remarks>
+    /// 2026-12-06 实测（同一段 6.44 s 中文语音、同一把 Key、实时节奏推流）：
+    /// <list type="bullet">
+    /// <item><c>qwen-audio-3.1-asr-flash-message</c>：15 条快照 + 1 条终稿，文本正确。</item>
+    /// <item><c>qwen-audio-3.1-asr-flash-streaming</c>：9 条快照 + 1 条终稿，文本正确。</item>
+    /// </list>
+    /// 早先还列过 <c>qwen3-asr-flash-realtime</c> / <c>qwen3-asr-flash</c>，两者实测都不通，
+    /// 已移入 <see cref="UnsupportedModels"/>：前者走 OpenAI Realtime 协议，配到本接口后
+    /// 每个音频帧都回 <c>invalid_value</c>；后者直接回 1007 模型不可用。
+    /// </remarks>
     private static readonly string[] Candidates =
     [
         Recommended,
         Streaming,
+    ];
+
+    /// <summary>
+    /// 实测在本接口上不可用的具体模型 ID（不是前缀族，是逐个确认过的完整 ID）。
+    /// <para>
+    /// 这两个比 <see cref="UnsupportedPrefixes"/> 更阴险：<c>ping</c> 能连上、<c>task-started</c> 也回，
+    /// 只有真正送音频才暴露。用户照「测试连接成功」去用，每句都收到「这句没听清」。
+    /// 所以在配置校验阶段就拦下来，而不是等用户说完一句话才报错。
+    /// </para>
+    /// </summary>
+    private static readonly string[] UnsupportedModels =
+    [
         "qwen3-asr-flash-realtime",
         "qwen3-asr-flash",
     ];
@@ -40,7 +62,8 @@ public static class QianwenModels
     /// <summary>是否属于已知不兼容本接口的模型族。</summary>
     public static bool IsKnownUnsupported(string model) =>
         !string.IsNullOrWhiteSpace(model)
-        && UnsupportedPrefixes.Any(prefix => model.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        && (UnsupportedPrefixes.Any(prefix => model.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            || UnsupportedModels.Any(id => string.Equals(id, model, StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>是否推荐模型。</summary>
     public static bool IsRecommended(string model) =>

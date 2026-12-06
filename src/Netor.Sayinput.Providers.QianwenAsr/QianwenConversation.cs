@@ -183,10 +183,17 @@ internal sealed class QianwenConversation : IAsyncDisposable
                 return;
 
             case QianwenEventKind.Error:
+                // 用 ProviderConfigInvalid 而不是 UpstreamClosed：实测这类错误只有一个来源——
+                // 模型 ID 或识别参数不被服务端接受（例如把 OpenAI Realtime 协议的模型配到本接口），
+                // 让用户去查网络或重试永远查不出来。
                 await _writer.WriteFailedAsync(
-                    SpeechErrorCode.UpstreamClosed,
-                    string.IsNullOrWhiteSpace(upstream.Text) ? "语音服务中断" : upstream.Text,
+                    SpeechErrorCode.ProviderConfigInvalid,
+                    string.IsNullOrWhiteSpace(upstream.Text) ? "语音服务不接受本次识别请求" : upstream.Text,
                     cancellationToken).ConfigureAwait(false);
+
+                // 已经确认这轮不可能再有文本，立即取消收尾等待：
+                // 不置位就要空转到 WaitForFinishedAsync 的预算上限，用户干等二十多秒才看到提示。
+                _finished.TrySetResult();
                 return;
 
             case QianwenEventKind.Disconnected:
