@@ -103,5 +103,17 @@ public sealed class X11WorkspaceTests
         Assert.AreEqual(dataStart + (4 * pointer), Offset(type, nameof(X11Workspace.XClientMessageEvent.Data4)));
     }
 
+    [TestMethod]
+    public void 顶层状态的原子名逐字符合_EWMH()
+    {
+        // 原子名写错一个字符，XInternAtom(onlyIfExists: 1) 就返回 0，整条消息静默不发，
+        // 而真机上的表现只是“面板还是被盖住”——从现象反推不到是名字写错。
+        // 先取到局部变量：MSTEST0032 会把两个常量的断言当成“条件恒真”并报错，
+        // 而这里恰恰要锁的就是那个字面量，不能为了绕开分析器而改成别的东西。
+        string actual = X11Workspace.NetWmStateAbove;
+
+        Assert.AreEqual("_NET_WM_STATE_ABOVE", actual);
+    }
+
     private static int Offset(Type type, string field) => checked((int)Marshal.OffsetOf(type, field));
 }

@@ -25,6 +25,11 @@ internal static partial class WindowChrome
 
         var style = GetWindowLongPtr(handle, ExtendedStyle);
         _ = SetWindowLongPtr(handle, ExtendedStyle, style | NoActivate | ToolWindow);
+
+        // 改完扩展样式必须立刻把窗口压回置顶层，并带上 SWP_FRAMECHANGED 让新样式生效。
+        // 少了这一步，系统在重算边框时会把 Z 序打回普通层，XAML 里的 Topmost="True" 就此作废，
+        // 表现为「面板一出来在最前，点一下别的置顶窗口就被压住」。
+        EnsureTopmost(window, frameChanged: true);
     }
 
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]

@@ -22,6 +22,7 @@ namespace Netor.Sayinput.Desktop.Views;
 public partial class OverlayWindow : Window
 {
     private readonly DispatcherTimer _timer;
+    private readonly TopmostKeeper _topmost = new();
     private readonly DateTime _started = DateTime.UtcNow;
     private FrameCadence _pace = FrameCadence.Full;
     private bool _dragging;
@@ -136,6 +137,13 @@ public partial class OverlayWindow : Window
             // 胶囊是设置与退出的唯一可信入口，因此只跟悬浮界面开关走。
             // 面板现在长在它上方，不再抢占它的位置，两者可以同时可见。
             IsVisible = PanelVisibility.ShouldShowCapsule(viewModel.Settings.Draft.OverlayEnabled);
+            // 与面板同一理由：Topmost 只在设置那一刻生效，同层窗口会把胶囊压下去。
+            // 胶囊是设置与退出的唯一可信入口，被盖住等于功能消失，所以也定期重申（仅 Windows 有实际动作）。
+            if (IsVisible && _topmost.TryTake(seconds))
+            {
+                WindowChrome.EnsureTopmost(this);
+            }
+
             FrameAdvanced?.Invoke(this, seconds);
         }
 

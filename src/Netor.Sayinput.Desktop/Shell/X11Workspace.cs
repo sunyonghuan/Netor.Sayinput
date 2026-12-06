@@ -59,6 +59,13 @@ internal static partial class X11Workspace
     private const string NetWmStateSticky = "_NET_WM_STATE_STICKY";
 
     /// <summary>
+    /// 「始终在其他窗口之上」。与 <c>Topmost</c> 的区别：EWMH 里这是一条<b>状态</b>，
+    /// 窗口管理器收到后长期维护，不需要客户端周期性重申——这与 Windows 相反。
+    /// 不这么发的话，X11 下顶层语义只靠 Avalonia 的属性，而同层窗口一旦被激活就会把面板压下去。
+    /// </summary>
+    internal const string NetWmStateAbove = "_NET_WM_STATE_ABOVE";
+
+    /// <summary>
     /// 在窗口已经 map 之后调用（<c>Opened</c>）：
     /// 发归属与粘性两条消息；若策略是跟随，则把窗口登记进跟随列表并立刻对齐到当前桌面。
     /// </summary>
@@ -96,6 +103,7 @@ internal static partial class X11Workspace
             var desktopAtom = XInternAtom(display, NetWmDesktop, onlyIfExists: 1);
             var stateAtom = XInternAtom(display, NetWmState, onlyIfExists: 1);
             var stickyAtom = XInternAtom(display, NetWmStateSticky, onlyIfExists: 1);
+            var aboveAtom = XInternAtom(display, NetWmStateAbove, onlyIfExists: 1);
 
             if (desktopAtom == 0)
             {
@@ -115,6 +123,13 @@ internal static partial class X11Workspace
                 {
                     SendStickyMessage(display, root, xid, stateAtom, stickyAtom);
                 }
+            }
+
+            // 3) 层级：与桌面归属无关，所以不放在 ShouldRequestSticky 里。
+            //    窗口管理器采纳后窗口就长期处于顶层，无需像 Windows 那样每 0.5 s 重申。
+            if (stateAtom != 0 && aboveAtom != 0)
+            {
+                SendAboveMessage(display, root, xid, stateAtom, aboveAtom);
             }
 
             _ = XFlush(display);
@@ -169,6 +184,17 @@ internal static partial class X11Workspace
         var message = CreateClientMessage(xid, stateAtom);
         message.Data0 = NetWmStateAdd;
         message.Data1 = stickyAtom;
+        message.Data2 = 0;
+        message.Data3 = SourceApplication;
+        _ = XSendEvent(display, root, propagate: 0, WmEventMask, ref message);
+    }
+
+    /// <summary>请求给窗口加上 <c>_NET_WM_STATE_ABOVE</c>：始终在其他窗口之上。</summary>
+    private static void SendAboveMessage(nint display, nint root, nint xid, nint stateAtom, nint aboveAtom)
+    {
+        var message = CreateClientMessage(xid, stateAtom);
+        message.Data0 = NetWmStateAdd;
+        message.Data1 = aboveAtom;
         message.Data2 = 0;
         message.Data3 = SourceApplication;
         _ = XSendEvent(display, root, propagate: 0, WmEventMask, ref message);

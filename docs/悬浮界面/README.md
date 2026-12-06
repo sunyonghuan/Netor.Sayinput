@@ -30,6 +30,7 @@
 - 面板是否显示的判据集中在 `Shell/PanelVisibility.cs`，与胶囊互斥关系统一按「面板真的在显示」判定；胶囊有右键菜单作为托盘不可用时的备用入口。
 - 待机动效已按 A1 方案重做（圆环外移 + 错峰双波纹 + 内圆描边半透明），用户已确认可见。
 - Linux **虚拟桌面**（非物理多显示器）下的跨桌面：muffin 不采纳任何运行期粘性请求（`_NET_WM_DESKTOP=0xFFFFFFFF` 与 `_NET_WM_STATE_STICKY` 均被静默忽略，`xdotool` / `wmctrl` 同样无效），只接受具体桌面号。故默认策略为**跟随当前桌面**：每 400 ms 读 `_NET_CURRENT_DESKTOP` 并把窗口搬过去；支持粘性的 WM 仍走原路。真机已验证 4 个桌面均可见（含像素取证）——参见 [策划 02](策划/02-Linux窗口跨工作区.md) 与 [本轮记录](记录/2026-12-06-X11跨桌面改为跟随当前桌面.md)。Wayland 明确不支持。
+- 面板与胶囊的层级：`Topmost` 只在设置那一刻生效，且 `ApplyFloating` 改扩展样式会让 Z 序回落普通层。Windows 现按 0.5 s 周期重申 `SetWindowPos(HWND_TOPMOST)`（`SWP_NOACTIVATE`，不抢焦点）；X11 补发 `_NET_WM_STATE_ABOVE`（窗口管理器长期维护，发一次即可）；macOS 未做——参见 [策划 03](策划/03-悬浮窗置顶重申.md)。真机目视待做。
 
 ## 维护规则
 

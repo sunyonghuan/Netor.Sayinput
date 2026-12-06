@@ -24,6 +24,7 @@ namespace Netor.Sayinput.Desktop.Views;
 public partial class PanelWindow : Window
 {
     private readonly ScaleTransform _glassScale = new();
+    private readonly TopmostKeeper _topmost = new();
     private readonly TranslateTransform _glassShift = new();
     private readonly ScaleTransform _dividerScale = new(0.5, 1);
     private readonly ActionButton[] _mainActions;
@@ -120,6 +121,23 @@ public partial class PanelWindow : Window
         if (!show)
         {
             HasCustomPosition = false;
+            // 隐藏后重置：下次弹出时第一帧就要重新断言一次置顶，不能等上一个间隔走完。
+            _topmost.Reset();
+        }
+
+        // 置顶重申（仅 Windows 有实际动作，其他平台是空实现）。
+        //
+        // 判 IsVisible 而不是光看 show：本帧才把 IsVisible 置 true（“show && !_wasVisible”分支在后面），
+        // 那一帧对尚未映射的窗口调 SetWindowPos 是空操作，却会把节流计数吃掉——
+        // 结果就是弹出后要等满 0.5 s 才会真正断言一次。加 IsVisible 后推迟一帧（~16 ms），
+        // 弹出那一帧的置顶由 XAML 的 Topmost 与 Opened 里的 ApplyFloating 负责，不留空挡。
+        //
+        // 为什么要重申：改扩展样式会让 Z 序回落，而同层的其他置顶窗口（后启动的、
+        // 被用户手动“保持在其他窗口前面”的）也会把面板压下去，平台层又没有“我被盖住了”
+        // 这种事件可监听。原因详述见 WindowChrome.Topmost.cs。
+        if (show && IsVisible && _topmost.TryTake(seconds))
+        {
+            WindowChrome.EnsureTopmost(this);
         }
 
         ApplyPalette(viewModel);
