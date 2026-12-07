@@ -3,7 +3,7 @@
 面向**编写 provider 子进程的人**（可为本仓库之外、可用任意语言实现的第三方）。本目录是 provider 接入契约的唯一依据，口径是**主进程当前的真实行为**，不是设计意图。
 
 ## 1. 接入模型
-
+主进程不认识任何供应商协议。听写 Provider 按 `speechs/<id>/manifest.json` 拉起并读写 ASR stdio v2；助理实时 Provider 使用独立的 [realtime 双工协议 v1](./05-realtime双工协议.md)，二者共享发现与 CLI 边界，不共享会话生命周期。
 主进程不认识任何供应商协议，它只做一件事：按 `speechs/<id>/manifest.json` 找到当前平台的可执行文件，把它当子进程拉起来，然后读写它的 `stdin` / `stdout`。
 
 ```mermaid
@@ -41,10 +41,12 @@ flowchart LR
 | [02-manifest规范](./02-manifest规范.md) | manifest 全部字段、取值、校验规则、完整示例 | 写 manifest |
 | [03-stdio帧协议](./03-stdio帧协议.md) | 帧格式、帧类型、载荷、时序、状态机、背压、进程生命周期、最小骨架 | 写 serve 循环 |
 | [04-命令行与配置](./04-命令行与配置.md) | CLI 模式契约、stdout/stderr/退出码、`config.json` | 写 CLI 命令与配置加载 |
+| [05-realtime双工协议](./05-realtime双工协议.md) | 助理模式的独立实时会话标识、双向音频、字幕、工具、播放回执、挂断和 realtime IPC v1 | 写实时 Provider；不改变 ASR v2 |
 
-阅读顺序：01 → 02 → 03 → 04。只想核实某个字段取值时，直接查 02 的字段表。
+实时 Provider 先读 05，再按相同发现、manifest、CLI 和配置边界实施；03 仅适用于听写 ASR。本文其余“协议速查”和“当前真实行为”描述的是 ASR v2，不能当作 realtime 已实现行为。
+阅读顺序：01 → 02 → 03 → 04，实时 Provider 加读 05。只想核实某个字段取值时，直接查 02 的字段表。
 
-**可跳读**：只想把现成 provider 跑起来，看 01 §1.1 与 01 §3 就够；从零写一个则需要 02 + 03 全篇。
+**可跳读**：只想把现成 provider 跑起来，看 01 §1.1 与 01 §3 就够；从零写一个则需要 02 + 03 全篇；写实时 Provider 则以 05 为主。
 
 ## 4. 协议速查
 
