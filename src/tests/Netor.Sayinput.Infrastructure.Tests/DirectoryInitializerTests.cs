@@ -35,7 +35,7 @@ public sealed class DirectoryInitializerTests
 
         initializer.EnsureInitialized();
 
-        foreach (var sub in new[] { "logs", "history", "audio", "tts-cache", "updates" })
+        foreach (var sub in new[] { "logs", "history", "audio", "tts-cache", "updates", "providers" })
         {
             Assert.IsTrue(Directory.Exists(Path.Combine(_userData, sub)), $"{sub} 目录应被创建");
         }
@@ -76,5 +76,16 @@ public sealed class DirectoryInitializerTests
         initializer.EnsureInitialized();
 
         Assert.IsTrue(Directory.Exists(_userData));
+    }
+
+    [TestMethod]
+    public void EnsureInitialized_ShouldExposeWritableDataDirectory()
+    {
+        var initializer = new DirectoryInitializer(_install, _userData, NullLogger<DirectoryInitializer>.Instance);
+
+        initializer.EnsureInitialized();
+
+        Assert.IsTrue(initializer.IsWritable);
+        Assert.IsFalse(File.Exists(Path.Combine(_userData, ".write-probe")));
     }
 }

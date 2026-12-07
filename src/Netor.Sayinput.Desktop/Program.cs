@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using Avalonia;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Netor.Sayinput.Desktop.Composition;
 using Netor.Sayinput.Desktop.Shell;
@@ -29,16 +31,21 @@ public static class Program
         if (CompositionRoot.TryRunDeviceProbe(args)) return;
 
         var install = AppContext.BaseDirectory;
-        UserDataDirectory = UserDataLocation.Current();
-        Directory.CreateDirectory(UserDataDirectory);
+        UserDataDirectory = UserDataLocation.Current(install);
         if (IsApplyUpdate(args, out var parentPid))
         {
             ApplyAndRelaunch(install, UserDataDirectory, parentPid);
             return;
         }
 
+        var migrationFailures = CompositionRoot.ImportLegacyData(UserDataDirectory);
         var options = LoadSettings(install, UserDataDirectory);
         Services = CompositionRoot.Build(options, install, UserDataDirectory);
+        if (migrationFailures > 0)
+        {
+            Services.GetRequiredService<ILoggerFactory>().CreateLogger("LegacyDataMigrator")
+                .LogWarning("旧用户数据迁移有 {FailureCount} 项失败，源目录已保留", migrationFailures);
+        }
         Host = CompositionRoot.CreateHost(Services, UserDataDirectory);
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }

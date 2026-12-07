@@ -8,7 +8,18 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <PlatformTarget>x64</PlatformTarget>
-      <Version>0.1.8</Version>
+    <Version>0.1.8</Version>
+  </PropertyGroup>
+
+  <!-- 生产工程默认开启裁剪/AOT 分析器（对应 04 §4.4、开发规范 04-界面实现/07 §7）。
+       目的：本仓自己的 IL2026/IL3050/IL30xx 在 dotnet build 阶段就报错，而不是拖到 AOT 发布才暴露。
+       排除规则：
+         - 测试工程（*.Tests）不参与 AOT 发布，且断言/反射代码天然触发 IL2026/IL2070，开启只会制造噪声。
+         - 用项目名后缀判断而不用 IsTestProject，因为 Directory.Build.props 早于项目文件导入，那时属性还不可见。
+       第三方程序集（如 LLamaSharp）的 ILC 警告不受此开关影响，由 scripts/release.ps1
+       对照 build/aot-warnings.txt 基线单独判定。 -->
+  <PropertyGroup Condition="!$(MSBuildProjectName.EndsWith('.Tests'))">
+    <IsAotCompatible Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0'))">true</IsAotCompatible>
   </PropertyGroup>
 
 </Project>

@@ -5,6 +5,7 @@
 ## 功能资料
 
 - [会话编排](./会话编排/README.md)
+- [AOT与ILC警告治理](./AOT与ILC警告治理/README.md)
 
 ## 维护规则
 

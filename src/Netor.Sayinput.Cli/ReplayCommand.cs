@@ -268,9 +268,7 @@ internal static class ReplayCommand
 
         result.WavPath = Path.GetFullPath(result.WavPath);
         result.InstallDirectory = Path.GetFullPath(result.InstallDirectory ?? AppContext.BaseDirectory);
-        result.UserDataDirectory = Path.GetFullPath(result.UserDataDirectory ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Sayinput"));
+        result.UserDataDirectory = Path.GetFullPath(result.UserDataDirectory ?? Path.Combine(result.InstallDirectory, "data"));
         return result;
     }
 

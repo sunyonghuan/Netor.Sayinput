@@ -19,6 +19,7 @@ using Netor.Sayinput.Infrastructure.Platform.Shell;
 using Netor.Sayinput.Infrastructure.Platform.Update;
 using Netor.Sayinput.Infrastructure.Providers;
 using Netor.Sayinput.Desktop.Settings;
+using Netor.Sayinput.Desktop.Shell;
 using Netor.Sayinput.Desktop.ViewModels;
 
 namespace Netor.Sayinput.Desktop.Composition;
@@ -28,6 +29,15 @@ namespace Netor.Sayinput.Desktop.Composition;
 /// </summary>
 public static class CompositionRoot
 {
+    internal static int ImportLegacyData(string dataDirectory)
+    {
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(UserDataLocation.EnvironmentVariable)))
+            return 0;
+
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return string.IsNullOrEmpty(local) ? 0 : LegacyDataMigrator.CopyIfNeeded(Path.Combine(local, "Sayinput"), dataDirectory);
+    }
+
     internal static bool TryRunDeviceProbe(string[] args)
     {
         if (args.Length != 2 || args[0] != Netor.Sayinput.Infrastructure.Inference.ComputeDeviceProbe.ProbeArgument) return false;

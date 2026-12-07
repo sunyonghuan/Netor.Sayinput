@@ -62,7 +62,7 @@ function Resolve-HostRid {
 function Get-ProviderProject([string] $id) {
     # 与 release.ps1 同一约定：连字符分段转 PascalCase。
     $suffix = (($id -split '-') | ForEach-Object { if ($_) { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) } }) -join ''
-    $csproj = Join-Path $Root "src/Netor.Sayinput.Providers.$suffix/Netor.Sayinput.Providers.$suffix.csproj"
+    $csproj = Join-Path $Root "src/providers/Netor.Sayinput.Providers.$suffix/Netor.Sayinput.Providers.$suffix.csproj"
     if (-not (Test-Path -LiteralPath $csproj)) { Fail "供应商 $id 的工程不存在：$csproj" }
     return $csproj
 }

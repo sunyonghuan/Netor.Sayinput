@@ -10,9 +10,9 @@
     <Project Path="tests/Netor.Sayinput.Desktop.Tests/Netor.Sayinput.Desktop.Tests.csproj" />
   </Folder>
   <Folder Name="/speechs/">
-    <Project Path="Netor.Sayinput.Providers.Echo/Netor.Sayinput.Providers.Echo.csproj" />
-    <Project Path="Netor.Sayinput.Providers.Mosslive/Netor.Sayinput.Providers.Mosslive.csproj" />
-    <Project Path="Netor.Sayinput.Providers.QianwenAsr/Netor.Sayinput.Providers.QianwenAsr.csproj" />
+    <Project Path="providers/Netor.Sayinput.Providers.Echo/Netor.Sayinput.Providers.Echo.csproj" />
+    <Project Path="providers/Netor.Sayinput.Providers.Mosslive/Netor.Sayinput.Providers.Mosslive.csproj" />
+    <Project Path="providers/Netor.Sayinput.Providers.QianwenAsr/Netor.Sayinput.Providers.QianwenAsr.csproj" />
   </Folder>
   <Project Path="Netor.Sayinput.Application/Netor.Sayinput.Application.csproj" />
   <Project Path="Netor.Sayinput.Cli/Netor.Sayinput.Cli.csproj" />

@@ -65,8 +65,27 @@
 | --- | --- |
 | 目标 RID | `win-x64`、`osx-x64`、`osx-arm64`、`linux-x64`、`linux-arm64` |
 | 发布模式 | Self-Contained + Native AOT |
-| 语义 | AOT 警告即失败，不允许压制 IL2026/IL3050 |
+| 本仓源码警告 | 编译/裁剪警告即失败，不允许压制 IL2026/IL3050 |
+| 第三方 ILC 警告 | 只允许 `build/aot-warnings.txt` 已登记条目；未登记即失败 |
 | 界面验证 | 每个 RID 至少跑一次「启动 → 打开设置 → 切换页 → 触发胶囊」 |
+
+### 7.1 警告的双层拦截
+
+| 阶段 | 机制 | 落点 |
+| --- | --- | --- |
+| 日常构建 | `IsAotCompatible=true` 开启裁剪/AOT 分析器，`TreatWarningsAsErrors` 直接报错 | `src/Directory.Build.props` |
+| AOT 发布 | 只放宽 `IlcTreatWarningsAsErrors`（不关总开关），再对照基线逐条判定 ILC 警告 | `scripts/release.ps1` 的 `Assert-OwnWarnings` / `Assert-AotWarnings` |
+
+为什么分两层：`IsAotCompatible` 只分析**本仓代码**，看不见被引用程序集内部；而 `ILC` 链分析会把第三方（如 LLamaSharp）内部的可疑调用也报出来。前者靠分析器当场拦，后者只能靠基线记账。
+
+### 7.2 第三方 ILC 警告基线的用法
+
+| 场景 | 做法 |
+| --- | --- |
+| 新增依赖或升级版本后出现新 ILC 警告 | 先查能否消除（换 API / 源码生成）；确实不可修才登记到 `build/aot-warnings.txt`，并写明「本仓为何不调用该路径」 |
+| 升级后基线条目不再触发 | 脚本会列出陈旧条目，确认后删除，不留作万能放行 |
+| 供应商子进程 | 不引用 LLamaSharp，实测零 ILC 警告，因此不适用基线，任何 ILC 警告即失败 |
+| 测试工程 | 不参与 AOT 发布，不开启分析器（断言与反射代码天然触发 IL 警告） |
 
 ## 8. 界面改动的自查
 

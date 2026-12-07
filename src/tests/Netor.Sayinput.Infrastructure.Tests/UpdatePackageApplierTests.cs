@@ -35,17 +35,22 @@ public sealed class UpdatePackageApplierTests
     }
 
     [TestMethod]
-    public void Apply_ShouldReplaceAppFilesAndSkipModels()
+    public void Apply_ShouldReplaceAppFilesAndSkipProtectedRoots()
     {
         var package = CreatePackage();
         WritePending(package, Sha256File.Compute(package));
         var applier = Create();
+        var data = Directory.CreateDirectory(Path.Combine(_install, "data")).FullName;
+        File.WriteAllText(Path.Combine(data, "config.json"), "user");
         var backupCalled = false;
 
         var result = applier.Apply(() => backupCalled = true);
 
         Assert.IsTrue(result.Succeeded, result.Detail);
         Assert.IsTrue(backupCalled);
+        Assert.AreEqual("user", File.ReadAllText(Path.Combine(data, "config.json")));
+        Assert.IsFalse(File.Exists(Path.Combine(data, "new.txt")));
+        Assert.IsFalse(Directory.Exists(Path.Combine(_updates, "backup", "9.9.9", "data")));
         Assert.AreEqual("new", File.ReadAllText(Path.Combine(_install, "app.txt")));
         Assert.IsFalse(File.Exists(Path.Combine(_install, "models", "secret.txt")));
         Assert.IsFalse(File.Exists(Path.Combine(_install, "updates", "nope.txt")));
@@ -80,6 +85,27 @@ public sealed class UpdatePackageApplierTests
         Assert.IsFalse(File.Exists(applier.AppliedPath));
     }
 
+    [TestMethod]
+    public void RollbackLast_ShouldIgnoreUserDataInLegacyBackupAndCreatedList()
+    {
+        var data = Directory.CreateDirectory(Path.Combine(_install, "data")).FullName;
+        File.WriteAllText(Path.Combine(data, "config.json"), "current");
+        File.WriteAllText(Path.Combine(data, "notes.txt"), "keep");
+        var backup = Path.Combine(_updates, "backup", "legacy");
+        Directory.CreateDirectory(Path.Combine(backup, "data"));
+        File.WriteAllText(Path.Combine(backup, "data", "config.json"), "stale");
+        var applied = new AppliedUpdate { BackupDirectory = backup, Created = ["data/notes.txt", "app.txt"] };
+        var applier = Create();
+        File.WriteAllText(applier.AppliedPath, JsonSerializer.Serialize(applied, PlatformJsonContext.Default.AppliedUpdate));
+
+        var result = applier.RollbackLast();
+
+        Assert.IsTrue(result.RolledBack, result.Detail);
+        Assert.AreEqual("current", File.ReadAllText(Path.Combine(data, "config.json")));
+        Assert.AreEqual("keep", File.ReadAllText(Path.Combine(data, "notes.txt")));
+        Assert.IsFalse(File.Exists(Path.Combine(_install, "app.txt")));
+    }
+
     private UpdatePackageApplier Create() =>
         new(_install, _updates, NullLogger.Instance);
 
@@ -88,6 +114,8 @@ public sealed class UpdatePackageApplierTests
         var package = Path.Combine(_updates, "incoming.pkg");
         using var zip = ZipFile.Open(package, ZipArchiveMode.Create);
         Write(zip, "app.txt", "new");
+        Write(zip, "data/config.json", "package");
+        Write(zip, "data/new.txt", "package");
         Write(zip, "models/secret.txt", "secret");
         Write(zip, "updates/nope.txt", "nope");
         return package;

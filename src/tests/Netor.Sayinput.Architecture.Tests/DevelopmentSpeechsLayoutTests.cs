@@ -66,7 +66,7 @@ public sealed class DevelopmentSpeechsLayoutTests
         {
             StringAssert.Contains(
                 script,
-                "src/Netor.Sayinput.Providers.$suffix/Netor.Sayinput.Providers.$suffix.csproj",
+                "src/providers/Netor.Sayinput.Providers.$suffix/Netor.Sayinput.Providers.$suffix.csproj",
                 "工程命名规则必须与 release.ps1 一致：id 的连字符分段转 PascalCase");
         }
 

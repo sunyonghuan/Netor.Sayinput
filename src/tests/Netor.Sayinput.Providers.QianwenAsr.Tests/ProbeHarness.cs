@@ -239,7 +239,7 @@ internal sealed class ProbeHarness : IAsyncDisposable
     }
 }
 
-/// <summary>定位被测子进程可执行体（<c>src/Netor.Sayinput.Providers.QianwenAsr/bin/&lt;cfg&gt;/net10.0/</c>）。</summary>
+/// <summary>定位被测子进程可执行体（<c>src/providers/Netor.Sayinput.Providers.QianwenAsr/bin/&lt;cfg&gt;/net10.0/</c>）。</summary>
 internal static class ProviderLocator
 {
     private static readonly string RepoRoot = FindRepoRoot();
@@ -256,6 +256,7 @@ internal static class ProviderLocator
         var path = Path.Combine(
             RepoRoot,
             "src",
+            "providers",
             "Netor.Sayinput.Providers.QianwenAsr",
             "bin",
             configuration,

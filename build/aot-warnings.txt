@@ -1,0 +1,34 @@
+# Native AOT / 裁剪警告基线（第三方程序集）
+#
+# 用途：发布脚本（scripts/release.ps1 的 Assert-AotWarnings）用它判定「哪些 ILC 警告已知且不可修」。
+# 命中本文件的警告放行并计数；未登记的 ILC 警告一律判定发布失败，不区分来源程序集。
+#
+# 为什么需要基线：LLamaSharp 0.30.0 是当前最新版，内部用无 JsonTypeInfo 的 JsonSerializer
+# 反序列化（MetadataOverride / TensorSplits 的 JSON 转换器），并读取 Assembly.Location。
+# 本仓不调用这些转换器与 JSON 持久化路径，代码上无法消除；升级到修复版本前只能显式记账。
+#
+# 格式（一行一条，空白分隔；# 开头为注释）：
+#   <警告码> <成员标识>   说明写在行尾亦可，脚本只读前两段
+# 成员标识取 ILC 警告正文里的成员全名前缀，去掉括号参数列表。
+# 脚本按「完整成员前缀匹配」判定，避免一条基线意外放行同名的其它重载。
+#
+# 维护规则：
+#   1. 只增不改：新增条目必须同时写明触发原因与本仓为何不调用该路径。
+#   2. 升级依赖后条目不再触发时，脚本会提示删除；确认后删除，不要留着当「万事放行」。
+#   3. 禁止用本文件掩盖本仓源码（src/ 下）产生的警告。
+
+# IL3000：单文件/AOT 下 Assembly.Location 恒为空串，LLamaSharp 用它兜底找本机库目录。
+# 我们始终通过 AppContext.BaseDirectory 与显式搜索目录提供库路径，不依赖这一兜底。
+IL3000 LLama.Native.NativeLibraryUtils.TryFindPath
+
+# IL2026/IL3050：TensorSplits 的 JSON 转换器用无上下文 JsonSerializer 读写 float[]。
+# 本仓不序列化 ModelParams（不保存/加载会话状态），该转换器不可达。
+IL2026 LLama.Abstractions.TensorSplitsCollectionConverter.Read
+IL3050 LLama.Abstractions.TensorSplitsCollectionConverter.Read
+IL2026 LLama.Abstractions.TensorSplitsCollectionConverter.Write
+IL3050 LLama.Abstractions.TensorSplitsCollectionConverter.Write
+
+# IL2026/IL3050：MetadataOverride 的 JSON 转换器用无上下文 JsonSerializer 读写键值对。
+# 同上：本仓不序列化 ModelParams，该转换器不可达。
+IL2026 LLama.Abstractions.MetadataOverrideConverter.Read
+IL3050 LLama.Abstractions.MetadataOverrideConverter.Read

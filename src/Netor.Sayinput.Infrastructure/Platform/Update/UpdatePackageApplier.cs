@@ -8,7 +8,7 @@ using Netor.Sayinput.Infrastructure.Platform.Config;
 namespace Netor.Sayinput.Infrastructure.Platform.Update;
 
 /// <summary>
-/// 把已校验的更新包覆盖到安装目录。跳过 models 和 updates。
+/// 把已校验的更新包覆盖到安装目录。跳过 data、models 和 updates。
 /// 覆盖前备份，任何失败都把备份拷回去，并删掉这次新建的文件。
 /// </summary>
 public sealed class UpdatePackageApplier
@@ -224,12 +224,12 @@ public sealed class UpdatePackageApplier
 
     private void Restore(string backupRoot, IReadOnlyList<string> backedUp, IReadOnlyList<string> created)
     {
-        foreach (var createdPath in created)
+        foreach (var createdPath in created.Where(UpdatePackageRules.IsSafeEntry))
         {
             TryDelete(Destination(UpdatePackageRules.Normalize(createdPath)));
         }
 
-        foreach (var backed in backedUp)
+        foreach (var backed in backedUp.Where(UpdatePackageRules.IsSafeEntry))
         {
             var relative = UpdatePackageRules.Normalize(backed);
             var backup = Path.Combine(backupRoot, relative.Replace('/', Path.DirectorySeparatorChar));

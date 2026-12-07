@@ -7,6 +7,7 @@ namespace Netor.Sayinput.Desktop.Tests;
 /// 不换数据目录，首启种子会被既有 config.json 挡住，验不出线上卷的默认值。
 /// </summary>
 [TestClass]
+[DoNotParallelize]
 public sealed class UserDataLocationTests
 {
     private const string DefaultDirectory = @"C:\fallback\Sayinput";
@@ -42,6 +43,22 @@ public sealed class UserDataLocationTests
         var absolute = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "sayinput-trim"));
 
         Assert.AreEqual(absolute, UserDataLocation.Resolve("  " + absolute + "  ", DefaultDirectory));
+    }
+
+    [TestMethod]
+    public void Current_WithoutOverride_ShouldUseDataDirectoryUnderInstall()
+    {
+        var install = Path.Combine(Path.GetTempPath(), "sayinput-portable");
+        var previous = Environment.GetEnvironmentVariable(UserDataLocation.EnvironmentVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(UserDataLocation.EnvironmentVariable, null);
+            Assert.AreEqual(Path.Combine(install, "data"), UserDataLocation.Current(install));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(UserDataLocation.EnvironmentVariable, previous);
+        }
     }
 
     [TestMethod]

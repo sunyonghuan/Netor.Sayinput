@@ -398,31 +398,91 @@ function Assert-TargetBinary([string]$exePath, [string]$rid) {
     }
 }
 
+function Read-AotWarningBaseline {
+    $path = Join-Path $Root 'build/aot-warnings.txt'
+    if (-not (Test-Path -LiteralPath $path)) {
+        Fail "缺少 AOT 警告基线 build/aot-warnings.txt，无法判定第三方 ILC 警告是否已知"
+    }
+
+    $entries = @()
+    foreach ($raw in [System.IO.File]::ReadAllLines($path)) {
+        $line = $raw.Trim()
+        if ($line -eq '' -or $line.StartsWith('#')) { continue }
+        $parts = $line -split '\s+'
+        if ($parts.Count -lt 2) { Fail "build/aot-warnings.txt 格式错误（应为「警告码 成员标识」）：$line" }
+        $entries += [pscustomobject]@{ Code = $parts[0]; Member = $parts[1] }
+    }
+    return $entries
+}
+
 function Assert-OwnWarnings([string]$rid) {
-    # publish 已对 LLamaSharp 的 IL3000/IL2026/IL3050 放宽了 TreatWarningsAsErrors，
-    # 否则第三方库会让整个 AOT 发布失败。这里把「本项目源码产生的警告」单独查出来，一条都不放过。
-    #
+    # 只查「本仓源码产生的警告」，一条都不放过；ILC 开头的交给 Assert-AotWarnings。
     # 判定依据是 warning 之前的「文件路径」，不靠正文关键词：
     #   - 本仓源码：路径以仓库根开头，形如 ...\src\Netor.Sayinput.X\Foo.cs(1,2): warning CS0169
     #   - 第三方包：路径落在 NuGet 缓存或 ilcompiler 包目录
     #   - ILC 链分析：没有文件路径，以 "ILC : " 开头，属于被引用程序集
     $escRoot = [regex]::Escape($Root)
     $own = @()
-    $third = 0
     foreach ($raw in $script:LastInvokeOutput) {
         $line = "$raw"
         if ($line -notmatch 'warning\s+(IL|CS|CA|MSB)?\d+') { continue }
-        if ($line -match '^\s*ILC\s*:') { $third++; continue }
+        if ($line -match '^\s*ILC\s*:') { continue }
         $head = ($line -split '\bwarning\s')[0]
-        if ($head -match '(?i)\\Packages\\|\\.nuget\\|ilcompiler') { $third++; continue }
-        if ($head -match $escRoot) { $own += $line } else { $third++ }
+        if ($head -match '(?i)\\Packages\\|\\.nuget\\|ilcompiler') { continue }
+        if ($head -match $escRoot) { $own += $line }
     }
     if ($own.Count -gt 0) {
         Write-Warn2 "$rid 本项目源码产生 $($own.Count) 条警告："
         $own | Select-Object -First 5 | ForEach-Object { Write-Info $_.Trim() }
-        Fail "$rid 存在本项目源码的编译/裁剪警告（第三方库警告不算）"
+        Fail "$rid 存在本项目源码的编译/裁剪警告"
     }
-    Write-Ok "$rid 本项目源码零警告（第三方库警告 $third 条，已忽略）"
+    Write-Ok "$rid 本项目源码零警告"
+}
+
+function Assert-AotWarnings([string]$rid) {
+    # 第三方 ILC 警告按白名单账本判定：命中基线才放行，未登记即失败。
+    # 旧实现把「ILC 开头」一律当成第三方忽略，等于永久静音；升级依赖后新增问题也看不见。
+    # 行样例：ILC : Trim analysis warning IL2026: LLama.Abstractions.Foo.Read(Utf8JsonReader&,...): ...
+    $baseline = Read-AotWarningBaseline
+    $allowed = @{}
+    foreach ($entry in $baseline) { $allowed["$($entry.Code) $($entry.Member)"] = 0 }
+
+    $unexpected = @()
+    $matched = 0
+    foreach ($raw in $script:LastInvokeOutput) {
+        $line = "$raw"
+        if ($line -notmatch '^\s*ILC\s*:') { continue }
+        if ($line -notmatch 'warning\s+(IL\d+)') { continue }
+        $code = $matches[1]
+
+        # 成员名取 "warning <code>: " 之后、第一个括号之前的部分。
+        $member = ''
+        if ($line -match "warning\s+${code}\s*:\s*([^():]+)") { $member = $matches[1].Trim() }
+        $key = "$code $member"
+
+        if ($member -ne '' -and $allowed.ContainsKey($key)) {
+            $allowed[$key] = $allowed[$key] + 1
+            $matched++
+            continue
+        }
+
+        $unexpected += $line
+    }
+
+    if ($unexpected.Count -gt 0) {
+        Write-Warn2 "$rid 有 $($unexpected.Count) 条未登记的 ILC 警告："
+        $unexpected | Select-Object -First 8 | ForEach-Object { Write-Info $_.Trim() }
+        Fail "$rid 的 ILC 警告未登记在 build/aot-warnings.txt（新增依赖或升级后须重新核对）"
+    }
+
+    # 基线里已不再触发的条目要报出来，否则账本只增不减，最终变成万能放行。
+    $stale = @($allowed.Keys | Where-Object { $allowed[$_] -eq 0 })
+    if ($stale.Count -gt 0) {
+        Write-Warn2 "$rid 基线中有 $($stale.Count) 条已不再触发，请从 build/aot-warnings.txt 删除："
+        $stale | ForEach-Object { Write-Info $_ }
+    }
+
+    Write-Ok "$rid ILC 警告全部命中基线（$matched 条，均已记账）"
 }
 
 function Publish-Rid([string]$rid) {
@@ -443,10 +503,11 @@ function Publish-Rid([string]$rid) {
         '-p:DebugType=none',
         '-p:DebugSymbols=false',
         '-p:InvariantGlobalization=false',
-        # LLamaSharp 自带 IL3000/IL2026/IL3050（第三方程序集，本仓无法修复），而
-        # Directory.Build.props 开了 TreatWarningsAsErrors，会让整个 AOT 发布失败。
-        # 仅对 publish 放宽；发布后由 Assert-OwnWarnings 专查本项目源码的警告。
-        '-p:TreatWarningsAsErrors=false',
+        # 只放宽 ILC（裁剪/AOT 链分析）的错误化，不关总开关：
+        # LLamaSharp 0.30.0 内部的 IL3000/IL2026/IL3050 代码上无法消除，而 IlcTreatWarningsAsErrors
+        # 默认继承 TreatWarningsAsErrors。放宽后，本仓源码的 CS/CA/IL 警告仍然一律是错误。
+        # 第三方 ILC 警告不靠「静音」过关，而由 Assert-AotWarnings 对照 build/aot-warnings.txt 逐条记账。
+        '-p:IlcTreatWarningsAsErrors=false',
         '-p:TrimmerSingleWarn=false',
         '-o', $outDir
     )
@@ -459,6 +520,7 @@ function Publish-Rid([string]$rid) {
     Invoke-Checked 'dotnet' $publishArgs "dotnet publish ($rid)"
 
     Assert-OwnWarnings $rid
+    Assert-AotWarnings $rid
 
 
     # AOT 断言
@@ -511,7 +573,7 @@ function Get-ProviderProject([string]$id) {
     # 约定：provider id 的连字符分段转 PascalCase，得到工程名。
     # echo -> Netor.Sayinput.Providers.Echo；my-asr -> Netor.Sayinput.Providers.MyAsr。
     $suffix = (($id -split '-') | ForEach-Object { if ($_) { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) } }) -join ''
-    $csproj = Join-Path $Root "src/Netor.Sayinput.Providers.$suffix/Netor.Sayinput.Providers.$suffix.csproj"
+    $csproj = Join-Path $Root "src/providers/Netor.Sayinput.Providers.$suffix/Netor.Sayinput.Providers.$suffix.csproj"
     if (-not (Test-Path -LiteralPath $csproj)) {
         Fail "供应商 $id 的工程不存在：$csproj"
     }
@@ -530,8 +592,8 @@ function Publish-ProviderRid([string]$id, [string]$csproj, [string]$rid) {
         '--self-contained', 'true',
         '-p:PublishAot=true',
         '-p:DebugType=none',
-        '-p:DebugSymbols=false',
-        '-p:TreatWarningsAsErrors=false',
+        # 子进程不引用 LLamaSharp，实测三平台均零 ILC 警告，因此保持严格：
+        # TreatWarningsAsErrors 不关，任何编译或裁剪警告直接失败。
         '-p:TrimmerSingleWarn=false',
         '-o', $outDir
     )
@@ -541,6 +603,16 @@ function Publish-ProviderRid([string]$id, [string]$csproj, [string]$rid) {
     }
 
     Invoke-Checked 'dotnet' $publishArgs "dotnet publish ($id/$rid)"
+
+    # 子进程比宿主更严：不适用基线，本仓源码与 ILC 警告都要求为零。
+    Assert-OwnWarnings "$id/$rid"
+    $ilc = @($script:LastInvokeOutput | Where-Object { "$_" -match '^\s*ILC\s*:' -and "$_" -match 'warning\s+IL\d+' })
+    if ($ilc.Count -gt 0) {
+        Write-Warn2 "$id/$rid 有 $($ilc.Count) 条 ILC 警告："
+        $ilc | Select-Object -First 5 | ForEach-Object { Write-Info "$_".Trim() }
+        Fail "$id/$rid 的 AOT 发布产生 ILC 警告（子进程不引用 LLamaSharp，须逐个消除）"
+    }
+
 
     $exeName = Get-ProviderExecutableName $id $rid
     $exePath = Join-Path $outDir $exeName
@@ -959,6 +1031,7 @@ function Assert-PackageContent([string]$zipPath, [string]$rid, [string]$edition)
     }
     $exe = if ($rid.StartsWith('win')) { "$ExeBase.exe" } else { $ExeBase }
 
+    if ((& $has 'data') -or (& $has 'data/*')) { Fail "$zipPath 含用户数据目录 data/" }
     if (-not (& $has $exe)) { Fail "$zipPath 缺少可执行体 $exe" }
     if (-not (& $has 'edition.json')) { Fail "$zipPath 缺少 edition.json，首启会退回硬编码默认值" }
 
@@ -1009,7 +1082,7 @@ function New-EditionPackage([string]$rid, [string]$outDir, [string]$edition) {
     try {
         foreach ($item in Get-ChildItem -LiteralPath $outDir -Force) {
             # 模型目录是 junction 且不随包分发；其余（包括 note/）照旧进包。
-            if ($item.Name -in @('models', 'kws-model')) { continue }
+            if ($item.Name -in @('data', 'models', 'kws-model')) { continue }
             # 线上卷整个 runtimes/ 都不进包：那是本地推理的原生后端，里面全是用不上的 llama/ggml。
             if ($edition -eq 'online' -and $item.Name -eq 'runtimes') { continue }
             if ($item.PSIsContainer) {

@@ -2,27 +2,30 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <RootNamespace>Netor.Sayinput.Providers.QianwenAsr</RootNamespace>
+    <RootNamespace>Netor.Sayinput.Providers.Echo</RootNamespace>
     <!-- 05 §3.2：可执行体名等于 provider id 的连字符段名（echo → Echo，qianwen-asr → QianwenAsr）。
          发布脚本按同一规则推导文件名，manifest 的 runtimes[].entry 必须与之逐字一致。 -->
-    <AssemblyName>QianwenAsr</AssemblyName>
+    <AssemblyName>Echo</AssemblyName>
     <!-- Directory.Build.props 把 PlatformTarget 统一定为 x64，与 osx-arm64 / linux-arm64 等 RID 冲突
-         （NETSDK1032）。子进程按 RID 决定架构，因此这里改回 AnyCPU。 -->
+         （NETSDK1032）。子进程按 RID 决定架构，因此这里改回 AnyCPU，与主程序发布参数一致。 -->
     <PlatformTarget>AnyCPU</PlatformTarget>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <!-- 05 §9.1：子进程与主程序同为 Self-Contained Native AOT 单文件，随包发布。 -->
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
-    <!-- 不要写死 StripSymbols：PublishAotCross 交叉编到 macOS 时必须让它保持默认 false。 -->
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <!-- 不要写死 StripSymbols：PublishAotCross 交叉编到 macOS 时必须让它保持默认 false，
+         否则 ILCompiler 会调用 Windows 上没有的 dsymutil / strip 而发布失败。
+         Linux 目标的 "非 win 默认 true" 由 ILCompiler 自己决定，无需在此覆盖。 -->
     <OptimizationPreference>Size</OptimizationPreference>
-    <!-- 版本须与 speechs/qianwen-asr/manifest.json 的 version 一致，由 ManifestConsistencyTests 校验。 -->
+    <!-- 版本须与 speechs/echo/manifest.json 的 version 一致，由 ManifestConsistencyTests 校验。 -->
     <Version>0.1.0</Version>
   </PropertyGroup>
 
-  <!-- 只依赖 Domain：帧编解码、载荷模型与错误码必须与主进程同一份实现，不复制。 -->
+  <!-- 只依赖 Domain：帧编解码、载荷模型与常量必须与主进程同一份实现，不复制。 -->
   <ItemGroup>
-    <ProjectReference Include="..\Netor.Sayinput.Domain\Netor.Sayinput.Domain.csproj" />
+    <ProjectReference Include="..\..\Netor.Sayinput.Domain\Netor.Sayinput.Domain.csproj" />
   </ItemGroup>
 
 </Project>
