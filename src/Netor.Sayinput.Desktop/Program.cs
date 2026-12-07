@@ -29,9 +29,7 @@ public static class Program
         if (CompositionRoot.TryRunDeviceProbe(args)) return;
 
         var install = AppContext.BaseDirectory;
-        UserDataDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Sayinput");
+        UserDataDirectory = UserDataLocation.Current();
         Directory.CreateDirectory(UserDataDirectory);
         if (IsApplyUpdate(args, out var parentPid))
         {

@@ -27,15 +27,17 @@
 
 ## 3. 工具边界
 
-外部工具作者遵守[软件工具接入契约](../../开发接口/软件工具/README.md)；本轮仅制定接口与协议，不接入具体软件。下图中的执行端对内置工具是主程序，对外部工具是对应工具项目。
+工具项目实现主程序定义的 AI 工具契约，按[接入草案](../../开发接口/软件工具/README.md)声明模型描述与调用处理器。本轮不接入具体软件。主程序汇总工具描述并注入 Provider 对应的 AI 上下文槽位。
 
 ```mermaid
 sequenceDiagram
     participant M as 实时模型
     participant P as 供应商实时 Provider
     participant A as 主程序 Application
-    participant G as 主程序工具网关
-    participant T as 内置工具或具体软件工具项目
+    participant G as 主程序注册/调度/上下文组装
+    participant T as IAiTool 实现
+    A->>G: 汇总 AiToolDescriptor
+    G->>P: 注入 AI 工具上下文槽位
     M->>P: 上游 function/tool call
     P->>A: AssistantToolCallEvent
     A->>G: 当前会话和调用校验
@@ -46,7 +48,7 @@ sequenceDiagram
     P->>M: 供应商协议 tool result
 ```
 
-主程序拥有工具定义来源、注册表、参数契约、超时、取消、去重和调用调度；外部软件操作由 `src/tools/` 下的具体项目实现。Provider 只做协议适配和数据转发，不得实现具体工具，不得自行访问桌面、文件、系统集成或其他业务服务。
+主程序定义工具接口与注册表，负责汇总供应商无关的工具描述并注入 AI 工具上下文槽位，同时负责参数契约、超时、取消、去重和调度。`src/tools/` 项目实现工具接口并处理具体软件操作。Provider 只映射描述、转发调用和结果，不实现工具业务。
 
 工具调用请求和结果应至少绑定 `SessionId`、`CallId`、工具名及受限大小的参数/结果。主程序校验活动会话、工具是否存在、参数格式和重复调用；工具完成后将结果交回 Provider，由 Provider 转译为对应供应商消息。
 
@@ -86,7 +88,7 @@ src/
 | 项目 | 职责 | 依赖边界 |
 | --- | --- | --- |
 | `Netor.Sayinput.Domain` | 供应商无关的实时会话、双向媒体、字幕、工具事件模型 | 不引用其他项目，不含 `Process`、网络 SDK 或文件系统 |
-| `Netor.Sayinput.Application` | 助理会话编排、挂断状态处理、工具注册/验证/执行 | 只引用 Domain；内置工具在主程序；外部操作按工具契约分派 |
+| `Netor.Sayinput.Application` | 助理会话编排、工具接口与注册/执行、描述汇总及上下文注入 | 只引用 Domain；内置工具在主程序；工具项目实现主程序接口 |
 | `Netor.Sayinput.Infrastructure` | Provider 子进程与 realtime IPC、主进程音频采集和系统播放设备 | 实现 Domain 端口；由 Desktop CompositionRoot 注册 |
 | `Netor.Sayinput.RealtimeProtocol` | 仅在跨进程共享程序集确有必要时承载版本化实时 IPC DTO/帧与 JSON 元数据 | 只依赖 BCL；无供应商消息和工具实现；不复用 ASR wire contract |
 | Qwen/MOSS Realtime Provider | 各自 S2S 上游协议、鉴权、双向媒体与事件映射、Provider CLI | 不依赖 Application/Desktop；输出媒体帧，不访问系统播放设备 |

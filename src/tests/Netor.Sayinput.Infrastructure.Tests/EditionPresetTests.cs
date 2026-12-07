@@ -77,7 +77,13 @@ public sealed class EditionPresetTests
         Assert.AreEqual(AsrEngineKind.Provider, profile.Options.Asr.Engine);
         Assert.AreEqual(PolishEngineKind.Online, profile.Options.Polish.Engine);
         Assert.AreEqual("qianwen-asr", profile.Options.Provider.ActiveFor(ProviderSlot.Asr));
+        Assert.AreEqual("qianwen-asr", profile.Options.Provider.ActiveFor(ProviderSlot.Asr));
         Assert.IsFalse(profile.Options.Asr.AllowLocalFallback, "线上卷不该为兜底白占显存");
+        // 种子只写三段，其余段必须由默认值补齐：缺 paths 会让组合根解析日志目录时空引用，
+        // 程序在写第一条日志之前就退出（实测过）。
+        Assert.IsNotNull(profile.Options.Paths, "线上种子必须补齐 paths");
+        Assert.IsNotNull(profile.Options.Audio, "线上种子必须补齐 audio");
+        Assert.AreEqual(2, profile.Options.SchemaVersion, "缺 schemaVersion 会被当成旧配置去迁移");
     }
 
     [TestMethod]

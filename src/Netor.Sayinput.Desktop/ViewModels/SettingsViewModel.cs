@@ -32,7 +32,6 @@ public sealed partial class SettingsViewModel : Bindable
     private string _staticTermsMessage = "";
     private bool _staticTermsFailed;
     private bool _staticTermsLoading = true;
-    private IReadOnlyList<GpuDeviceInfo>? _inventory;
     private bool _saveFailed;
     private string _saveErrorMessage = "";
     private bool _devicesFailed;
@@ -72,7 +71,10 @@ public sealed partial class SettingsViewModel : Bindable
         }
         if (host is not null)
         {
-            host.BackendChanged += (_, _) => Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(ActiveInferenceText)));
+            // 必须走 UiDispatch：本类在 Avalonia 初始化之前就被构造，
+            // 它的构造函数会启动后台任务，回调早于调度器就绪时直接访问 Dispatcher.UIThread
+            // 会把调度器绑到后台线程，随后主线程初始化即崩溃。详见 UiDispatch。
+            host.BackendChanged += (_, _) => UiDispatch.Post(() => OnPropertyChanged(nameof(ActiveInferenceText)));
         }
 
         Draft.PropertyChanged += (_, e) =>
@@ -83,7 +85,7 @@ public sealed partial class SettingsViewModel : Bindable
                 NotifyRealtimeCapability();
             }
         };
-        _settings.Changed += (_, _) => Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(ActiveInferenceText)));
+        _settings.Changed += (_, _) => UiDispatch.Post(() => OnPropertyChanged(nameof(ActiveInferenceText)));
         _ = RefreshInventoryAsync();
         PolishModes = ["Light", "Deep", "Mail", "GenZ", "Tech", "Spec", "Review"];
         SpeechBackends = ["Auto", "CrossPlatform", "Edge", "WindowsSapi"];
@@ -131,14 +133,6 @@ public sealed partial class SettingsViewModel : Bindable
         new(ComputeBackend.Vulkan, SettingLabels.Choice(ComputeBackend.Vulkan)),
         new(ComputeBackend.Cuda, SettingLabels.Choice(ComputeBackend.Cuda)),
     ];
-
-    public IReadOnlyList<GpuDeviceInfo> GpuDevices =>
-        [new("", SettingLabels.BackendDefaultDevice, 0, Draft.AsrBackend), .. (_inventory ?? []).Where(d => d.Backend == Draft.AsrBackend)];
-
-    /// <summary>显卡清单的旁注：未读完、为空、或逐行列型号。</summary>
-    public string GpuInventoryText => _inventory is null ? SettingLabels.GpuInventoryLoading
-        : _inventory.Count == 0 ? SettingLabels.GpuInventoryEmpty
-        : string.Join(Environment.NewLine, _inventory.Select(static d => d.DisplayName));
 
     public string CpuCapacityText => SettingLabels.CpuCapacity(Environment.ProcessorCount);
 
@@ -254,17 +248,6 @@ public sealed partial class SettingsViewModel : Bindable
     /// <summary>保存失败时显示的文字。有具体原因就显示原因，否则用通用失败文案。</summary>
     public string SaveFailedText => HasSaveError ? _saveErrorMessage : SettingLabels.SaveFailedGeneric;
 
-    private async Task RefreshInventoryAsync()
-    {
-        var devices = await Task.Run(LoadGpuDevices).ConfigureAwait(false);
-        Dispatcher.UIThread.Post(() =>
-        {
-            _inventory = devices;
-            OnPropertyChanged(nameof(GpuDevices));
-            OnPropertyChanged(nameof(GpuInventoryText));
-        });
-    }
-
     public IReadOnlyList<AsrEngineKind> AsrEngines { get; }
 
     public IReadOnlyList<PolishEngineKind> PolishEngines { get; }
@@ -317,20 +300,6 @@ public sealed partial class SettingsViewModel : Bindable
     /// <summary>设备枚举抛异常（成功但为空是另一回事，见 <see cref="NoInputDevice"/>）。</summary>
     public bool DevicesFailed => _devicesFailed;
 
-
-
-    private IReadOnlyList<GpuDeviceInfo> LoadGpuDevices()
-    {
-        try
-        {
-            return _computeDevices.Enumerate();
-        }
-        catch
-        {
-            return [];
-        }
-    }
-
     private void NotifyHotkey()
     {
         OnPropertyChanged(nameof(HotkeyStatus));
@@ -345,7 +314,7 @@ public sealed partial class SettingsViewModel : Bindable
 
         _listeningForHotkey = false;
         var keys = e.Keys.ToArray();
-        Dispatcher.UIThread.Post(() => ApplyCapturedChord(keys));
+        UiDispatch.Post(() => ApplyCapturedChord(keys));
     }
 
     private async void ApplyCapturedChord(IReadOnlyList<string> keys)

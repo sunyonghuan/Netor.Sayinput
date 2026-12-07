@@ -95,7 +95,7 @@ public sealed class JsonAppSettings : IAppSettings
                 if (existing is not null)
                 {
                     // 已知配置以 options 为准，未知字段从现有文件递归保留。
-                    merged = MergeDefaults(serialized, existing);
+                    merged = JsonOptionMerge.Merge(serialized, existing);
                 }
             }
             catch (JsonException ex)
@@ -180,7 +180,7 @@ public sealed class JsonAppSettings : IAppSettings
 
 
         // 补齐缺失项，保留用户值（07 §2.3）。
-        var merged = MergeDefaults(json, DefaultJson());
+        var merged = JsonOptionMerge.Merge(json, DefaultJson());
         var options = JsonSerializer.Deserialize(merged.ToJsonString(), AppOptionsJson.Context.AppOptions)
             ?? new AppOptions();
 
@@ -276,25 +276,6 @@ public sealed class JsonAppSettings : IAppSettings
 
         // 旧版 Python 配置无 schemaVersion，视为 v1。
         return 1;
-    }
-
-    private static JsonObject MergeDefaults(JsonObject user, JsonObject defaults)
-    {
-        var merged = (JsonObject)user.DeepClone();
-
-        foreach (var (key, defaultValue) in defaults)
-        {
-            if (merged.TryGetPropertyValue(key, out var existing) && existing is JsonObject userChild && defaultValue is JsonObject defaultChild)
-            {
-                merged[key] = MergeDefaults(userChild, defaultChild);
-            }
-            else if (!merged.ContainsKey(key))
-            {
-                merged[key] = defaultValue?.DeepClone();
-            }
-        }
-
-        return merged;
     }
 
     private static bool JsonObjectEquals(JsonObject left, JsonObject right) =>
