@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Netor.Sayinput.Domain\Netor.Sayinput.Domain.csproj" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
 
   <ItemGroup>
