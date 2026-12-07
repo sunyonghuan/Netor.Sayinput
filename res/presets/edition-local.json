@@ -1,0 +1,23 @@
+{
+  "edition": "local",
+  "displayName": "本地版",
+  "options": {
+    "asr": {
+      "engine": "InProcess",
+      "backend": "Auto",
+      "warmupOnStart": true,
+      "allowLocalFallback": true
+    },
+    "polish": {
+      "engine": "Local",
+      "onlineBaseUrl": "",
+      "onlineApiKey": "",
+      "onlineModel": "gpt-4o-mini"
+    },
+    "provider": {
+      "active": {
+        "asr": ""
+      }
+    }
+  }
+}

@@ -37,10 +37,19 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton(_ => new PathResolver(installDirectory, userDataDirectory));
         services.AddSingleton<IComputeDeviceProbe, ComputeDeviceProbe>();
         services.AddSingleton<IConfigMigrator, V1ToV2ConfigMigrator>();
+        services.AddSingleton(sp => new EditionProfileReader(
+            installDirectory,
+            sp.GetRequiredService<ILogger<EditionProfileReader>>()));
+        // 读一次就缓存：设置页要显示「当前安装是本地版还是线上版」，
+        // 这个值在进程生命周期内不会变（换卷必须重装/重解包）。
+        services.AddSingleton(sp => sp.GetRequiredService<EditionProfileReader>().Read());
         services.AddSingleton<IAppSettings>(sp => new JsonAppSettings(
             Path.Combine(userDataDirectory, "config.json"),
             sp.GetServices<IConfigMigrator>().ToList(),
-            sp.GetRequiredService<ILogger<JsonAppSettings>>()));
+            sp.GetRequiredService<ILogger<JsonAppSettings>>(),
+            repairOnLoad: true,
+            // 种子只在用户配置不存在或缺键时生效，不覆盖已有 config.json。
+            firstRunDefaults: sp.GetRequiredService<EditionProfile>().Options));
         services.AddSingleton(sp => new DirectoryInitializer(
             installDirectory,
             userDataDirectory,

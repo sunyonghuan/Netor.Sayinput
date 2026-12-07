@@ -67,6 +67,20 @@ public static class SettingLabels
 
     public const string RescanDevices = "重新检测";
     public const string BackendDefaultDevice = "后端默认设备";
+
+    /// <summary>
+    /// 发行版标识。用户在下载页面对两个同名包时，首先要能确认自己装的是哪一卷：
+    /// 线上版的「进程内推理」选项根本没东西可加载。
+    /// </summary>
+    public static string EditionLine(string displayName, bool hasLocalRuntime) =>
+        hasLocalRuntime
+            ? $"本次安装：{displayName}（含本地推理运行时）"
+            : $"本次安装：{displayName}（不含本地推理运行时）";
+
+    /// <summary>线上卷里把引擎选回进程内会直接报错，这里提前说清该选什么。</summary>
+    public const string EditionWithoutLocalRuntime =
+        "本安装不含本地推理运行时：转写请选「语音供应商」，整理请选线上。";
+
     public const string GpuInventoryLoading = "正在读取显卡型号和显存…";
     public const string GpuInventoryEmpty = "未探测到可用的推理显卡。";
     public const string ActiveInferenceExternal = "当前引擎：外部 HTTP 服务";

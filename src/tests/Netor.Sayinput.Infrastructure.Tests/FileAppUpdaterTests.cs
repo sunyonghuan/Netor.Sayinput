@@ -67,7 +67,7 @@ public sealed class FileAppUpdaterTests
         Assert.IsFalse(updater.HasPending);
     }
 
-    private FileAppUpdater Create(MemoryTransport transport, bool enabled)
+    private FileAppUpdater Create(MemoryTransport transport, bool enabled, string edition = "")
     {
         var options = new AppOptions
         {
@@ -79,8 +79,86 @@ public sealed class FileAppUpdaterTests
             new FixedSettings(options),
             NullLogger<FileAppUpdater>.Instance,
             transport,
-            "1.0.0");
+            "1.0.0",
+            edition);
     }
+
+    [TestMethod]
+    public async Task CheckAsync_FeedEditionMismatch_ShouldNotOfferUpdate()
+    {
+        // 线上卷升成本地卷会失去本地推理，且旧目录不会被删，升级后变成半残缺；
+        // 所以清单声明了卷名就必须同类才能升。
+        var transport = new MemoryTransport
+        {
+            Feed = JsonSerializer.Serialize(
+                new UpdateFeed
+                {
+                    Version = "9.9.9",
+                    Url = "https://example.test/app.pkg",
+                    Bytes = 1,
+                    Sha256 = new string('a', 64),
+                    Edition = EditionNames.Local,
+                },
+                PlatformJsonContext.Default.UpdateFeed),
+            Package = [1],
+        };
+        var updater = Create(transport, enabled: true, edition: EditionNames.Online);
+
+        var check = await updater.CheckAsync(CancellationToken.None);
+
+        Assert.AreEqual(UpdateCheckStatus.UpToDate, check.Status);
+        Assert.IsNull(check.Offer);
+    }
+
+    [TestMethod]
+    public async Task CheckAsync_FeedEditionMatch_ShouldOfferUpdate()
+    {
+        var transport = new MemoryTransport
+        {
+            Feed = JsonSerializer.Serialize(
+                new UpdateFeed
+                {
+                    Version = "9.9.9",
+                    Url = "https://example.test/app.pkg",
+                    Bytes = 1,
+                    Sha256 = new string('a', 64),
+                    Edition = EditionNames.Online,
+                },
+                PlatformJsonContext.Default.UpdateFeed),
+            Package = [1],
+        };
+        var updater = Create(transport, enabled: true, edition: EditionNames.Online);
+
+        var check = await updater.CheckAsync(CancellationToken.None);
+
+        Assert.AreEqual(UpdateCheckStatus.Available, check.Status);
+        Assert.IsNotNull(check.Offer);
+    }
+
+    [TestMethod]
+    public async Task CheckAsync_FeedWithoutEdition_ShouldStillOfferUpdate()
+    {
+        // 尚未分卷部署的旧 feed 不带 edition：退回旧行为，不能因为缺字段就断掉更新。
+        var transport = new MemoryTransport
+        {
+            Feed = JsonSerializer.Serialize(
+                new UpdateFeed
+                {
+                    Version = "9.9.9",
+                    Url = "https://example.test/app.pkg",
+                    Bytes = 1,
+                    Sha256 = new string('a', 64),
+                },
+                PlatformJsonContext.Default.UpdateFeed),
+            Package = [1],
+        };
+        var updater = Create(transport, enabled: true, edition: EditionNames.Online);
+
+        var check = await updater.CheckAsync(CancellationToken.None);
+
+        Assert.AreEqual(UpdateCheckStatus.Available, check.Status);
+    }
+
 
     private string WriteTemp(byte[] package)
     {

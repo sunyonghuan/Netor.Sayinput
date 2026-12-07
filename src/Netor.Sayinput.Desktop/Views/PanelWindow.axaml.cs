@@ -48,6 +48,15 @@ public partial class PanelWindow : Window
     private double _actsAge;
     private OverlayPalette _palette = OverlayPalette.Dark;
 
+    // 玻璃绘制结果缓存：色调与配色不变时不再每帧重建画刷与投影（详见 PaintGlass）。
+    private bool _glassPainted;
+    private PanelTone _glassTone;
+    private OverlayPalette _glassPalette;
+
+    // 覆盖层动画相位起点：进入当前色调那一刻归零，对应原型的 CSS infinite 从元素出现时起算。
+    private PanelTone _phaseTone;
+    private double _phaseStart;
+
     public PanelWindow()
     {
         InitializeComponent();
@@ -148,8 +157,14 @@ public partial class PanelWindow : Window
             viewModel.HasOverlayWarning,
             viewModel.HasTranscriptionHint || viewModel.HasPolishFailure,
             viewModel.IsVoiceAwake);
-        PaintGlass(tone, seconds);
-        PaintOverlay(tone, seconds, reduceMotion);
+        PaintGlass(tone);
+        if (tone != _phaseTone)
+        {
+            _phaseTone = tone;
+            _phaseStart = seconds;
+        }
+
+        PaintOverlay(tone, seconds - _phaseStart, reduceMotion);
 
         if (reduceMotion)
         {

@@ -154,13 +154,17 @@ public static class Program
         {
             new DirectoryInitializer(install, userData, NullLogger<DirectoryInitializer>.Instance)
                 .EnsureInitialized();
+            // 引导预读也必须带首启种子：这次读到的默认值决定了日志目录以外的路径，
+            // 若这里用硬编码默认，线上包首启会先按本地引擎建一遍服务，随后被真值推翻。
+            var seed = new EditionProfileReader(install).Read().Options;
             return new JsonAppSettings(
                 Path.Combine(userData, "config.json"),
                 [new V1ToV2ConfigMigrator()],
                 NullLogger<JsonAppSettings>.Instance,
                 // 引导阶段只为拿日志目录等路径，不需要也不应该改盘：
                 // 这里没有文件日志，改了也没人记录。真正的自愈交给 DI 里带真实 logger 的实例。
-                repairOnLoad: false).Current;
+                repairOnLoad: false,
+                firstRunDefaults: seed).Current;
         }
         catch (Exception)
         {

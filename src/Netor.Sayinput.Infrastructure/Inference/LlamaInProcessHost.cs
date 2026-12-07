@@ -6,6 +6,7 @@ using LLama.Exceptions;
 using LLama.Native;
 using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Domain.Abstractions;
+using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Infrastructure.Platform.Config;
 
@@ -172,6 +173,14 @@ public sealed partial class LlamaInProcessHost : IInferenceHost
     private void LoadCore(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+
+        // 线上版不随包带 runtimes/。先给一句人能看懂的话，而不是让下面的
+        // LlamaNativeBackend.Select 报「没有可用的 LLamaSharp 本机库」。
+        if (!LocalRuntimeCatalog.HasLocalInference(_paths.InstallDirectory))
+        {
+            throw new AsrLoadException(LocalRuntimeCatalog.MissingRuntimeMessage());
+        }
+
         var modelPath = _paths.ResolveInstall(_asr.ModelPath);
         var mmprojPath = _paths.ResolveInstall(_asr.MmprojPath);
         if (!File.Exists(modelPath))

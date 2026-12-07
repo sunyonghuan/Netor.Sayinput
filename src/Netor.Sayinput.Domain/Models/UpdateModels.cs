@@ -18,6 +18,16 @@ public sealed record UpdateFeed
     public long Bytes { get; init; }
 
     public string Sha256 { get; init; } = "";
+
+    /// <summary>
+    /// 这份清单属于哪个发行卷（local / local-nocuda / online），空串表示不限制。
+    /// <para>
+    /// 三卷共用同一份二进制，但内容不同：线上卷升成本地卷会失去本地推理，本地卷升成线上卷会
+    /// 多出一堆用不上的原生库。更新叠加是「只覆盖不删除」，跨卷升级还会留下半残缺目录，
+    /// 所以变体必须匹配。留空则退回旧行为（不校验），便于尚未分卷部署的环境。
+    /// </para>
+    /// </summary>
+    public string Edition { get; init; } = "";
 }
 
 /// <summary>已校验、等待重启安装的更新包。</summary>

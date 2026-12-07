@@ -16,6 +16,7 @@
 | `Netor.Sayinput.Infrastructure/` | 外层实现 | 音频采集、进程内推理、Win32 集成、TTS 播报、平台服务，实现 Domain 接口 | → Domain |
 | `Netor.Sayinput.Desktop/` | 宿主 | Avalonia + TKCode.Arc 界面、托盘、单实例、依赖注入组合根 | → Application、Domain |
 | `Netor.Sayinput.Cli/` | 无界面宿主 | 控制台冒烟宿主，用于 M2/M3 里程碑的无界面验证 | → Application、Domain |
+| [`tools/`](./tools/README.md) | 软件集成扩展 | 每个工具项目对接相应软件，可声明多项工具 | 遵守软件工具契约 |
 | `tests/` | — | 单元 / 组件 / 架构 / 集成测试工程，与被测层同名加 `Tests` 后缀 | 引用被测层 |
 
 依赖方向固定为 `Desktop → Application → Domain`；`Infrastructure` 只实现 `Domain` 定义的接口，且**仅允许在 `CompositionRoot` 注册**。禁止循环引用，禁止 `Domain` 反向引用上层。

@@ -12,6 +12,9 @@ namespace Netor.Sayinput.Domain.Models;
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(AppOptions))]
 [JsonSerializable(typeof(UpdateOptions))]
+// edition.json（发行版标识 + 首启配置种子）与 AppOptions 同构，一并登记，
+// 打包时由脚本写出、运行时由 JsonAppSettings 读取，两条路径都不走反射。
+[JsonSerializable(typeof(EditionProfile))]
 public partial class AppOptionsJsonContext : JsonSerializerContext
 {
 }

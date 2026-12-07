@@ -8,11 +8,18 @@
 
     模型（models/、kws-model/）不提交仓库、也不上传 Release：压缩后约 3.2 GB，
     超过 GitHub 单文件 2 GiB 硬限制，上传必定失败。模型只挂接到本地发布目录，随程序目录自行提供。
+    例外：线上卷只带 VAD、整理提示词与唤醒模型（约 11 MB），这三样是线上模式的硬依赖。
 
-.EXAMPLE
+    每个平台按卷出包，靠文件名后缀区分，二进制完全相同，差别只在打包内容与 edition.json：
+      -local          本地完整版：带 runtimes/（含 CUDA），默认进程内转写 + 本地整理
+      -local-nocuda   本地精简版：去掉 runtimes/<rid>/native/cuda12（约 230 MB），仅 win/linux x64
+      -online         线上版：不带 runtimes/，默认语音供应商转写 + 线上整理
+
+ .EXAMPLE
     release.cmd
     release.cmd -Note "修复首字丢失"
     release.cmd -Platform win-x64,linux-x64
+    release.cmd -Editions online
     release.cmd -Final
 #>
 [CmdletBinding()]
@@ -26,6 +33,12 @@ param(
     [switch]$NoPush,
     [switch]$NoModels,
     [switch]$AllowDirty,
+    # 要打哪几卷，逗号分隔；all = local,local-nocuda,online（无 CUDA 目录的 RID 自动跳过 nocuda）。
+    [string]$Editions = 'all',
+    # 只出程序包，不当正式发布：不打 tag、不建 GitHub Release。
+    # 用途是在预览期验证分卷打包本身（体积、内容断言、解压可运行），
+    # 否则「打包」只在 -Final 时执行，等于到正式发布那天才第一次跑通。
+    [switch]$Package,
     [switch]$Help
 )
 
@@ -52,6 +65,8 @@ $ExeBase     = (Select-String -LiteralPath $ProjectPath -Pattern '<AssemblyName>
 if (-not $ExeBase) { throw "发布中止：未能从 $ProjectPath 读取 AssemblyName" }
 $ModelsDir   = Join-Path $Root 'models'
 $KwsDir      = Join-Path $Root 'models/kws-model'
+# 发行版预设：按卷挑一份写成包内 edition.json，运行时由 EditionProfileReader 读。
+$PresetsDir  = Join-Path $Root 'res/presets'
 $ReleasesDir = Join-Path $Root 'releases'
 $RecordPath  = Join-Path $Root 'docs/发布/记录/版本记录.md'
 $RecordsDir  = Join-Path $Root 'docs/发布/记录'
@@ -90,13 +105,23 @@ if ($Help) {
   -Version 0.2.0-preview.1      强制指定版本号
   -NoPush                       只出产物和记录，不推送
   -NoModels                     不挂接模型（仅本地目录，不影响上传）
+  -Editions online              只打指定卷：local / local-nocuda / online，逗号分隔
+                                默认 all = local,local-nocuda,online
+                                没有 CUDA 目录的 RID（macOS、linux-arm64）自动跳过 nocuda
   -AllowDirty                   允许工作区有未提交改动时打正式 tag
+   -Package                      出程序包但不当正式发布（不打 tag、不建 Release），用于验证分卷打包
 
 不带 -Final 时递增预览号；带 -Final 时把预览期功能收成正式版。
 
+每个平台按卷出包，同一份二进制，靠后缀区分：
+  <名称>-<版本>-<rid>-local.zip         本地完整版（带 CUDA，约 294 MB）
+  <名称>-<版本>-<rid>-local-nocuda.zip  本地无 CUDA（约 63 MB，仅 win/linux x64）
+  <名称>-<版本>-<rid>-online.zip        线上版（不带 runtimes，约 43 MB）
+线上卷自带 VAD、整理提示词与唤醒模型：这三样是线上模式必需，不能省。
+
 模型不经过 GitHub：
   models/ 与 kws-model/ 不提交仓库，也不作为 Release 资产（压缩后约 3.2 GB，超过单文件 2 GiB 上限）。
-  脚本只把它们链接到本地 releases/<版本>/<平台>/ 下便于直接运行；拿到程序包后请自备模型目录。
+  脚本只把它们链接到本地 releases/<版本>/<平台>/ 下便于直接运行；拿到本地包后请自备模型目录。
   Linux / macOS 程序包会写入 Unix 权限位（可执行体 0755），解压即可运行。
 '@ -ForegroundColor Gray
     exit 0
@@ -121,6 +146,51 @@ foreach ($rid in $rids) {
         Fail "不支持的平台 '$rid'。可用：$($SupportedRids.Keys -join ', ') 或 all"
     }
 }
+
+# ---------------------------------------------------------------- 1.1 发行卷
+#
+# 同一份 AOT 二进制，按打包内容分卷。三卷的差别全在打包阶段：
+#   local        保留 runtimes/ 全部后端（含 CUDA），带本地推理
+#   local-nocuda 保留 runtimes/ 但删掉 native/cuda12，体积降约 230 MB
+#   online       整个 runtimes/ 不进包，只靠语音供应商 + 线上整理
+# 默认三卷全出；-Editions 可只出其中几卷。
+
+$KnownEditions = @('local', 'local-nocuda', 'online')
+
+# local-nocuda 只对带 CUDA 子目录的 RID 有意义：macOS 与 arm 平台的 cuda12 本来就不存在，
+# 那两卷内容会完全一样，出两份同样的包只会让用户选错。
+$CudaEditionRids = @('win-x64', 'linux-x64')
+
+# 注意：变量名不能叫 $editions —— PowerShell 变量名大小写不敏感，
+# 它会与上方 [string]$Editions 参数是同一个变量，赋值时被强制转成字符串，
+# 之后 $x.Count 在 StrictMode 下直接抛「找不到属性 Count」。
+$editionList = @(
+    if ($Editions -eq 'all') { $KnownEditions }
+    else { $Editions -split ',' | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ } }
+)
+if ($editionList.Count -eq 0) { Fail '未指定任何发行卷' }
+foreach ($e in $editionList) {
+    if ($KnownEditions -notcontains $e) {
+        Fail "不支持的发行卷 '$e'。可用：$($KnownEditions -join ', ') 或 all"
+    }
+}
+$editionList = @($editionList | Select-Object -Unique)
+
+# 实际出包矩阵：RID × 可用卷。无 CUDA 的 RID 跳过 local-nocuda，但要播报一句，
+# 否则用户以为漏打了。
+$packageMatrix = [ordered]@{}
+foreach ($rid in $rids) {
+    $packageMatrix[$rid] = @($editionList | Where-Object {
+        $_ -ne 'local-nocuda' -or $CudaEditionRids -contains $rid
+    })
+}
+foreach ($rid in $rids) {
+    if ($editionList -contains 'local-nocuda' -and $CudaEditionRids -notcontains $rid) {
+        Write-Info "$rid 没有 CUDA 运行时，跳过 local-nocuda 卷（与 local 内容相同）"
+    }
+}
+Write-Ok "发行卷：$($editionList -join ', ')"
+
 
 # Native AOT 交叉编译由 PublishAotCross.Tools 提供（Zig + LLD + XWin + macOS SDK）。
 # 宿主 RID 走本机工具链，其余 RID 走包内工具链，因此一台 Windows 机器可以产出全部平台。
@@ -732,9 +802,12 @@ $sb = [System.Text.StringBuilder]::new()
 foreach ($f in $features) { [void]$sb.AppendLine("  - $f") }
 if ($Note) { [void]$sb.AppendLine("  - 手填说明：$Note") }
 [void]$sb.AppendLine("- 产物：$ExeBase、terms.txt、note/（模型为本地挂接，不入库不上传）")
-if ($Final) {
+if ($Final -or $Package) {
+    [void]$sb.AppendLine("- 发行卷：$($editionList -join '、')（同一份二进制，差别只在打包内容与 edition.json）")
     [void]$sb.AppendLine("- 模型：不进 GitHub 仓库与 Release（压缩包超 2 GiB 单文件上限）；需自备 models/、kws-model/。")
-    [void]$sb.AppendLine("- 安装：主程序包 $ExeBase-$target-<rid>.zip 解压后，将 models/ 与 kws-model/ 放到与 $ExeBase 同级的目录。")
+    [void]$sb.AppendLine("- 安装：按需要选一个包解压（后缀 -local / -local-nocuda / -online），将 models/ 与 kws-model/ 放到与 $ExeBase 同级的目录。")
+    [void]$sb.AppendLine("  - online：已自带 VAD、整理提示词与唤醒模型，不用再放 models/；首次启动按供应商转写 + 线上整理，Base URL 与 API Key 由用户自己填。")
+    [void]$sb.AppendLine("  - local：完整本地推理，含 CUDA；-local-nocuda 不含 CUDA，体积小约 230 MB，自动退回 Vulkan/CPU。")
     [void]$sb.AppendLine("- Linux / macOS 首次运行：zip 已写入权限位（可执行体 0755）；若解压工具丢失权限，手动执行 chmod +x $ExeBase。")
 }
 [void]$sb.AppendLine("")
@@ -828,59 +901,186 @@ function Set-ZipUnixPermissions([string]$zipPath, [string[]]$executables) {
     return $fixed
 }
 
-if ($Final) {
-    # 只打主程序包。模型（models/、kws-model/）一律不进 GitHub：
-    # 压缩后已超 2 GiB 单附件上限，历史上上传必然失败。模型由本地 models/ 目录随程序目录提供。
-    Write-Step '打包正式版程序包'
+# 线上卷必须自带的模型资产。线上模式不跑本地大模型，但三样东西仍然是硬依赖：
+#   models/silero_vad.onnx      VAD 切句，缺了就降级到 RMS，安静环境会切错
+#   models/polish_lora/*.txt   三种整理实现都从本地读人格 system，线上整理也不例外
+#   models/kws-model          语音唤醒；只取代码硬编码的那 4 个文件，其余变体是死文件
+# 注：唤醒模型实际落在安装目录根的 kws-model/（WakeOptions.ModelDir 默认值），不在 models/ 下。
+# 本地卷不带这些：本地用户本来就要自备整套 models，多打一份只会重复。
+function Copy-OnlineModelAssets([string]$stage) {
+    $modelsOut = Join-Path $stage 'models'
+    New-Item -ItemType Directory -Path $modelsOut -Force | Out-Null
 
+    $vad = Join-Path $ModelsDir 'silero_vad.onnx'
+    if (-not (Test-Path -LiteralPath $vad)) { Fail "线上卷需要 $vad，但仓库里不存在" }
+    Copy-Item -LiteralPath $vad -Destination (Join-Path $modelsOut 'silero_vad.onnx') -Force
+
+    $loraSrc = Join-Path $ModelsDir 'polish_lora'
+    if (-not (Test-Path -LiteralPath $loraSrc)) { Fail "线上卷需要 $loraSrc，但仓库里不存在" }
+    $loraOut = Join-Path $modelsOut 'polish_lora'
+    New-Item -ItemType Directory -Path $loraOut -Force | Out-Null
+    $prompts = @(Get-ChildItem -LiteralPath $loraSrc -File -Filter '*_prompt.txt')
+    if ($prompts.Count -eq 0) { Fail "$loraSrc 下没有 *_prompt.txt，线上整理会因缺提示词失败" }
+    foreach ($p in $prompts) { Copy-Item -LiteralPath $p.FullName -Destination $loraOut -Force }
+
+    # 唤醒模型：与 SherpaWakeWordSpotter 里的常量逐字对应。
+    # chunk-8 变体和 fp32 encoder 从不被读取，打完就是 26 MB 无用体积，故不入包。
+    # en.phone 只在唤醒词含英文时用到，缺了会按无读音跳过并记一条警告，这 3 MB 不赚。
+    $kwsFiles = @(
+        'encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx',
+        'decoder-epoch-13-avg-2-chunk-16-left-64.onnx',
+        'joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx',
+        'tokens.txt'
+    )
+    if (-not (Test-Path -LiteralPath $KwsDir)) {
+        Fail "线上卷需要唤醒模型 $KwsDir，但仓库里不存在。若本次不打算带唤醒，请先修订本节白名单"
+    }
+    $kwsOut = Join-Path $stage 'kws-model'
+    New-Item -ItemType Directory -Path $kwsOut -Force | Out-Null
+    foreach ($name in $kwsFiles) {
+        $src = Join-Path $KwsDir $name
+        if (-not (Test-Path -LiteralPath $src)) { Fail "唤醒模型缺少 $name（预期在 $KwsDir）" }
+        Copy-Item -LiteralPath $src -Destination $kwsOut -Force
+    }
+}
+
+function Assert-PackageContent([string]$zipPath, [string]$rid, [string]$edition) {
+    # 三卷的差异全在「打进去什么」上，所以这里按卷反查内容。
+    # 只看中央目录，不解压：几百 MB 的包解一遍只为数文件不划算。
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+    try {
+        $names = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+    }
+    finally { $archive.Dispose() }
+
+    $has = {
+        param([string]$pattern)
+        return [bool]($names | Where-Object { $_ -like $pattern } | Select-Object -First 1)
+    }
+    $exe = if ($rid.StartsWith('win')) { "$ExeBase.exe" } else { $ExeBase }
+
+    if (-not (& $has $exe)) { Fail "$zipPath 缺少可执行体 $exe" }
+    if (-not (& $has 'edition.json')) { Fail "$zipPath 缺少 edition.json，首启会退回硬编码默认值" }
+
+    switch ($edition) {
+        'online' {
+            if (& $has 'runtimes/*') { Fail "$zipPath 是线上卷，不应含 runtimes/" }
+            foreach ($required in @(
+                'models/silero_vad.onnx',
+                'models/polish_lora/basic_prompt.txt',
+                'models/polish_lora/review_prompt.txt',
+                'kws-model/tokens.txt',
+                'kws-model/encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx',
+                'kws-model/decoder-epoch-13-avg-2-chunk-16-left-64.onnx',
+                'kws-model/joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx')) {
+                if (-not (& $has $required)) { Fail "$zipPath 缺少线上模式必需的 $required" }
+            }
+            if (& $has 'models/Qwen*') { Fail "$zipPath 不应包含 ASR 主模型" }
+        }
+        'local' {
+            if (-not (& $has "runtimes/$rid/native/*")) { Fail "$zipPath 是本地卷，应含 runtimes/$rid/native/" }
+        }
+        'local-nocuda' {
+            if (-not (& $has "runtimes/$rid/native/*")) { Fail "$zipPath 是本地卷，应含 runtimes/$rid/native/" }
+            if (& $has "runtimes/$rid/native/cuda12/*") { Fail "$zipPath 是 local-nocuda 卷，不应含 cuda12" }
+            if (($names | Where-Object { $_ -like "runtimes/$rid/native/vulkan/*" }).Count -eq 0) {
+                Fail "$zipPath 删了 CUDA 又没留 Vulkan，本地推理将只能跑 CPU"
+            }
+        }
+    }
+
+    # 供应商子进程是线上模式的命脉，三卷都必须有。
+    foreach ($id in $providerIds) {
+        $entry = "speechs/$id/$rid/$(Get-ProviderExecutableName $id $rid)"
+        if (-not (& $has $entry)) { Fail "$zipPath 缺少供应商子进程 $entry" }
+    }
+}
+
+function New-EditionPackage([string]$rid, [string]$outDir, [string]$edition) {
+    $zipName = "$ExeBase-$target-$rid-$edition.zip"
+    $zipPath = Join-Path $VersionDir $zipName
+    if (Test-Path $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+
+    # Compress-Archive 没有排除参数，先把要进包的内容复制/硬链接到暂存目录再压；
+    # 否则模型目录（junction）会被跟随压进每个平台包。
+    $stage = Join-Path $VersionDir ".stage-$rid-$edition"
+    if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    New-Item -ItemType Directory -Path $stage -Force | Out-Null
+    try {
+        foreach ($item in Get-ChildItem -LiteralPath $outDir -Force) {
+            # 模型目录是 junction 且不随包分发；其余（包括 note/）照旧进包。
+            if ($item.Name -in @('models', 'kws-model')) { continue }
+            # 线上卷整个 runtimes/ 都不进包：那是本地推理的原生后端，里面全是用不上的 llama/ggml。
+            if ($edition -eq 'online' -and $item.Name -eq 'runtimes') { continue }
+            if ($item.PSIsContainer) {
+                if ($IsWindows) { Copy-TreeHardlink $item.FullName (Join-Path $stage $item.Name) }
+                else { Copy-Item -LiteralPath $item.FullName -Destination $stage -Recurse -Force }
+            }
+            else {
+                Copy-Item -LiteralPath $item.FullName -Destination $stage -Force
+            }
+        }
+
+        if ($edition -eq 'local-nocuda') {
+            # ggml-cuda 单个目录就占整包 78%，没有 NVIDIA 卡的用户白下 230 MB。
+            # 删掉后 Auto 探测会自然落到 Vulkan 或 CPU（LlamaNativeBackend 是逐个试的）。
+            $cuda = Join-Path $stage (Join-Path 'runtimes' (Join-Path $rid 'native/cuda12'))
+            if (Test-Path -LiteralPath $cuda) {
+                Remove-Item -LiteralPath $cuda -Recurse -Force
+                Write-Info "$rid 已移除 runtimes/$rid/native/cuda12"
+            }
+            else {
+                Write-Warn2 "$rid 产物没有 cuda12，local-nocuda 与 local 内容相同"
+            }
+        }
+
+        if ($edition -eq 'online') { Copy-OnlineModelAssets $stage }
+
+        # 发行版预设：线上卷写线上默认配置，其余两卷写本地默认配置。
+        # 运行时只在用户还没有 config.json 时用它，已安装用户的配置不受影响。
+        $preset = if ($edition -eq 'online') { 'edition-online.json' } else { 'edition-local.json' }
+        $presetPath = Join-Path $PresetsDir $preset
+        if (-not (Test-Path -LiteralPath $presetPath)) { Fail "缺少发行版预设 $presetPath" }
+        Copy-Item -LiteralPath $presetPath -Destination (Join-Path $stage 'edition.json') -Force
+
+        Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zipPath -CompressionLevel Optimal
+    }
+    finally { if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force } }
+
+    # Windows 靠扩展名识别可执行体，无需权限位；Linux / macOS 必须补上。
+    if (-not $rid.StartsWith('win')) {
+        $executables = @($ExeBase)
+        foreach ($id in $providerIds) {
+            $executables += "speechs/$id/$rid/$(Get-ProviderExecutableName $id $rid)"
+        }
+        $fixedCount = Set-ZipUnixPermissions $zipPath $executables
+        Write-Info "$zipName 已补 Unix 权限位（$($executables -join ', ') = 0755，$fixedCount 个条目）"
+    }
+
+    Assert-PackageContent $zipPath $rid $edition
+
+    $zipMb = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
+    Write-Ok "$zipName（$zipMb MB）"
+    if ($zipMb -ge 2048) { Fail "$zipPath 达 $zipMb MB，超过 GitHub 单附件 2 GiB 上限" }
+    return $zipPath
+}
+
+$packagePaths = @()
+if ($Final -or $Package) {
+    Write-Step '打包程序包（按发行卷）'
 
     Push-Location $Root
     try {
-        # 每个平台只打主程序 + 运行资源，不含模型。
         foreach ($rid in $publishDirs.Keys) {
-            $outDir = $publishDirs[$rid]
-            $zipPath = Join-Path $VersionDir "$ExeBase-$target-$rid.zip"
-            if (Test-Path $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
-
-            # Compress-Archive 没有排除参数，先把主程序侧硬链接到暂存目录再压（不复制字节，零额外占用），
-            # 否则模型目录会被一起压进每个平台包。
-            $stage = Join-Path $VersionDir ".stage-$rid"
-            if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-            New-Item -ItemType Directory -Path $stage -Force | Out-Null
-            try {
-                foreach ($item in Get-ChildItem -LiteralPath $outDir -Force) {
-                    if ($item.Name -in @('models', 'kws-model')) { continue }
-                    if ($item.PSIsContainer) {
-                        if ($IsWindows) { Copy-TreeHardlink $item.FullName (Join-Path $stage $item.Name) }
-                        else { Copy-Item -LiteralPath $item.FullName -Destination $stage -Recurse -Force }
-                    }
-                    else {
-                        Copy-Item -LiteralPath $item.FullName -Destination $stage -Force
-                    }
-                }
-                Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zipPath -CompressionLevel Optimal
+            foreach ($edition in $packageMatrix[$rid]) {
+                $packagePaths += New-EditionPackage $rid $publishDirs[$rid] $edition
             }
-            finally { if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force } }
-
-            # Windows 靠扩展名识别可执行体，无需权限位；Linux / macOS 必须补上。
-            if (-not $rid.StartsWith('win')) {
-                $execName = $ExeBase
-                # 供应商子进程同样是可执行体，必须一并给 0755，否则解包后无法拉起。
-                $executables = @($execName)
-                foreach ($id in $providerIds) {
-                    $executables += "speechs/$id/$rid/$(Get-ProviderExecutableName $id $rid)"
-                }
-                $fixedCount = Set-ZipUnixPermissions $zipPath $executables
-                Write-Info "$rid 已补 Unix 权限位（$($executables -join ', ') = 0755，其余 0644，$fixedCount 个条目）"
-            }
-
-            $zipMb = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
-            Write-Ok "releases/$target/$ExeBase-$target-$rid.zip（$zipMb MB，不含模型）"
-            if ($zipMb -ge 2048) { Fail "$zipPath 达 $zipMb MB，超过 GitHub 单附件 2 GiB 上限" }
         }
+        Write-Ok "共 $($packagePaths.Count) 个程序包"
     }
     finally { Pop-Location }
 }
+
 
 Write-Step '推送'
 
@@ -894,11 +1094,10 @@ try {
         Write-Ok '代码已推送到 origin'
 
         if ($Final) {
-            # 版本 Release：只带程序包。模型不进 GitHub（压缩包超 2 GiB 单文件上限）。
+            # 版本 Release：只带本次实打出来的卷。不从目录 glob——
+            # 重跑同一版本号时旧文件还在，glob 会把上一轮删掉卷的包也传上去。
             $noteFile = Join-Path (Join-Path $publishDirs[$rids[0]] 'note') "$target.md"
-            # 只收平台程序包。模型从不打包到版本目录，此处仍防御性地排除模型相关文件名。
-            $assets = @(Get-ChildItem -LiteralPath $VersionDir -Filter '*.zip' -File |
-                Where-Object { $_.Name -notlike '*-models.zip' })
+            $assets = @($packagePaths | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-Item -LiteralPath $_ })
             if ($assets.Count -eq 0) { Fail '未找到平台程序包，无法创建 Release' }
             # 上限校验必须放在打 tag 之前：先建 tag 再发现超限，会留下「有 tag 没 Release」的半成品，
             # 而 tag 一旦推送就不该移动。GitHub 超过 2 GiB 会直接拒收，这里提前报清是哪个文件。
@@ -911,19 +1110,6 @@ try {
             Invoke-Checked 'git' @('tag', '-a', "v$target", '-m', "发布 $target") "创建标签 v$target"
             Invoke-Checked 'git' @('push', 'origin', "v$target") "推送标签 v$target"
 
-            $ghArgs = @('release', 'create', "v$target") + @($assets | ForEach-Object { $_.FullName }) + @('--title', "v$target", '--notes-file', $noteFile)
-            Invoke-Checked 'git' @('push', 'origin', "v$target") "推送标签 v$target"
-
-            $noteFile = Join-Path (Join-Path $publishDirs[$rids[0]] 'note') "$target.md"
-            # 只收平台程序包。模型从不打包到版本目录，此处仍防御性地排除模型相关文件名。
-            $assets = @(Get-ChildItem -LiteralPath $VersionDir -Filter '*.zip' -File |
-                Where-Object { $_.Name -notlike '*-models.zip' })
-            if ($assets.Count -eq 0) { Fail '未找到平台程序包，无法创建 Release' }
-            # 上传前逐个卡单文件上限：GitHub 超过 2 GiB 会直接拒收，提前报清是哪个文件。
-            foreach ($a in $assets) {
-                $mb = [math]::Round($a.Length / 1MB, 1)
-                if ($mb -ge 2048) { Fail "$($a.Name) 达 $mb MB，超过 GitHub 单文件 2 GiB 上限，无法上传" }
-            }
             $ghArgs = @('release', 'create', "v$target") + @($assets | ForEach-Object { $_.FullName }) + @('--title', "v$target", '--notes-file', $noteFile)
             Invoke-Checked 'gh' $ghArgs "创建 GitHub Release v$target"
             Write-Ok "GitHub Release 已创建：v$target（$($assets.Count) 个程序包）"
@@ -940,14 +1126,29 @@ $modelsSummary =
     if ($NoModels) { '未挂接（按 -NoModels）' }
     else { '已挂接到各平台目录（仅本地，不上传）' }
 
+# 实际出包清单：每个文件一行，带卷名与体积，便于核对漏打或多打。
+$packageSummary = ''
+if ($packagePaths.Count -gt 0) {
+    $packageSummary = ($packagePaths | ForEach-Object {
+        $n = Split-Path -Leaf $_
+        $m = [math]::Round((Get-Item $_).Length / 1MB, 1)
+        "       $n  $m MB"
+    }) -join "`n"
+}
+
 Write-Host @"
     版本    $target（$kindText）
     平台    $platformText
     提交    $sourceShort
     目录    releases/$target/
     记录    docs/发布/记录/版本记录.md
-    模型    $modelsSummary
-    分发    程序包上传 GitHub；模型不上传，需本地 models/ 提供
+    分发    $(if ($Final) { '程序包上传 GitHub；模型不上传，需本地 models/ 提供' } elseif ($Package) { '仅本地出包，未上传（-Package）；模型不上传' } else { '未打包（预览版只出目录与记录）；模型不上传' })
 "@ -ForegroundColor Gray
+
+if ($packageSummary) {
+    Write-Host "    程序包" -ForegroundColor Gray
+    Write-Host $packageSummary -ForegroundColor Gray
+}
+
 
 exit 0

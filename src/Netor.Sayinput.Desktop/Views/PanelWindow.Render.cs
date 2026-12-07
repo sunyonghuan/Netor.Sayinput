@@ -58,10 +58,26 @@ public partial class PanelWindow
     /// <summary>
     /// 玻璃底色、描边与投影。色调只改描边色，不改底色：
     /// 底色一变整块玻璃的明度就跳，在高对比壁纸上会显得闪。原型也是同一个做法（只换 border-color）。
+    /// <para>
+    /// 结果按「色调 + 配色」缓存：这个方法每帧都被调用，而每帧新建
+    /// <see cref="LinearGradientBrush"/> 与 <see cref="BoxShadows"/> 会重写
+    /// <see cref="Border.Background"/> 与 <see cref="Border.BoxShadow"/>，
+    /// 把一层本来完全静止的玻璃每帧都标记为新对象——投影层因此反复重建，
+    /// 在部分后端上表现为轻微频闪。色调不变的绝大多数帧现在什么都不写。
+    /// </para>
     /// </summary>
-    private void PaintGlass(PanelTone tone, double seconds)
+    private void PaintGlass(PanelTone tone)
     {
         var palette = _palette;
+        if (_glassPainted && tone == _glassTone && palette.Equals(_glassPalette))
+        {
+            return;
+        }
+
+        _glassPainted = true;
+        _glassTone = tone;
+        _glassPalette = palette;
+
         var color = tone switch
         {
             PanelTone.Failed => palette.Err,
@@ -117,10 +133,19 @@ public partial class PanelWindow
                 },
             ]);
 
-    private void PaintOverlay(PanelTone tone, double seconds, bool reduceMotion)
+    /// <summary>
+    /// 覆盖层动画相位。原型是 CSS <c>infinite</c>：动画从元素出现的那一刻起算，
+    /// 所以这里传「进入当前色调后的秒数」而不是全局时钟。
+    /// <para>
+    /// 用全局时钟的话，录音开始时扫光会落在任意相位上——光斑直接出现在玻璃中间，
+    /// 看起来就是「凭空闪一下」。从 0 起算则每次都是完整一遍：光斑从左边界外进入，
+    /// 中间最亮，再从右边界外离场，与 <see cref="PanelSheen"/> 的无缝行程一起保证循环连续。
+    /// </para>
+    /// </summary>
+    private void PaintOverlay(PanelTone tone, double phase, bool reduceMotion)
     {
         Overlay.Tone = tone;
-        Overlay.Seconds = seconds;
+        Overlay.Seconds = phase;
         Overlay.ReduceMotion = reduceMotion;
     }
 

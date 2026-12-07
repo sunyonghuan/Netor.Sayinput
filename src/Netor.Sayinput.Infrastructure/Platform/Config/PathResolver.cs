@@ -16,6 +16,13 @@ public sealed class PathResolver
         _userDataDirectory = Path.GetFullPath(userDataDirectory);
     }
 
+    /// <summary>安装目录基准（只读）。判断本地推理运行时是否随包时要用。</summary>
+    public string InstallDirectory => _installDirectory;
+
+    /// <summary>用户数据目录基准（可写）。</summary>
+    public string UserDataDirectory => _userDataDirectory;
+
+
     /// <summary>相对安装目录解析（模型、提示词、术语表）。</summary>
     public string ResolveInstall(string path) => Resolve(path, _installDirectory);
 

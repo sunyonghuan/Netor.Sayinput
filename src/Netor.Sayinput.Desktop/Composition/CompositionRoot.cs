@@ -8,6 +8,7 @@ using Netor.Sayinput.Application.Providers;
 using Netor.Sayinput.Application.Speech;
 using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Domain.Abstractions;
+using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Domain.Providers;
 using Netor.Sayinput.Infrastructure.Composition;
@@ -116,7 +117,12 @@ public static class CompositionRoot
             // 输入设备即存即生效：没注入采集器就只能等重启，用户会以为选了没用。
             sp.GetRequiredService<IAudioCapture>(),
             // 播报试听：注入后才能用未保存的语速试听，否则用户只能“保存-去听-再改”。
-            sp.GetRequiredService<ISpeechService>()));
+            sp.GetRequiredService<ISpeechService>(),
+            // 发行版标识：设置页顶部要写明「本次安装：本地版 / 线上版」。
+            sp.GetRequiredService<EditionProfile>(),
+            // 本地推理运行时是启动时就定下的事实：线上卷没有 runtimes/，
+            // 设置页要提前提醒用户别选「进程内」。
+            LocalRuntimeCatalog.HasLocalInference(installDirectory)));
         services.AddSingleton(sp => new ShellViewModel(
             sp.GetRequiredService<AppStateMachine>(),
             sp.GetRequiredService<ITextBufferService>(),

@@ -20,13 +20,17 @@ public sealed class FileAppUpdater : IAppUpdater
     private readonly string _updatesDirectory;
     private readonly UpdatePackageApplier _applier;
 
+    /// <summary>本安装的发行卷（local / local-nocuda / online）。空白表示不校验清单的卷名。</summary>
+    private readonly string _edition;
+
     public FileAppUpdater(
         string installDirectory,
         string userDataDirectory,
         IAppSettings settings,
         ILogger<FileAppUpdater> logger,
         IUpdateTransport transport,
-        string currentVersion)
+        string currentVersion,
+        string edition = "")
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(logger);
@@ -37,7 +41,14 @@ public sealed class FileAppUpdater : IAppUpdater
         _currentVersion = string.IsNullOrWhiteSpace(currentVersion) ? "0.0.0" : currentVersion;
         _updatesDirectory = Path.Combine(Path.GetFullPath(userDataDirectory), "updates");
         _applier = new UpdatePackageApplier(installDirectory, _updatesDirectory, logger);
+        // edition.json 里的 edition 是「本地/线上」两分类，而包有 local / local-nocuda / online 三卷。
+        // 更新只校验大类：local 与 local-nocuda 互升不会丢能力（只是运行时库多或少一个目录），
+        // 跨大类才会丢。存大类值更宽容，也避免用户为了装 nocuda 卷而要重新搭环境。
+        _edition = string.IsNullOrWhiteSpace(edition)
+            ? new EditionProfileReader(installDirectory).Read().NormalizedEdition
+            : EditionNames.Normalize(edition);
     }
+
 
     public bool HasPending => File.Exists(_applier.PendingPath);
 
@@ -74,6 +85,19 @@ public sealed class FileAppUpdater : IAppUpdater
             {
                 return new UpdateCheckResult(UpdateCheckStatus.Failed, null, "更新清单缺少校验和或地址不被允许");
             }
+
+            // 清单声明了卷名就要求同类：跨卷升级会静默丢掉本地推理（或白背一堆原生库）。
+            var feedEdition = (feed.Edition ?? string.Empty).Trim();
+            if (feedEdition.Length > 0
+                && !string.Equals(EditionNames.Normalize(feedEdition), _edition, StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning(
+                    "更新清单是 {FeedEdition} 版，当前安装是 {Installed} 版，已跳过更新",
+                    feedEdition,
+                    _edition);
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, "更新清单与本安装的发行版不一致");
+            }
+
 
             if (!UpdateVersion.IsNewer(_currentVersion, feed.Version))
             {

@@ -432,6 +432,18 @@
             <controls:SettingRow.Accessory><controls:BrandSwitch IsChecked="{Binding Settings.Draft.Autostart, Mode=TwoWay}" /></controls:SettingRow.Accessory>
           </controls:SettingRow>
           <TextBlock Text="{Binding Settings.AutostartMessage}" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Chrome.MutedBrush}" IsVisible="{Binding Settings.HasAutostartMessage}" Margin="0,0,0,8" />
+          <!-- 发行版标识：本地版与线上版只有一份运行时差别，用户装错后症状是
+               「模型加载失败」，不说清楚就只能反复重装。 -->
+          <controls:SettingRow Title="安装版本" Hint="{Binding Settings.EditionText}" Key="edition">
+            <controls:SettingRow.Accessory>
+              <TextBlock Text="{Binding Settings.MissingRuntimeHint}"
+                         MaxWidth="320" TextWrapping="Wrap" TextAlignment="Right" FontSize="12"
+                         VerticalAlignment="Center"
+                         IsVisible="{Binding Settings.ShowMissingRuntimeHint}"
+                         Foreground="{Binding Chrome.MutedBrush}"
+                         AutomationProperties.Name="发行版提示" />
+            </controls:SettingRow.Accessory>
+          </controls:SettingRow>
           <controls:SettingRow Title="推理引擎" Hint="进程内 / 语音供应商 / HTTP 降级" Key="asr.engine">
             <controls:SettingRow.Accessory>
               <arc:Combobox x:Name="EngineBox" Width="320" MaxHeight="36" ItemsSource="{Binding Settings.AsrEngines}" SelectedItem="{Binding Settings.Draft.AsrEngine, Mode=TwoWay}" Placeholder="选择引擎" EmptyText="没有匹配项" />

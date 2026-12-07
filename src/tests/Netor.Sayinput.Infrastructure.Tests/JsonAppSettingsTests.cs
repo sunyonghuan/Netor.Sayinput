@@ -297,4 +297,58 @@ public sealed class JsonAppSettingsTests
 
         Assert.IsNotNull(received);
     }
+
+    /// <summary>线上卷的首启种子：供应商转写 + 线上整理，且关掉本地回落。</summary>
+    private static AppOptions OnlineSeed() => new()
+    {
+        Asr = new AsrOptions { Engine = AsrEngineKind.Provider, AllowLocalFallback = false },
+        Polish = new PolishOptions { Engine = PolishEngineKind.Online },
+        Provider = new ProviderOptions().WithActive(ProviderSlot.Asr, "qianwen-asr"),
+    };
+
+    private JsonAppSettings CreateWithSeed(AppOptions seed) =>
+        new(ConfigPath, [new V1ToV2ConfigMigrator()], NullLogger<JsonAppSettings>.Instance, firstRunDefaults: seed);
+
+    [TestMethod]
+    public void Ctor_MissingFile_WithOnlineSeed_ShouldWriteOnlineDefaults()
+    {
+        // 线上卷不带 runtimes/：首启就不能是进程内推理，否则第一次按住说话就报模型加载失败。
+        var settings = CreateWithSeed(OnlineSeed());
+
+        Assert.AreEqual(AsrEngineKind.Provider, settings.Current.Asr.Engine);
+        Assert.AreEqual(PolishEngineKind.Online, settings.Current.Polish.Engine);
+        Assert.IsFalse(settings.Current.Asr.AllowLocalFallback, "只有线上用户的包不能为兜底白占显存");
+        Assert.AreEqual("qianwen-asr", settings.Current.Provider.ActiveFor(ProviderSlot.Asr));
+
+        using var document = JsonDocument.Parse(File.ReadAllText(ConfigPath));
+        Assert.AreEqual("Provider", document.RootElement.GetProperty("asr").GetProperty("engine").GetString());
+    }
+
+    [TestMethod]
+    public void Ctor_ExistingConfig_ShouldIgnoreSeed()
+    {
+        // 用户已经改过配置：换卷、重装、升级都不能把它按种子覆盖回默认值。
+        File.WriteAllText(
+            ConfigPath,
+            "{\"schemaVersion\":2,\"asr\":{\"engine\":\"InProcess\"},\"polish\":{\"engine\":\"Local\"}}");
+
+        var settings = CreateWithSeed(OnlineSeed());
+
+        Assert.AreEqual(AsrEngineKind.InProcess, settings.Current.Asr.Engine);
+        Assert.AreEqual(PolishEngineKind.Local, settings.Current.Polish.Engine);
+    }
+
+    [TestMethod]
+    public void Ctor_MissingKey_WithOnlineSeed_ShouldFillFromSeed()
+    {
+        // 旧配置缺 polish 整段：补齐时应该跟种子（线上），而不是回到硬编码的 Local。
+        File.WriteAllText(
+            ConfigPath,
+            "{\"schemaVersion\":2,\"asr\":{\"engine\":\"Provider\"},\"provider\":{\"active\":{\"asr\":\"qianwen-asr\"}}}");
+
+        var settings = CreateWithSeed(OnlineSeed());
+
+        Assert.AreEqual(PolishEngineKind.Online, settings.Current.Polish.Engine);
+        Assert.IsFalse(settings.Current.Asr.AllowLocalFallback, "缺失键也应该按种子补成关闭");
+    }
 }

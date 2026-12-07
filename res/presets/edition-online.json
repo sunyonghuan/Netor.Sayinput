@@ -1,0 +1,22 @@
+{
+  "edition": "online",
+  "displayName": "线上版",
+  "options": {
+    "asr": {
+      "engine": "Provider",
+      "warmupOnStart": true,
+      "allowLocalFallback": false
+    },
+    "polish": {
+      "engine": "Online",
+      "onlineBaseUrl": "",
+      "onlineApiKey": "",
+      "onlineModel": "gpt-4o-mini"
+    },
+    "provider": {
+      "active": {
+        "asr": "qianwen-asr"
+      }
+    }
+  }
+}

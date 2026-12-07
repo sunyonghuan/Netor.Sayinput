@@ -20,6 +20,17 @@ public sealed class JsonAppSettings : IAppSettings
     private readonly ILogger<JsonAppSettings> _logger;
     private readonly bool _repairOnLoad;
 
+    /// <summary>
+    /// 首次运行的默认配置。来自安装目录的 edition.json 种子（07 §2.2.1），
+    /// 没有种子时就是 <see cref="AppOptions"/> 自身的默认值。
+    /// <para>
+    /// 它在两处生效：config.json 不存在时直接写盘；config.json 存在但缺键时补这些值。
+    /// 后者是必要的——种子把 <c>asr.engine</c> 改成 Provider 之后，只要把整套选项当作默认值，
+    /// 旧配置里缺的键才会跟着种子走，而不是偷偷回到硬编码的进程内默认。
+    /// </para>
+    /// </summary>
+    private readonly AppOptions _defaults;
+
     private AppOptions _current;
 
     /// <summary>
@@ -34,16 +45,22 @@ public sealed class JsonAppSettings : IAppSettings
     /// 那里的 logger 是空实现，若让它改盘，真正的写盘就发生在无日志上下文里，用户配置被改却无痕迹。
     /// 真正的实例由 DI 创建，带真实文件日志，由它完成自愈并留下记录。
     /// </param>
+    /// <param name="firstRunDefaults">
+    /// 首启默认配置，通常是 <see cref="EditionProfileReader"/> 从 edition.json 读到的种子。
+    /// 只在用户配置不存在或不可用时生效，绝不覆盖已有 config.json。
+    /// </param>
     public JsonAppSettings(
         string configPath,
         IReadOnlyList<IConfigMigrator> migrators,
         ILogger<JsonAppSettings> logger,
-        bool repairOnLoad = true)
+        bool repairOnLoad = true,
+        AppOptions? firstRunDefaults = null)
     {
         _configPath = Path.GetFullPath(configPath);
         _migrators = migrators;
         _logger = logger;
         _repairOnLoad = repairOnLoad;
+        _defaults = firstRunDefaults ?? new AppOptions();
         _current = Load();
     }
 
@@ -107,7 +124,8 @@ public sealed class JsonAppSettings : IAppSettings
     {
         if (!File.Exists(_configPath))
         {
-            var defaults = new AppOptions();
+            // 首次运行：写发行版种子（本地版 / 线上版），而不是硬编码默认值。
+            var defaults = _defaults;
             Write(defaults);
             return defaults;
         }
@@ -133,7 +151,7 @@ public sealed class JsonAppSettings : IAppSettings
             // 解析失败：备份 config.bad.json，用默认值启动（07 §2.3）。
             BackupAsBad();
             _logger.LogError(ex, "配置解析失败，已备份为 config.bad.json，使用默认值");
-            var defaults = new AppOptions();
+            var defaults = _defaults;
             Write(defaults);
             return defaults;
         }
@@ -154,11 +172,12 @@ public sealed class JsonAppSettings : IAppSettings
                 // 迁移未达目标版本：备份记录告警，用默认值启动（07 §2.3）。
                 BackupAsBad();
                 _logger.LogWarning("配置迁移未达版本 {Version}，使用默认值", CurrentSchemaVersion);
-                var defaults = new AppOptions();
+                var defaults = _defaults;
                 Write(defaults);
                 return defaults;
             }
         }
+
 
         // 补齐缺失项，保留用户值（07 §2.3）。
         var merged = MergeDefaults(json, DefaultJson());
@@ -224,10 +243,11 @@ public sealed class JsonAppSettings : IAppSettings
 
     private AppOptions FallbackToDefaults()
     {
-        var defaults = new AppOptions();
+        var defaults = _defaults;
         Write(defaults);
         return defaults;
     }
+
 
     private void Write(AppOptions options)
     {
@@ -239,8 +259,13 @@ public sealed class JsonAppSettings : IAppSettings
         AtomicFileWriter.WriteAllText(_configPath, json.ToJsonString(AppOptionsJson.Options));
     }
 
-    private static JsonObject DefaultJson() =>
-        JsonSerializer.SerializeToNode(new AppOptions(), AppOptionsJson.Context.AppOptions)!.AsObject();
+    /// <summary>
+    /// 补齐缺失项用的默认 JSON。与「首次运行写什么」共用同一份种子：
+    /// 旧配置缺 <c>asr.engine</c> 时，线上包应该补成 Provider，而不是回到硬编码的 InProcess。
+    /// </summary>
+    private JsonObject DefaultJson() =>
+        JsonSerializer.SerializeToNode(_defaults, AppOptionsJson.Context.AppOptions)!.AsObject();
+
 
     private static int ReadVersion(JsonObject json)
     {

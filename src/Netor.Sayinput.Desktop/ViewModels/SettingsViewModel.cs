@@ -40,7 +40,7 @@ public sealed partial class SettingsViewModel : Bindable
     private bool _listeningForHotkey;
     private string? _captureHint;
 
-    public SettingsViewModel(IAppSettings settings, IAudioSource audio, IGlobalHotkey hotkey, IAutostart autostart, IComputeDeviceProbe computeDevices, AsrOptions startupAsr, IInferenceHost? host, IStaticTermStore staticTerms, ProviderSettingsViewModel? providers = null, IOnlineModelCatalog? models = null, IAudioCapture? capture = null, ISpeechService? speech = null)
+    public SettingsViewModel(IAppSettings settings, IAudioSource audio, IGlobalHotkey hotkey, IAutostart autostart, IComputeDeviceProbe computeDevices, AsrOptions startupAsr, IInferenceHost? host, IStaticTermStore staticTerms, ProviderSettingsViewModel? providers = null, IOnlineModelCatalog? models = null, IAudioCapture? capture = null, ISpeechService? speech = null, EditionProfile? edition = null, bool hasLocalRuntime = true)
     {
         _settings = settings;
         _audio = audio;
@@ -52,9 +52,10 @@ public sealed partial class SettingsViewModel : Bindable
         _models = models;
         Draft = SettingsDraft.From(settings.Current);
         Devices = LoadDevices();
-        _host = host;
         _staticTerms = staticTerms;
+        _host = host;
         _startupAsr = startupAsr;
+        InitEdition(edition, hasLocalRuntime);
         _startupPolish = settings.Current.Polish;
         ProviderSettings = providers;
         providers?.Refresh();
