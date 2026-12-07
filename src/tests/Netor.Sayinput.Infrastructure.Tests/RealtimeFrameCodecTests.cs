@@ -18,33 +18,33 @@ public sealed class RealtimeFrameCodecTests
     [TestMethod]
     public void FrameTypeConstants_MatchProtocolV1()
     {
-        Assert.AreEqual(0x10, RealtimeFrameType.SessionOpen);
-        Assert.AreEqual(0x11, RealtimeFrameType.InputAudio);
-        Assert.AreEqual(0x12, RealtimeFrameType.InputState);
-        Assert.AreEqual(0x13, RealtimeFrameType.ToolResult);
-        Assert.AreEqual(0x14, RealtimeFrameType.InterruptOutput);
-        Assert.AreEqual(0x15, RealtimeFrameType.SessionClose);
-        Assert.AreEqual(0x16, RealtimeFrameType.PlaybackAck);
-        Assert.AreEqual(0x17, RealtimeFrameType.PlaybackAudio);
-        Assert.AreEqual(0x18, RealtimeFrameType.Ping);
-        Assert.AreEqual(0x90, RealtimeFrameType.ProcessState);
-        Assert.AreEqual(0x91, RealtimeFrameType.Ready);
-        Assert.AreEqual(0x92, RealtimeFrameType.OutputAudio);
-        Assert.AreEqual(0x93, RealtimeFrameType.Caption);
-        Assert.AreEqual(0x94, RealtimeFrameType.OutputInterrupted);
-        Assert.AreEqual(0x95, RealtimeFrameType.ResponseDone);
-        Assert.AreEqual(0x96, RealtimeFrameType.ToolCall);
-        Assert.AreEqual(0x97, RealtimeFrameType.Failed);
-        Assert.AreEqual(0x98, RealtimeFrameType.Closed);
-        Assert.AreEqual(0x99, RealtimeFrameType.Pong);
-        Assert.AreEqual(1, RealtimeFrameType.ProtocolVersion);
-        Assert.AreEqual(5, RealtimeFrameType.HeaderLength);
-        Assert.AreEqual(1024 * 1024, RealtimeFrameType.MaxFrameLength);
-        Assert.AreEqual(48, RealtimeFrameType.AudioHeaderLength);
-        Assert.AreEqual(32, RealtimeFrameType.SessionIdLength);
-        Assert.AreEqual(128, RealtimeFrameType.MaxIdBytes);
-        Assert.AreEqual(640, RealtimeFrameType.InputPcmBytes);
-        Assert.AreEqual(960, RealtimeFrameType.OutputPcmBytes);
+        // 数组对照而非逐条常量断言：MSTEST0025/0032 禁止编译期常量比较，语义仍为锁定协议 v1 字节值。
+        byte[] actualUplink =
+        [
+            RealtimeFrameType.SessionOpen, RealtimeFrameType.InputAudio, RealtimeFrameType.InputState,
+            RealtimeFrameType.ToolResult, RealtimeFrameType.InterruptOutput, RealtimeFrameType.SessionClose,
+            RealtimeFrameType.PlaybackAck, RealtimeFrameType.PlaybackAudio, RealtimeFrameType.Ping,
+        ];
+        byte[] expectedUplink = [0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18];
+        CollectionAssert.AreEqual(expectedUplink, actualUplink, "上行帧类型字节值必须与 05 §4 帧类型表一致");
+
+        byte[] actualDownlink =
+        [
+            RealtimeFrameType.ProcessState, RealtimeFrameType.Ready, RealtimeFrameType.OutputAudio,
+            RealtimeFrameType.Caption, RealtimeFrameType.OutputInterrupted, RealtimeFrameType.ResponseDone,
+            RealtimeFrameType.ToolCall, RealtimeFrameType.Failed, RealtimeFrameType.Closed, RealtimeFrameType.Pong,
+        ];
+        byte[] expectedDownlink = [0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99];
+        CollectionAssert.AreEqual(expectedDownlink, actualDownlink, "下行帧类型字节值必须与 05 §4 帧类型表一致");
+
+        int[] actualConstants =
+        [
+            RealtimeFrameType.ProtocolVersion, RealtimeFrameType.HeaderLength, RealtimeFrameType.MaxFrameLength,
+            RealtimeFrameType.AudioHeaderLength, RealtimeFrameType.SessionIdLength, RealtimeFrameType.MaxIdBytes,
+            RealtimeFrameType.InputPcmBytes, RealtimeFrameType.OutputPcmBytes,
+        ];
+        int[] expectedConstants = [1, 5, 1024 * 1024, 48, 32, 128, 640, 960];
+        CollectionAssert.AreEqual(expectedConstants, actualConstants, "协议常量必须与 05 §3–§4 一致");
     }
 
     // ---------- 帧头往返（05 §3） ----------
@@ -171,7 +171,7 @@ public sealed class RealtimeFrameCodecTests
         Assert.AreEqual(48, frame.PcmOffset);
         Assert.AreEqual(640, frame.PcmLength);
         CollectionAssert.AreEqual(pcm,
-            frameBytes[RealtimeFrameType.HeaderLength + frame.PcmOffset..][..frame.PcmLength]);
+            frameBytes[(RealtimeFrameType.HeaderLength + frame.PcmOffset)..][..frame.PcmLength]);
     }
 
     [TestMethod]
@@ -280,7 +280,7 @@ public sealed class RealtimeFrameCodecTests
         Assert.AreEqual(48 + 6 + 6, frame.PcmOffset);
         Assert.AreEqual(960, frame.PcmLength);
         CollectionAssert.AreEqual(pcm,
-            frameBytes[RealtimeFrameType.HeaderLength + frame.PcmOffset..][..frame.PcmLength]);
+            frameBytes[(RealtimeFrameType.HeaderLength + frame.PcmOffset)..][..frame.PcmLength]);
     }
 
     [TestMethod]

@@ -208,16 +208,17 @@ public sealed partial class RealtimePayloadJsonTests
     [TestMethod]
     public void SessionOpen_OutputEnabled_DefaultsTrue_WhenOmitted()
     {
-        // 缺省：JSON 不含 outputEnabled 时反序列化应为默认 true。
+        // 缺省：JSON 不含 outputEnabled 时生效值应为默认 true（原始属性为 null）。
         const string json = $$"""{"protocolVersion":1,"sessionId":"{{SessionId}}","tools":[]}""";
         var restored = JsonSerializer.Deserialize(json, RealtimeJsonContext.Default.SessionOpenPayload);
 
         Assert.IsNotNull(restored);
-        Assert.IsTrue(restored.OutputEnabled);
-        // 默认实例序列化时显式写出 true，不省略。
+        Assert.IsNull(restored.OutputEnabled);
+        Assert.IsTrue(restored.OutputEnabledEffective);
+        // 缺省时按 WhenWritingNull 省略写出（§4：缺失即默认 true）。
         var written = JsonSerializer.Serialize(
             new SessionOpenPayload { SessionId = SessionId }, RealtimeJsonContext.Default.SessionOpenPayload);
-        StringAssert.Contains(written, "\"outputEnabled\":true");
+        Assert.IsFalse(written.Contains("\"outputEnabled\""), "缺省 outputEnabled 应省略写出，由接收方取默认 true");
     }
 
     [TestMethod]
@@ -231,6 +232,19 @@ public sealed partial class RealtimePayloadJsonTests
         var restored = JsonSerializer.Deserialize(json, RealtimeJsonContext.Default.SessionOpenPayload);
         Assert.IsNotNull(restored);
         Assert.IsFalse(restored.OutputEnabled);
+        Assert.IsFalse(restored.OutputEnabledEffective);
+    }
+
+    [TestMethod]
+    public void SessionOpen_OutputEnabled_ExplicitNull_TakesDefaultTrue()
+    {
+        // §3：显式 null 不视为省略；bool? 承载下 null 的生效值仍为默认 true。
+        const string json = $$"""{"protocolVersion":1,"sessionId":"{{SessionId}}","outputEnabled":null,"tools":[]}""";
+        var restored = JsonSerializer.Deserialize(json, RealtimeJsonContext.Default.SessionOpenPayload);
+
+        Assert.IsNotNull(restored);
+        Assert.IsNull(restored.OutputEnabled);
+        Assert.IsTrue(restored.OutputEnabledEffective);
     }
 
     // ---------- 小驼峰键名抽查（§3：显式 JsonPropertyName，不依赖命名策略） ----------
@@ -238,11 +252,11 @@ public sealed partial class RealtimePayloadJsonTests
     public void SessionOpen_UsesCamelCaseKeys_AndOmitsNullOptionalFields()
     {
         var json = JsonSerializer.Serialize(
-            new SessionOpenPayload { SessionId = SessionId }, RealtimeJsonContext.Default.SessionOpenPayload);
+            new SessionOpenPayload { SessionId = SessionId, OutputEnabled = true }, RealtimeJsonContext.Default.SessionOpenPayload);
 
         // 抽查小驼峰键：sessionId、outputEnabled；不得出现 PascalCase。
         StringAssert.Contains(json, "\"sessionId\":");
-        StringAssert.Contains(json, "\"outputEnabled\":");
+        StringAssert.Contains(json, "\"outputEnabled\":true");
         Assert.IsFalse(json.Contains("\"SessionId\""), "键名不应为 PascalCase：SessionId");
         Assert.IsFalse(json.Contains("\"OutputEnabled\""), "键名不应为 PascalCase：OutputEnabled");
 

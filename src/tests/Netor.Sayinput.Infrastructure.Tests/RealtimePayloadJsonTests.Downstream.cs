@@ -248,9 +248,8 @@ public sealed partial class RealtimePayloadJsonTests
         {
             var parts = keys.Where(k => k != missing).Select(k => $"\"{k}\":true");
             var json = "{" + string.Join(",", parts) + "}";
-            Assert.ThrowsException<JsonException>(
-                () => JsonSerializer.Deserialize(json, RealtimeJsonContext.Default.RealtimeCapabilitiesPayload),
-                $"缺少必填键 {missing} 时应抛 JsonException");
+            Assert.ThrowsExactly<JsonException>(
+                () => JsonSerializer.Deserialize(json, RealtimeJsonContext.Default.RealtimeCapabilitiesPayload));
         }
     }
 

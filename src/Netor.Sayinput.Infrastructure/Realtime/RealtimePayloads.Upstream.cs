@@ -74,9 +74,15 @@ public sealed record SessionOpenPayload
     [JsonPropertyName("voiceId")]
     public string? VoiceId { get; init; }
 
-    /// <summary>是否允许下行音频输出，默认 true；false 时主程序不播放，Provider 不发 OutputAudio（§4）。</summary>
+    /// <summary>是否允许下行音频输出，默认 true；false 时主程序不播放，Provider 不发 OutputAudio（§4）。
+    /// 可空承载以区分「缺省/null → true」与「显式 false」：源生成反序列化会清零
+    /// 未赋值属性的字段初始化器（dotnet/runtime#90089），bool 缺省会错误落到 false。</summary>
     [JsonPropertyName("outputEnabled")]
-    public bool OutputEnabled { get; init; } = true;
+    public bool? OutputEnabled { get; init; }
+
+    /// <summary>生效值：缺省或显式 null 均取协议默认 true；写出方向 null 按 WhenWritingNull 省略。</summary>
+    [JsonIgnore]
+    public bool OutputEnabledEffective => OutputEnabled ?? true;
 
     /// <summary>会话级指令，可空；null 时省略。</summary>
     [JsonPropertyName("instructions")]
