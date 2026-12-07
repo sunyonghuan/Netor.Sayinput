@@ -36,7 +36,7 @@
 | 08 | [08-测试计划.md](./08-测试计划.md) | 已同步，待执行 | 已纳入五 RID AOT 及 Linux X11/Wayland 验收；结果见阶段 0 记录 |
 | 09 | [09-实施计划与风险.md](./09-实施计划与风险.md) | 已同步，待重估 | 已纳入跨平台/AOT Spike、实施与发布验证；工期待重估 |
 
-**已确认结论**：分层项目名统一 `Netor.Sayinput.*`；进程内 mtmd 音频支持可用，无需 Spike A；`deep_prompt.txt` 已补齐。新增首版目标为 Windows x64、macOS x64/Arm64、Linux x64/Arm64，Linux 覆盖 X11/Wayland，且所有目标 RID 必须 Native AOT；逐依赖兼容性仍须验证，评估见 06 §6。语音供应商适配的契约与验证口径以 [`docs/构架重构/策划/`](../../构架重构/策划/README.md) 为准，总纲只登记结论（M17、R8/R9、FR-ASR-13~16、`provider.active.asr`、`providers/` 目录、`Provider` 日志标签）。
+**已确认结论**：分层项目名统一 `Netor.Sayinput.*`；进程内 mtmd 音频支持可用，无需 Spike A；`deep_prompt.txt` 已补齐。新增首版目标为 Windows x64、macOS x64/Arm64、Linux x64/Arm64，Linux 覆盖 X11/Wayland，且所有目标 RID 必须 Native AOT；逐依赖兼容性仍须验证，评估见 06 §6。语音供应商适配的契约与验证口径以 [`docs/版本开发/0.2.0/构架重构/策划/`](../../版本开发/0.2.0/构架重构/策划/README.md) 为准，总纲只登记结论（M17、R8/R9、FR-ASR-13~16、`provider.active.asr`、`providers/` 目录、`Provider` 日志标签）。
 
 ## 维护规则
 
