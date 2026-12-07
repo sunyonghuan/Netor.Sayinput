@@ -8,6 +8,7 @@
 | [策划/02-发行分卷.md](策划/02-发行分卷.md) | 本地 / 无 CUDA / 线上三卷的分工、白名单、首启种子与风险 |
 | [执行/发布步骤.md](执行/发布步骤.md) | 一次发布要做的有序步骤 |
 | [记录/版本记录.md](记录/版本记录.md) | 每个版本的功能与改动（脚本自动追加） |
+| [记录/2026-12-07-发行分卷真机验证.md](记录/2026-12-07-发行分卷真机验证.md) | 三卷真实打包体积、解压启动结果与两个首启崩溃的修法 |
 | [记录/2026-12-07-发行分卷落地.md](记录/2026-12-07-发行分卷落地.md) | 三卷改造的改动清单、验证结果与未实测项 |
 | [记录/2026-11-30-正式版0.1.0发布验证.md](记录/2026-11-30-正式版0.1.0发布验证.md) | 正式版 0.1.0 的压缩率、附件上传、实跑验证与附件上限风险 |
 | [记录/2026-11-30-NativeAOT交叉编译.md](记录/2026-11-30-NativeAOT交叉编译.md) | 取消跨系统限制：PublishAotCross.Tools 实测、三平台产物格式校验、linux-x64 实跑、模型拆包 |
@@ -20,7 +21,8 @@
 release.cmd                      :: 递增预览号，出 win-x64/linux-x64/osx-arm64 可运行程序并推送代码
 release.cmd -Note "修复首字丢失"
 release.cmd -Platform win-x64    :: 只发一个平台
-release.cmd -Platform all        :: 全部五个 RID（win-x64 / linux-x64 / linux-arm64 / osx-x64 / osx-arm64）
+release.cmd -Editions online     :: 只出线上卷（不带本地推理运行时）
+release.cmd -Package -NoPush     :: 只出程序包，不打 tag、不建 Release（预览期验证打包）
 release.cmd -Editions online     :: 只出线上卷（不带本地推理运行时）
 release.cmd -Final -Platform all -Version 0.1.2   :: 收成正式版，打 tag 并建 GitHub Release
 ```
@@ -29,11 +31,11 @@ release.cmd -Final -Platform all -Version 0.1.2   :: 收成正式版，打 tag �
 
 同一份 AOT 二进制，按打包内容出多卷，靠文件名后缀区分（详见 [策划/02-发行分卷.md](策划/02-发行分卷.md)）：
 
-| 后缀 | 内容 | win-x64 约 |
+| 后缀 | 内容 | win-x64 实测 |
 | --- | --- | --- |
-| `-local` | 带 `runtimes/` 全部后端（含 CUDA） | 294 MB |
-| `-local-nocuda` | 去掉 `cuda12`，自动落 Vulkan/CPU（仅 win/linux x64） | 63 MB |
-| `-online` | 不带 `runtimes/`，自带 VAD、提示词、唤醒模型 | 43 MB |
+| `-local` | 带 `runtimes/` 全部后端（含 CUDA） | 294.1 MB |
+| `-local-nocuda` | 去掉 `cuda12`，自动落 Vulkan/CPU（仅 win/linux x64） | 62.8 MB |
+| `-online` | 不带 `runtimes/`，自带 VAD、提示词、唤醒模型 | 44.2 MB |
 
 每卷带一份 `edition.json` 作为首启配置种子；用户已有 `config.json` 则不受影响。
 
@@ -51,5 +53,7 @@ release.cmd -Final -Platform all -Version 0.1.2   :: 收成正式版，打 tag �
 - 交叉产物目前只对 `linux-x64` 做过真实运行验证；`linux-arm64`、`osx-x64`、`osx-arm64` 仅校验了文件头格式与原生库清单。
 - Unix 执行权限已在打包流程内写入（`0.1.2` 起，见 `记录/2026-11-30-正式版0.1.2五平台发布.md` §5.1）；第三方解压工具丢权限时仍以包内 `chmod +x` 提示兜底。
 - `版本记录.md` 的 `last-release` 标记本轮未自动推进，靠手工修正；未修好前每次发布后须核对标记是否已前移。
-- 用户首次安装的下载量：线上卷约 43–50 MB，无 CUDA 本地卷约 63–82 MB，完整本地卷 46–315 MB。
-- **三卷尚未真实打包与真机验证**（见 `记录/2026-12-07-发行分卷落地.md` §3.2）：删掉 `runtimes/` 后能否启动、无 CUDA 卷能否落 Vulkan，均为代码层推断。
+- 用户首次安装的下载量（win-x64 实测）：线上卷 44.2 MB，无 CUDA 本地卷 62.8 MB，完整本地卷 294.1 MB。
+- 三卷已在 win-x64 真实打包并解压启动验证（见 `记录/2026-12-07-发行分卷真机验证.md`）。`linux-x64` 未重新打包，其体积仍是推算。
+- 验证线上卷必须用 `SAYINPUT_USER_DATA` 指向空目录，否则既有 `config.json` 会盖住种子。
+- 本机 `-local` 卷后端落 Vulkan 而非 CUDA（两张 N 卡在场），`0.1.7` 时期同样如此，属既有行为，与分卷无关，待单独排查。
