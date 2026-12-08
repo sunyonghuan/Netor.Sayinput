@@ -6,8 +6,8 @@ namespace Netor.Sayinput.Providers.QwenRealtime;
 
 /// <summary>
 /// qwen-realtime serve 会话循环（骨架，05 §3–§6）：stdin 读上行帧 → 校验 → 分发，
-/// 下行帧经 <see cref="RealtimeFrameWriter"/> 写 stdout。本批只落协议骨架与会话状态机：
-/// 上游 WebSocket 建连、音频转发与事件翻译留 a-2，本地播放与打断清理留 b 批。
+/// 下行帧经 <see cref="RealtimeFrameWriter"/> 写 stdout。a-2c3 已接上游建连、音频上行与取消；
+/// 下行音频播放、打断/断连清理与 ToolResult 接线留 b 批。
 /// 协议错误一律 stderr 说明原因后退出码 3（不发 Failed / Closed，05 §3）；stdin EOF 退出码 0。
 /// </summary>
 internal sealed class RealtimeSession
@@ -36,13 +36,14 @@ internal sealed class RealtimeSession
     private SessionState _state = SessionState.Ready;
     private long _inputDropped;
     private long _outputDropped;
+    private QwenUpstreamClient? _client;
 
     private RealtimeSession(RealtimeFrameWriter writer) => _writer = writer;
 
     /// <summary>
     /// serve 主入口：发 ProcessState(warming) → 加载配置 → ProcessState(ready) → 读循环。
     /// <paramref name="configPath"/> 非空时文件不存在或损坏即发 ProcessState(unavailable) 退 3；
-    /// 为 null 时走离线骨架模式（a-2 接真实上游后取消该模式）。
+    /// 为 null 时走离线骨架模式（不建上游连接，音频计数丢弃）。
     /// </summary>
     public static async Task<int> RunAsync(
         Stream stdin, RealtimeFrameWriter writer, string? configPath, CancellationToken ct)
@@ -68,13 +69,13 @@ internal sealed class RealtimeSession
             }
         }
 
-        // configPath 为 null：离线骨架模式，不建上游连接；a-2 接真实上游后取消。
+        // configPath 为 null：离线骨架模式，不建上游连接（InputAudio 计数丢弃）。
         await writer.WriteJsonAsync(
             RealtimeFrameType.ProcessState, new ProcessStatePayload { State = "ready" },
             ctx.ProcessStatePayload, ct).ConfigureAwait(false);
         await Console.Error.WriteLineAsync(session._config is null
-            ? "qwen-realtime 就绪（离线骨架模式，上游建连留 a-2）"
-            : "qwen-realtime 就绪（配置已加载，上游建连留 a-2）").ConfigureAwait(false);
+            ? "qwen-realtime 就绪（离线骨架模式，不建上游连接）"
+            : "qwen-realtime 就绪（配置已加载，SessionOpen 时建上游连接）").ConfigureAwait(false);
 
         return await session.ReadLoopAsync(stdin, ct).ConfigureAwait(false);
     }
@@ -93,6 +94,7 @@ internal sealed class RealtimeSession
             var headerRead = await FillAsync(stdin, header, ct).ConfigureAwait(false);
             if (headerRead == 0)
             {
+                await CloseUpstreamAsync().ConfigureAwait(false);
                 return 0; // 主程序关闭 stdin：干净 EOF。
             }
 
@@ -197,9 +199,35 @@ internal sealed class RealtimeSession
         _inputDropped = 0;
         _outputDropped = 0;
 
-        // a-2 接缝：此处按 _config 建上游 WebSocket 并发 session.update
-        // （voiceId / instructions / tools 取自 SessionOpen），建连成功后再发 Ready；
-        // 骨架批直接视为建连成功。
+        // a-2c3 上游接线；b 批接缝：OnUpstreamInterrupted / OnDisconnected 接线、播放与打断清理。
+        if (_config is not null)
+        {
+            try
+            {
+                _client = new QwenUpstreamClient { Mapper = _idMapper };
+                _client.WriteFrameAsync = (t, p) => _writer.WriteAsync(t, p, CancellationToken.None);
+                _client.OnOutputAudio = _ => _outputDropped++; // 播放留 b 批，本批只计丢弃。
+                var upstream = new QwenConfig(_config.Endpoint, _config.ApiKey, _config.Model, _config.VoiceId, _config.Instructions);
+                await _client.ConnectAsync(upstream, ct).ConfigureAwait(false);
+                var tools = JsonSerializer.SerializeToElement(open.Tools, ctx.ListRealtimeToolPayload);
+                await _client.SendSessionUpdateAsync(open.VoiceId ?? _config.VoiceId, tools, _config.Instructions, ct).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                await Console.Error.WriteLineAsync("上游建连失败: " + ex.Message).ConfigureAwait(false);
+                await CloseUpstreamAsync().ConfigureAwait(false);
+                _state = SessionState.Ready;
+                await _writer.WriteJsonAsync(RealtimeFrameType.Failed, new FailedPayload
+                {
+                    SessionId = open.SessionId, Code = 2001, Message = "连接上游实时服务失败", Recoverable = true,
+                }, ctx.FailedPayload, ct).ConfigureAwait(false);
+                await _writer.WriteJsonAsync(RealtimeFrameType.Closed, new ClosedPayload
+                {
+                    SessionId = open.SessionId, Reason = "failed", InputDropped = 0, OutputDropped = 0,
+                }, ctx.ClosedPayload, ct).ConfigureAwait(false);
+                return 0; // 不发 Ready；留在 Ready 态等待下一次 SessionOpen。
+            }
+        }
         await _writer.WriteJsonAsync(RealtimeFrameType.Ready, new ReadyPayload
         {
             SessionId = open.SessionId,
@@ -211,12 +239,12 @@ internal sealed class RealtimeSession
 
     /// <summary>
     /// 0x11 InputAudio（05 §4）：二进制帧，TryParseAudioFrame 校验失败即协议错误退 3。
-    /// Open 态计数丢弃（转发留 a-2）；非 Open 态直接丢弃。
+    /// Open 态有上游时即发即弃上送 PCM（背压与失败计数留 b 批）；无上游计数丢弃；非 Open 态直接丢弃。
     /// </summary>
     private async Task<int> OnInputAudioAsync(byte[] payload)
     {
         var result = RealtimeFrameCodec.TryParseAudioFrame(
-            RealtimeFrameType.InputAudio, payload, out _, out var error);
+            RealtimeFrameType.InputAudio, payload, out var frame, out var error);
         if (result != RealtimeFrameParseResult.Success)
         {
             return await FailAsync(error ?? "InputAudio 载荷非法").ConfigureAwait(false);
@@ -224,8 +252,15 @@ internal sealed class RealtimeSession
 
         if (_state == SessionState.Open)
         {
-            // a-2 接缝：改为编码 input_audio_buffer.append 转发上游；骨架批只计数。
-            _inputDropped++;
+            if (_client is not null)
+            {
+                _ = SafeSendAsync(_client.SendAudioAsync(
+                    payload.AsMemory(frame.PcmOffset, frame.PcmLength), CancellationToken.None));
+            }
+            else
+            {
+                _inputDropped++; // 离线骨架模式：只计数。
+            }
         }
 
         return 0;
@@ -244,7 +279,11 @@ internal sealed class RealtimeSession
 
         if (_state == SessionState.Open)
         {
-            // a-2 接缝：映射千问 response.cancel；b 批接缝：清本地待播队列并停止播放。
+            // b 批接缝：清本地待播队列并停止播放。
+            if (_client is not null)
+            {
+                _ = SafeSendAsync(_client.SendCancelAsync(CancellationToken.None));
+            }
             await _writer.WriteJsonAsync(RealtimeFrameType.OutputInterrupted, new OutputInterruptedPayload
             {
                 SessionId = interrupt.SessionId,
@@ -270,7 +309,7 @@ internal sealed class RealtimeSession
 
         if (_state == SessionState.Open)
         {
-            // a-2 接缝：关闭上游 WebSocket 会话后再发 Closed；骨架批直接终结本地会话。
+            await CloseUpstreamAsync().ConfigureAwait(false); // 关闭上游后再发 Closed。
             await _writer.WriteJsonAsync(RealtimeFrameType.Closed, new ClosedPayload
             {
                 SessionId = close.SessionId,
@@ -286,12 +325,12 @@ internal sealed class RealtimeSession
         return 0;
     }
 
-    /// <summary>0x12 InputState / 0x13 ToolResult：a-2 接缝，骨架批只记 stderr 日志不处理。</summary>
+    /// <summary>0x12 InputState / 0x13 ToolResult：b 批接缝，本批只记 stderr 日志不处理。</summary>
     private static async Task<int> OnSeamFrameAsync(byte type, byte[] payload)
     {
-        // a-2 接缝：InputState 控制输入开关；ToolResult 映射 conversation.item.create 回送上游。
+        // b 批接缝：InputState 控制输入开关；ToolResult 映射 conversation.item.create 回送上游（SendToolOutputAsync）。
         await Console.Error.WriteLineAsync(
-            $"收到 0x{type:X2} 帧（{payload.Length} 字节），骨架批暂不处理（a-2 接线）").ConfigureAwait(false);
+            $"收到 0x{type:X2} 帧（{payload.Length} 字节），本批暂不处理（b 批接线）").ConfigureAwait(false);
         return 0;
     }
 
@@ -318,6 +357,27 @@ internal sealed class RealtimeSession
         }
 
         return total;
+    }
+
+    /// <summary>即发即弃上行发送兜底：异常只落 stderr，不崩读循环（失败计数细化留 b 批）。</summary>
+    private static async Task SafeSendAsync(Task send)
+    {
+        try { await send.ConfigureAwait(false); }
+        catch (Exception ex) { await Console.Error.WriteLineAsync("上行发送失败: " + ex.Message).ConfigureAwait(false); }
+    }
+
+    /// <summary>关闭并释放上游连接（SessionClose / EOF / 建连失败收尾共用）；异常吞掉，幂等。</summary>
+    private async Task CloseUpstreamAsync()
+    {
+        if (_client is null)
+        {
+            return;
+        }
+
+        try { await _client.CloseAsync().ConfigureAwait(false); await _client.DisposeAsync().ConfigureAwait(false); }
+        catch { /* 收尾路径：已断开。 */ }
+
+        _client = null;
     }
 
     /// <summary>协议错误统一出口：stderr 写原因（不含配置值），返回退出码 3。</summary>
