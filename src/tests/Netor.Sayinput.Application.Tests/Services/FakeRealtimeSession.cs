@@ -16,6 +16,9 @@ internal sealed class FakeRealtimeSession : IRealtimeConversationSession
     private int _hangUpCount;
     private int _disposeCount;
     private int _interruptCount;
+    private readonly object _pushGate = new();
+    private float[]? _lastSamples;
+    private int _lastSampleRate;
 
     /// <summary>下行事件队列：测试用 <see cref="Inject"/> 写入，被测代码经 ReadAsync 读取。</summary>
     private readonly Channel<RealtimeEvent> _events = Channel.CreateBounded<RealtimeEvent>(100);
@@ -41,6 +44,15 @@ internal sealed class FakeRealtimeSession : IRealtimeConversationSession
     /// <summary>可选的 HangUpAsync 行为钩子：非 null 时在计数后 await 执行。</summary>
     public Func<CancellationToken, Task>? HangUpBehavior { get; set; }
 
+    /// <summary>最近一次 PushInput 收到的样本快照；未推送过为 null。</summary>
+    public float[]? LastSamples { get { lock (_pushGate) return _lastSamples; } }
+
+    /// <summary>最近一次 PushInput 的采样率；未推送过为 0。</summary>
+    public int LastSampleRate { get { lock (_pushGate) return _lastSampleRate; } }
+
+    /// <summary>可选的 PushInput 行为钩子：非 null 时在计数与记录后调用，供测试暂停消费者或抛异常。</summary>
+    public Action? PushBehavior { get; set; }
+
     /// <inheritdoc />
     public bool IsStarted => true;
 
@@ -64,6 +76,12 @@ internal sealed class FakeRealtimeSession : IRealtimeConversationSession
     public void PushInput(ReadOnlySpan<float> samples, int sampleRate)
     {
         Interlocked.Increment(ref _pushCount);
+        lock (_pushGate)
+        {
+            _lastSamples = samples.ToArray();
+            _lastSampleRate = sampleRate;
+        }
+        PushBehavior?.Invoke();
     }
 
     /// <inheritdoc />
