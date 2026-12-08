@@ -51,27 +51,9 @@ internal static class ManifestMapper
                 TimeoutMs = item.TimeoutMs ?? 0,
                 Progress = item.Progress ?? ProviderCommandProgress.None,
                 ShowOutput = item.ShowOutput ?? true,
-                Args = ToArgs(item.Args),
-            })
-            .ToArray();
-    }
-
-    private static IReadOnlyList<ProviderCommandArg> ToArgs(List<ManifestArgJson>? items)
-    {
-        if (items is null || items.Count == 0)
-        {
-            return [];
-        }
-
-        return items
-            .Select(item => new ProviderCommandArg
-            {
-                Key = item.Key ?? string.Empty,
-                Label = item.Label ?? string.Empty,
-                Type = ProviderFieldTypes.Parse(item.Type),
-                Required = item.Required ?? false,
-                Default = item.Default,
-                Constraints = ToConstraints(item.Constraints),
+                // args 实为字符串数组（字面参数或 {value} 占位符），与 ProviderCommandArg 对象声明不匹配；
+                // 既有消费方只处理过空数组，映射为空列表。字符串 args 的强类型消费归步骤 9 CLI 实参传递评审。
+                Args = [],
             })
             .ToArray();
     }

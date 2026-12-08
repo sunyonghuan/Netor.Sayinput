@@ -13,6 +13,13 @@ internal static class RepoLayout
     public static string ResDirectory => Path.Combine(Root, "res");
     public static string ResourcesDirectory => Path.Combine(Root, "resources");
 
+    /// <summary>
+    /// Provider 工程根目录（src/providers/）：Provider 是独立子进程工程，按既有目录事实
+    /// 位于 src/ 的 providers 子目录下，不在 src/ 一级目录。ManifestConsistencyTests 等
+    /// 需要定位 Netor.Sayinput.Providers.* 时必须经此属性拼接，不得用 SrcDirectory 直拼。
+    /// </summary>
+    public static string ProvidersDirectory => Path.Combine(SrcDirectory, "providers");
+
     public static string DomainProject => Path.Combine(SrcDirectory, "Netor.Sayinput.Domain");
     public static string ApplicationProject => Path.Combine(SrcDirectory, "Netor.Sayinput.Application");
     public static string InfrastructureProject => Path.Combine(SrcDirectory, "Netor.Sayinput.Infrastructure");

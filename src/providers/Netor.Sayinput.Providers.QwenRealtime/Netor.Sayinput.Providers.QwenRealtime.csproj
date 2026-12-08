@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Netor.Sayinput.Providers.QwenRealtime</RootNamespace>
+    <!-- 05 §3.2：可执行体名等于 provider id 的连字符段名（qwen-realtime → QwenRealtime）。
+         发布脚本按同一规则推导文件名，manifest 的 runtimes[].entry 必须与之逐字一致。 -->
+    <AssemblyName>QwenRealtime</AssemblyName>
+    <!-- Directory.Build.props 把 PlatformTarget 统一定为 x64，与 osx-arm64 / linux-arm64 等 RID 冲突
+         （NETSDK1032）。子进程按 RID 决定架构，因此这里改回 AnyCPU。 -->
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <!-- 05 §9.1：子进程与主程序同为 Self-Contained Native AOT 单文件，随包发布。 -->
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <!-- 不要写死 StripSymbols：PublishAotCross 交叉编到 macOS 时必须让它保持默认 false。 -->
+    <OptimizationPreference>Size</OptimizationPreference>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <!-- 临时形态：realtime 协议源文件链接自 Infrastructure，待迁移授权后收敛独立 RealtimeProtocol 工程
+       （策划 05 裁定 1）；因此不引用 Domain / Infrastructure 工程，只以 Compile Link 复用协议实现。 -->
+  <ItemGroup>
+    <Compile Include="../../Netor.Sayinput.Infrastructure/Realtime/*.cs" Link="Realtime/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

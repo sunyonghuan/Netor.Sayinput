@@ -1,0 +1,147 @@
+{
+  "manifestVersion": 1,
+  "id": "moss-live-realtime",
+  "name": "MOSS-Live 实时对话",
+  "description": "通过 WebSocket 实时双工会话进行语音对话：主程序采集上行，Provider 本地播放下行，字幕回传主程序",
+  "version": "0.1.0",
+  "slot": "realtime",
+  "realtimeProtocolVersion": 1,
+  "runtimes": [
+    { "rid": "win-x64", "entry": "win-x64/MossLiveRealtime.exe" }
+  ],
+  "capabilities": {
+    "duplex": true,
+    "subtitles": true,
+    "interruption": true,
+    "toolCalls": true,
+    "upstreamAudio": { "sampleRate": 16000, "channels": 1, "chunkMs": 40 },
+    "downstreamPlayback": "local",
+    "languages": ["zh", "en"]
+  },
+  "fields": [
+    {
+      "key": "endpoint",
+      "label": "服务地址",
+      "type": "string",
+      "group": "连接",
+      "order": 10,
+      "required": true,
+      "default": "wss://api.mosi.cn/v1/realtime",
+      "placeholder": "wss://api.mosi.cn/v1/realtime",
+      "help": "完整 WebSocket 地址；模型 ID 由下方字段自动附加",
+      "constraints": { "pattern": "^wss?://.+", "minLength": 8, "maxLength": 512 }
+    },
+    {
+      "key": "apiKey",
+      "label": "API Key",
+      "type": "string",
+      "group": "连接",
+      "order": 20,
+      "required": true,
+      "default": "",
+      "placeholder": "sk-...",
+      "help": "明文保存在本机配置文件",
+      "constraints": { "minLength": 8, "maxLength": 512 }
+    },
+    {
+      "key": "model",
+      "label": "模型 ID",
+      "type": "string",
+      "group": "会话",
+      "order": 10,
+      "required": true,
+      "default": "moss-live-1.0",
+      "placeholder": "moss-live-1.0",
+      "help": "必须是实时对话模型；点右侧按钮从服务端拉取",
+      "choices": { "command": "models", "label": "拉取可用模型" },
+      "constraints": { "pattern": "^[A-Za-z0-9][A-Za-z0-9.\\-]{1,63}$", "maxLength": 64 }
+    },
+    {
+      "key": "voiceId",
+      "label": "音色",
+      "type": "string",
+      "group": "会话",
+      "order": 20,
+      "required": true,
+      "default": "",
+      "placeholder": "点右侧按钮拉取，或直接输入音色 ID",
+      "help": "供应商音色 ID，原样保存不做跨供应商映射；可手填后点校验",
+      "choices": { "command": "voices", "label": "拉取音色" },
+      "constraints": { "minLength": 1, "maxLength": 128 }
+    },
+    {
+      "key": "instructions",
+      "label": "会话指令",
+      "type": "text",
+      "group": "会话",
+      "order": 30,
+      "required": false,
+      "default": "",
+      "help": "助理模式 system 指令由主程序按会话注入；此处仅作供应商侧兜底覆盖，一般留空",
+      "constraints": { "maxLength": 4000 }
+    },
+    {
+      "key": "traceUpstream",
+      "label": "记录上游报文",
+      "type": "bool",
+      "group": "高级",
+      "order": 10,
+      "required": false,
+      "advanced": true,
+      "default": false,
+      "help": "开启后把上下行报文写入子进程 stderr（不含 API Key，不含音频帧），用于排查协议类报错"
+    }
+  ],
+  "commands": [
+    {
+      "name": "models",
+      "label": "拉取模型",
+      "icon": "refresh",
+      "description": "从服务端取回可用实时模型列表，填充模型 ID 下拉",
+      "timeoutMs": 20000,
+      "progress": "none",
+      "showOutput": true,
+      "args": []
+    },
+    {
+      "name": "voices",
+      "label": "拉取音色",
+      "icon": "refresh",
+      "description": "取回音色目录（动态拉取或有来源的官方静态目录），返回 voiceId、显示名与语言/变体",
+      "timeoutMs": 20000,
+      "progress": "none",
+      "showOutput": true,
+      "args": []
+    },
+    {
+      "name": "voice-validate",
+      "label": "校验音色",
+      "icon": "info",
+      "description": "在当前模型/配置上下文校验音色 ID 是否可用，优先无计费校验",
+      "timeoutMs": 20000,
+      "progress": "none",
+      "showOutput": true,
+      "args": ["--voice-id", "{value}"]
+    },
+    {
+      "name": "test-connection",
+      "label": "测试连接",
+      "icon": "wifi",
+      "description": "用当前配置真实建连一次并立即断开，验证地址与密钥",
+      "timeoutMs": 15000,
+      "progress": "none",
+      "showOutput": true,
+      "args": []
+    },
+    {
+      "name": "test-conversation",
+      "label": "测试对话",
+      "icon": "play",
+      "description": "执行最小实时双工测试（可能计费）：报告上下行音频、AI 回复文字、协议事件与本地试播结果",
+      "timeoutMs": 60000,
+      "progress": "none",
+      "showOutput": true,
+      "args": []
+    }
+  ]
+}

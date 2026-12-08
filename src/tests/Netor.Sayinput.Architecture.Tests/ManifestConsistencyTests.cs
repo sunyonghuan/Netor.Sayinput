@@ -48,7 +48,7 @@ public sealed class ManifestConsistencyTests
             var version = document.RootElement.GetProperty("version").GetString();
 
             var csproj = Path.Combine(
-                RepoLayout.SrcDirectory,
+                RepoLayout.ProvidersDirectory,
                 "Netor.Sayinput.Providers." + ToPascal(id),
                 "Netor.Sayinput.Providers." + ToPascal(id) + ".csproj");
 
@@ -88,7 +88,7 @@ public sealed class ManifestConsistencyTests
         {
             var id = Path.GetFileName(directory);
             var programPath = Path.Combine(
-                RepoLayout.SrcDirectory,
+                RepoLayout.ProvidersDirectory,
                 "Netor.Sayinput.Providers." + ToPascal(id),
                 "Program.cs");
 
@@ -119,7 +119,14 @@ public sealed class ManifestConsistencyTests
         foreach (var directory in ProviderDirectories())
         {
             using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, ProviderManifest.FileName)));
-            var partial = document.RootElement.GetProperty("capabilities").GetProperty("partial").GetString();
+            // realtime 槽位无 partial 语义（契约 06）：无 partial 键时跳过该目录
+            if (!document.RootElement.TryGetProperty("capabilities", out var capabilities)
+                || !capabilities.TryGetProperty("partial", out var partialElement))
+            {
+                continue;
+            }
+
+            var partial = partialElement.GetString();
 
             Assert.IsTrue(
                 Enum.TryParse<PartialMode>(partial, ignoreCase: true, out _),
@@ -178,7 +185,7 @@ public sealed class ManifestConsistencyTests
             var expectedBase = ToPascal(id);
 
             var csproj = Path.Combine(
-                RepoLayout.SrcDirectory,
+                RepoLayout.ProvidersDirectory,
                 "Netor.Sayinput.Providers." + expectedBase,
                 "Netor.Sayinput.Providers." + expectedBase + ".csproj");
             Assert.IsTrue(File.Exists(csproj), $"找不到 {id} 的子进程工程：{csproj}");

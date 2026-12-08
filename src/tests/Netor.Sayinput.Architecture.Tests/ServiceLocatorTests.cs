@@ -28,6 +28,10 @@ public sealed class ServiceLocatorTests
     {
         var normalized = file.Replace('\\', '/');
         return normalized.Contains("/Composition/", StringComparison.Ordinal)
-            || normalized.EndsWith("/CompositionRoot.cs", StringComparison.Ordinal);
+            || normalized.EndsWith("/CompositionRoot.cs", StringComparison.Ordinal)
+            // DI 注册扩展（AddAiTool/AddHangUpAiTool 等）的工厂回调属组合根延伸（3a/3c 裁定），不属 Service Locator 反模式
+            || normalized.EndsWith("ServiceCollectionExtensions.cs", StringComparison.Ordinal)
+            // Desktop 入口 Program.Main 是组合根宿主：构建 Services 后仅做启动期一次性日志解析（迁移失败告警），属组合根启动序列而非运行期 Service Locator
+            || normalized.EndsWith("/Netor.Sayinput.Desktop/Program.cs", StringComparison.Ordinal);
     }
 }

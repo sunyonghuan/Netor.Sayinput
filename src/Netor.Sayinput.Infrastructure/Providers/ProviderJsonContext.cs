@@ -23,7 +23,6 @@ namespace Netor.Sayinput.Infrastructure.Providers;
 [JsonSerializable(typeof(ManifestChoicesJson))]
 [JsonSerializable(typeof(ManifestEnumOptionJson))]
 [JsonSerializable(typeof(ManifestCommandJson))]
-[JsonSerializable(typeof(ManifestArgJson))]
 [JsonSerializable(typeof(Dictionary<string, JsonElement>))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 // 配置值的装箱类型：ProviderConfigBinder 只用下面这些强类型构造 JsonElement，
@@ -50,6 +49,10 @@ internal sealed class ManifestJson
     public string? Version { get; set; }
 
     public string? Slot { get; set; }
+
+    /// <summary>realtime 双工协议版本（当前为 1）；仅 slot=realtime 时必填。</summary>
+    [JsonPropertyName("realtimeProtocolVersion")]
+    public int? RealtimeProtocolVersion { get; set; }
 
     public List<ManifestRuntimeJson>? Runtimes { get; set; }
 
@@ -84,6 +87,30 @@ internal sealed class ManifestCapabilitiesJson
     public ManifestAudioJson? Audio { get; set; }
 
     public List<string>? Languages { get; set; }
+
+    /// <summary>是否支持实时双工对话（仅 slot=realtime）。</summary>
+    [JsonPropertyName("duplex")]
+    public bool? Duplex { get; set; }
+
+    /// <summary>是否支持实时字幕（仅 slot=realtime）。</summary>
+    [JsonPropertyName("subtitles")]
+    public bool? Subtitles { get; set; }
+
+    /// <summary>是否支持用户打断（仅 slot=realtime）。</summary>
+    [JsonPropertyName("interruption")]
+    public bool? Interruption { get; set; }
+
+    /// <summary>是否支持工具调用（仅 slot=realtime）。</summary>
+    [JsonPropertyName("toolCalls")]
+    public bool? ToolCalls { get; set; }
+
+    /// <summary>上行音频参数（sampleRate/channels/chunkMs），复用 audio 子类型（仅 slot=realtime）。</summary>
+    [JsonPropertyName("upstreamAudio")]
+    public ManifestAudioJson? UpstreamAudio { get; set; }
+
+    /// <summary>下行音频播放方式（仅 slot=realtime）。</summary>
+    [JsonPropertyName("downstreamPlayback")]
+    public string? DownstreamPlayback { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -195,26 +222,8 @@ internal sealed class ManifestCommandJson
 
     public bool? ShowOutput { get; set; }
 
-    public List<ManifestArgJson>? Args { get; set; }
-
-    [JsonExtensionData]
-    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
-}
-
-/// <summary><c>commands[].args[]</c>（05 §6.1）。</summary>
-internal sealed class ManifestArgJson
-{
-    public string? Key { get; set; }
-
-    public string? Label { get; set; }
-
-    public string? Type { get; set; }
-
-    public bool? Required { get; set; }
-
-    public JsonElement? Default { get; set; }
-
-    public ManifestConstraintsJson? Constraints { get; set; }
+    /// <summary>args 为字符串数组：字面参数或 {value} 占位符；JsonElement 承载，消费方按需 GetString。</summary>
+    public List<JsonElement>? Args { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }

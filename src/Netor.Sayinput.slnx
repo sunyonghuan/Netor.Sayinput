@@ -8,11 +8,15 @@
     <Project Path="tests/Netor.Sayinput.Providers.Mosslive.Tests/Netor.Sayinput.Providers.Mosslive.Tests.csproj" />
     <Project Path="tests/Netor.Sayinput.Providers.QianwenAsr.Tests/Netor.Sayinput.Providers.QianwenAsr.Tests.csproj" />
     <Project Path="tests/Netor.Sayinput.Desktop.Tests/Netor.Sayinput.Desktop.Tests.csproj" />
+    <Project Path="tests/Netor.Sayinput.Providers.MossLiveRealtime.Tests/Netor.Sayinput.Providers.MossLiveRealtime.Tests.csproj" />
+    <Project Path="tests/Netor.Sayinput.Providers.QwenRealtime.Tests/Netor.Sayinput.Providers.QwenRealtime.Tests.csproj" />
   </Folder>
   <Folder Name="/speechs/">
     <Project Path="providers/Netor.Sayinput.Providers.Echo/Netor.Sayinput.Providers.Echo.csproj" />
     <Project Path="providers/Netor.Sayinput.Providers.Mosslive/Netor.Sayinput.Providers.Mosslive.csproj" />
     <Project Path="providers/Netor.Sayinput.Providers.QianwenAsr/Netor.Sayinput.Providers.QianwenAsr.csproj" />
+    <Project Path="providers/Netor.Sayinput.Providers.MossLiveRealtime/Netor.Sayinput.Providers.MossLiveRealtime.csproj" />
+    <Project Path="providers/Netor.Sayinput.Providers.QwenRealtime/Netor.Sayinput.Providers.QwenRealtime.csproj" />
   </Folder>
   <Project Path="Netor.Sayinput.Application/Netor.Sayinput.Application.csproj" />
   <Project Path="Netor.Sayinput.Cli/Netor.Sayinput.Cli.csproj" />
