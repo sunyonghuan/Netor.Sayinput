@@ -268,6 +268,46 @@ public sealed class RealtimeFrameCodecTests
         }
     }
 
+    /// <summary>
+    /// 2026-12-08 播放归属修订：废弃帧 0x92/0x16/0x17 在帧头层仍可解析（供读循环跳载荷），
+    /// TryReadHeader 返回 Success、payloadLength 原样给出、error 为 null——锁定「帧头可解析、跳帧交读循环」分层契约。
+    /// </summary>
+    [TestMethod]
+    public void TryReadHeader_DeprecatedType_ParsesHeaderForSkipping()
+    {
+        byte[] deprecatedTypes =
+        [
+            RealtimeFrameType.OutputAudio, RealtimeFrameType.PlaybackAck, RealtimeFrameType.PlaybackAudio,
+        ];
+        int[] lengths = [0, 640];
+        foreach (var type in deprecatedTypes)
+        {
+            foreach (var length in lengths)
+            {
+                var header = BuildHeader(type, (uint)length);
+                var result = RealtimeFrameCodec.TryReadHeader(header, out var readType, out var payloadLength, out var error);
+                Assert.AreEqual(RealtimeFrameParseResult.Success, result);
+                Assert.AreEqual(type, readType);
+                Assert.AreEqual(length, payloadLength);
+                Assert.IsNull(error);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 2026-12-08 播放归属修订：废弃号 0x92/0x16/0x17 不得进入音频解析，即使载荷符合 48+640 头布局，
+    /// 也一律 ProtocolError、error 非空、frame 保持 default。
+    /// </summary>
+    [TestMethod]
+    [DataRow(RealtimeFrameType.OutputAudio)]
+    [DataRow(RealtimeFrameType.PlaybackAck)]
+    [DataRow(RealtimeFrameType.PlaybackAudio)]
+    public void TryParseAudioFrame_RejectsDeprecatedTypes(byte type)
+    {
+        var payload = BuildAudioPayload(0, 0, -1, 48 + 640);
+        AssertProtocolError(type, payload);
+    }
+
     // ---------- 辅助 ----------
     /// <summary>手工构造 5 字节帧头，长度字段可任意（含超限值），不分配载荷。</summary>
     private static byte[] BuildHeader(byte type, uint payloadLength)

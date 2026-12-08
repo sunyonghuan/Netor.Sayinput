@@ -4,9 +4,10 @@ using Netor.Sayinput.Application.Tests.Services;
 namespace Netor.Sayinput.Application.Tests.Audio;
 
 /// <summary>
-/// <see cref="AssistantUplinkPump"/> 单元测试（8 用例）：
+/// <see cref="AssistantUplinkPump"/> 单元测试（9 用例）：
 /// 用 <see cref="FakeRealtimeSession"/> 验证未绑定丢弃、帧送达、队满丢最旧背压、Detach 停送、
-/// 重复 Attach 旧帧不串会话、DisposeAsync 幂等且不释放会话、Accept 拷贝隔离与外部取消停送；
+/// 重复 Attach 旧帧不串会话、重复 Attach 旧 Push 在途有界完成、DisposeAsync 幂等且不释放会话、
+/// Accept 拷贝隔离与外部取消停送；
 /// 不做真实音频采集与网络。
 /// </summary>
 [TestClass]
@@ -165,6 +166,53 @@ public sealed class AssistantUplinkPumpTests
 
             // 旧会话在换绑后不再收到任何帧。
             var s1 = fake1.PushCount;
+            await Task.Delay(150);
+            Assert.AreEqual(s1, fake1.PushCount);
+        }
+        finally
+        {
+            gate1.Set();
+            gate1.Dispose();
+            await pump.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// 重复 Attach 时旧 Push 仍在途：旧发送循环卡在 PushBehavior 闸门内无法响应取消，
+    /// 生产 Detach 用 Task.WhenAny(loop, 2 秒) 超时保护，超时只记警告放弃等待，
+    /// 故 Attach 应在有界时间（2s + 余量，共 5s）内完成而非悬挂；换绑后新帧正常送达，
+    /// 放行闸门后旧循环因 CTS 已取消直接退出，旧会话不再收到任何帧。
+    /// </summary>
+    [TestMethod]
+    public async Task 重复Attach_旧Push在途_有界完成且旧会话不再收帧()
+    {
+        // 闸门等待上限 10s：须覆盖 Detach 的 2s 超时窗口，确保 Attach 返回前旧循环始终阻塞在 Push 内。
+        var gate1 = new ManualResetEventSlim(false);
+        var fake1 = new FakeRealtimeSession { PushBehavior = () => gate1.Wait(10000) };
+        var fake2 = new FakeRealtimeSession();
+        var pump = new AssistantUplinkPump();
+        try
+        {
+            await pump.Attach(fake1);
+
+            // 首帧被发送循环取走并卡在 PushBehavior 内（PushCount 在钩子前递增），旧循环在途。
+            pump.Accept(new float[] { 99f }, 16000);
+            await WaitUntil(() => fake1.PushCount >= 1);
+
+            // 不放行闸门直接 Attach：Detach 等旧循环 2s 超时后放弃等待，Attach 应有界完成不悬挂。
+            var attachTask = pump.Attach(fake2);
+            var winner = await Task.WhenAny(attachTask, Task.Delay(TimeSpan.FromSeconds(5)));
+            Assert.AreSame(attachTask, winner, "Attach 未在 Detach 2s 超时 + 余量（共 5s）内完成，疑似悬挂。");
+            await attachTask;
+
+            // 换绑后新帧正常送达新会话。
+            pump.Accept(new float[] { 42f }, 16000);
+            await WaitUntil(() => fake2.PushCount >= 1);
+            Assert.AreEqual(42f, fake2.LastSamples![0]);
+
+            // 放行闸门：旧 Push 返回后循环条件检测到 CTS 已取消直接退出，不再消费任何帧。
+            var s1 = fake1.PushCount;
+            gate1.Set();
             await Task.Delay(150);
             Assert.AreEqual(s1, fake1.PushCount);
         }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Netor.Sayinput.Application.StateMachine;
@@ -37,6 +38,11 @@ public sealed class AssistantSessionOrchestrator : IAsyncDisposable
     private int _released;
     private int _stopped;
     private long _mediaEventCount;
+    private long _droppedCaptionCount;
+    // 作废回复集合：读取在事件读取循环（门闩外），写入/清空均在门闩内副作用执行段，
+    // 用 ConcurrentDictionary 保证并发读安全；顺序队列仅门闩内访问，无需额外锁。
+    private readonly ConcurrentDictionary<string, byte> _invalidatedResponses = new(StringComparer.Ordinal);
+    private readonly Queue<string> _invalidatedOrder = new();
 
     /// <summary>
     /// 构造编排器。onToolResult 为工具结果回送接缝（步骤 6/7 接入），null 时丢弃并记日志；
@@ -61,6 +67,9 @@ public sealed class AssistantSessionOrchestrator : IAsyncDisposable
 
     /// <summary>当前连接状态（只读转发状态机快照，跨线程可见性由调用方自行保证）。</summary>
     public AssistantCallState State => _machine.Current;
+
+    /// <summary>累计丢弃的迟到字幕条数（回复已作废或跨会话），供测试观测。</summary>
+    public long DroppedCaptionCount => Interlocked.Read(ref _droppedCaptionCount);
 
     /// <summary>
     /// 启动助理会话：仅 Idle / Failed 可启动（否则返回 false）；CallStartRequested 接受后执行激活副作用，
@@ -137,7 +146,7 @@ public sealed class AssistantSessionOrchestrator : IAsyncDisposable
 
     /// <summary>
     /// 处理一条 Domain 实时事件（由读取循环串行调用）：按类型映射为助理会话事件交状态机，
-    /// SessionId 不匹配当前凭据由状态机 Ignored 兜底丢弃；音频 / 字幕事件不改状态只计数。
+    /// SessionId 不匹配当前凭据由状态机 Ignored 兜底丢弃；音频事件不改状态只计数，跨会话/已作废回复的迟到字幕丢弃。
     /// </summary>
     public async Task HandleRealtimeEventAsync(RealtimeEvent evt, CancellationToken ct)
     {
@@ -172,6 +181,24 @@ public sealed class AssistantSessionOrchestrator : IAsyncDisposable
                 // 工具事件不产生状态转移，调度在门闩外执行（见类型 remarks 的死锁说明）。
                 await HandleToolCallAsync(toolCall, ct).ConfigureAwait(false);
                 break;
+            case RealtimeCaptionEvent caption:
+                if (caption.SessionId != _machine.ActiveSessionId)
+                {
+                    // 与状态机 Ignored 口径一致：SessionId 不匹配当前凭据直接丢弃。
+                    _logger.LogDebug("[AssistantSession] 字幕 SessionId 不匹配当前凭据，丢弃。");
+                    break;
+                }
+
+                if (_invalidatedResponses.ContainsKey(caption.Caption.ResponseId))
+                {
+                    var dropped = Interlocked.Increment(ref _droppedCaptionCount);
+                    _logger.LogDebug("[AssistantSession] 回复 {ResponseId} 已作废，丢弃迟到字幕（累计 {Count}）。",
+                        caption.Caption.ResponseId, dropped);
+                    break;
+                }
+
+                // 未作废：走既有媒体计数路径；字幕展示接缝仍留步骤 9。
+                goto default;
             default:
                 // 媒体事件：下行音频归 Provider（步骤 7/8），主程序无播放实体；字幕展示接缝留待步骤 6/9，本轮只计数可观测。
                 var count = Interlocked.Increment(ref _mediaEventCount);
@@ -280,6 +307,9 @@ public sealed class AssistantSessionOrchestrator : IAsyncDisposable
             case ActivateSessionEffect activate:
                 _dispatcher.ActivateSession(activate.SessionId);
                 _hangUpTool.Reset();
+                // 新会话激活：清空作废集合（旧会话迟到字幕由 SessionId 兜底丢弃）。
+                _invalidatedResponses.Clear();
+                _invalidatedOrder.Clear();
                 break;
             case DeactivateSessionEffect deactivate:
                 _dispatcher.DeactivateSession(deactivate.SessionId);
@@ -292,11 +322,25 @@ public sealed class AssistantSessionOrchestrator : IAsyncDisposable
                 _logger.LogDebug("[AssistantSession] CancelPendingTools：在途工具由 CTS 控制，本轮仅记录。");
                 break;
             case InvalidateResponseEffect invalidate:
-                // 作废该回复的主程序侧状态（字幕缓冲/展示）；下行停播归 Provider（步骤 7/8），本轮仅记录。
-                _logger.LogDebug("[AssistantSession] InvalidateResponse（{ResponseId}）：作废回复展示状态，下行停播归 Provider，本轮仅记录。",
+                // 作废该回复：加入集合，迟到字幕据此丢弃；下行停播归 Provider（步骤 7/8）。
+                // 取舍：InterruptCompleted 不清集合——同回复可能仍有迟到帧，回 Active 后靠 SessionId/新回复自然覆盖。
+                if (_invalidatedResponses.TryAdd(invalidate.ResponseId, 0))
+                {
+                    _invalidatedOrder.Enqueue(invalidate.ResponseId);
+                    // 防无界增长：上限 64 条，超出按加入顺序移除最旧（队列仅门闩内访问，实现从简）。
+                    while (_invalidatedOrder.Count > 64 && _invalidatedOrder.TryDequeue(out var oldest))
+                    {
+                        _invalidatedResponses.TryRemove(oldest, out _);
+                    }
+                }
+
+                _logger.LogDebug("[AssistantSession] InvalidateResponse（{ResponseId}）：已加入作废集合，下行停播归 Provider。",
                     invalidate.ResponseId);
                 break;
             case ReleaseResourcesEffect:
+                // 释放会话：清空作废集合（写入/清空与作废加入同在门闩内串行）。
+                _invalidatedResponses.Clear();
+                _invalidatedOrder.Clear();
                 await ReleaseCoreAsync().ConfigureAwait(false);
                 break;
         }
