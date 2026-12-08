@@ -15,12 +15,9 @@ public sealed record RealtimeSessionOptions(
     IReadOnlyList<RealtimeToolDescriptor> Tools,
     TimeSpan HangUpTimeout)
 {
-    /// <summary>是否允许模型输出语音；默认开启，关闭后仅回文本。</summary>
+    /// <summary>是否允许 Provider 播放语音；默认开启，关闭后仅回文本。</summary>
     public bool OutputEnabled { get; init; } = true;
 
     /// <summary>上行音频采样率（Hz），默认 16000。</summary>
     public int InputSampleRate { get; init; } = 16000;
-
-    /// <summary>下行音频采样率（Hz），默认 24000。</summary>
-    public int OutputSampleRate { get; init; } = 24000;
 }

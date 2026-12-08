@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace Netor.Sayinput.Infrastructure.Realtime;
 
 // realtime 双工协议 v1 上行（主程序 → Provider）JSON 载荷。
-// 字段依据 docs/参考资料/开发接口/语音供应商/05-realtime双工协议.md §4 帧表与 SessionOpen 详述、§5 播放回执。
+// 字段依据 docs/参考资料/开发接口/语音供应商/05-realtime双工协议.md §4 帧表与 SessionOpen 详述（2026-12-08 修订：播放归属移交 Provider，0x16 PlaybackAck 废弃）。
 // 线上格式：UTF-8 无 BOM、小驼峰（§3）；属性 PascalCase + [JsonPropertyName] 显式映射，
 // 不依赖命名策略，序列化必须走 RealtimeJsonContext 源生成元数据（§8，AOT 兼容）。
 // 下行（0x90–0x99）载荷由另一任务补充到 RealtimePayloads.Downstream.cs。
@@ -74,7 +74,7 @@ public sealed record SessionOpenPayload
     [JsonPropertyName("voiceId")]
     public string? VoiceId { get; init; }
 
-    /// <summary>是否允许下行音频输出，默认 true；false 时主程序不播放，Provider 不发 OutputAudio（§4）。
+    /// <summary>控制 Provider 是否本地播放下行音频，默认 true；false 时 Provider 不播放，下行丢弃计数，Caption 照常（§4）。
     /// 可空承载以区分「缺省/null → true」与「显式 false」：源生成反序列化会清零
     /// 未赋值属性的字段初始化器（dotnet/runtime#90089），bool 缺省会错误落到 false。</summary>
     [JsonPropertyName("outputEnabled")]
@@ -180,39 +180,6 @@ public sealed record SessionClosePayload
     /// <summary>关闭原因：hangUp / stopped / modeChanged / shutdown（§6）。</summary>
     [JsonPropertyName("reason")]
     public required string Reason { get; init; }
-}
-
-/// <summary>
-/// 0x16 PlaybackAck（§4、§5）：仅能力 playbackAck=true 时发送；只确认实际播放，不得伪造。
-/// kind 取值：chunkCompleted / completed / stopped；
-/// completed 与无未完片段的 stopped 用 chunkId=-1；
-/// playedAudioMs 为实际交给设备播放的毫秒数，非 chunkCompleted/stopped 的 kind 填 0。
-/// </summary>
-public sealed record PlaybackAckPayload
-{
-    /// <summary>会话标识。</summary>
-    [JsonPropertyName("sessionId")]
-    public required string SessionId { get; init; }
-
-    /// <summary>回复标识。</summary>
-    [JsonPropertyName("responseId")]
-    public required string ResponseId { get; init; }
-
-    /// <summary>输出代次标识（t + 8 位十进制，§2）。</summary>
-    [JsonPropertyName("turnId")]
-    public required string TurnId { get; init; }
-
-    /// <summary>片段标识：无片段回执时 -1，否则非负（§2）。</summary>
-    [JsonPropertyName("chunkId")]
-    public long ChunkId { get; init; } = -1;
-
-    /// <summary>回执类别：chunkCompleted / completed / stopped（§5）。</summary>
-    [JsonPropertyName("kind")]
-    public required string Kind { get; init; }
-
-    /// <summary>实际播放毫秒数（按已播样本数换算取整）；其他 kind 填 0（§5）。</summary>
-    [JsonPropertyName("playedAudioMs")]
-    public int PlayedAudioMs { get; init; }
 }
 
 /// <summary>

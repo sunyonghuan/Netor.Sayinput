@@ -1,13 +1,11 @@
 namespace Netor.Sayinput.Domain.Realtime;
 
 /// <summary>
-/// 输出打断事件（realtime 双工协议 §4 OutputInterrupted，0x94 / §5）：上游插话或显式取消使当前回复失效。
+/// 输出打断事件（realtime 双工协议 §4 OutputInterrupted，0x94 / §5）：Provider 已完成本地停播的通知，主程序只作废字幕/展示状态。
 /// <para>
-/// 帧载荷为 session/response/turn/reason，不含已播时长；播放回执（playedAudioMs）是
-/// 主程序→Provider 的 PlaybackAck（0x16）职责，不在本下行事件中携带。
-/// 收到后主程序立即使该 ResponseId/TurnId 失效，清空待播队列并停止该输出，输入与上行继续；
-/// 迟到的音频与字幕丢弃。停止前只补发已实际播放片段的 PlaybackAck，未播放片段不得确认。
-/// 不要求主程序再回送 InterruptOutput，会话不关闭。
+/// 帧载荷为 session/response/turn/reason，不含已播时长；下行 PCM 不经 IPC 进入主程序。
+/// 收到后主程序立即使该 ResponseId/TurnId 失效，作废当前回复的字幕与展示状态，输入与上行继续；
+/// 迟到的字幕丢弃。不要求主程序再回送 InterruptOutput，会话不关闭。
 /// </para>
 /// </summary>
 /// <param name="SessionId">会话代次凭据，32 位小写十六进制。</param>

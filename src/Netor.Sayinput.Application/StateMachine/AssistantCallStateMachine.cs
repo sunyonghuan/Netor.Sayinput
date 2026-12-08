@@ -73,23 +73,23 @@ public sealed class AssistantCallStateMachine
                 break;
 
             // 矩阵行 4 / 5 / 7 / 10 / 12：Connecting|Active|Interrupting + HangUpRequested|ModeSwitchRequested
-            // → HangingUp，副作用按序：失效会话 → 停输入输出 → 取消未开始工具；凭据保留供收尾匹配。
+            // → HangingUp，副作用按序：失效会话 → 停输入采集旁路 → 取消未开始工具；凭据保留供收尾匹配。
             case (AssistantCallState.Connecting or AssistantCallState.Active or AssistantCallState.Interrupting,
                 HangUpRequested or ModeSwitchRequested):
                 next = AssistantCallState.HangingUp;
                 effects =
                 [
                     new DeactivateSessionEffect(ActiveSessionId!),
-                    new StopInputOutputEffect(),
+                    new StopInputEffect(),
                     new CancelPendingToolsEffect(),
                 ];
                 break;
 
             // 矩阵行 6 / 14：Active + OutputInterrupted → Interrupting；
-            // Interrupting + OutputInterrupted（新回复）→ Interrupting，清队列目标更新为新 ResponseId。
+            // Interrupting + OutputInterrupted（新回复）→ Interrupting，作废目标更新为新 ResponseId。
             case (AssistantCallState.Active or AssistantCallState.Interrupting, OutputInterrupted interrupted):
                 next = AssistantCallState.Interrupting;
-                effects = [new ClearOutputQueueEffect(interrupted.ResponseId)];
+                effects = [new InvalidateResponseEffect(interrupted.ResponseId)];
                 break;
 
             // 矩阵行 11：Interrupting + InterruptCompleted → Active，无副作用。

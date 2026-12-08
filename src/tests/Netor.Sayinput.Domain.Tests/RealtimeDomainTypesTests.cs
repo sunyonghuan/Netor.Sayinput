@@ -4,7 +4,7 @@ namespace Netor.Sayinput.Domain.Tests;
 
 /// <summary>
 /// 实时语音会话领域类型测试：验证 Realtime/ 下枚举契约、record 值语义、
-/// 会话参数默认值与七个下行事件的基类归属及 SessionId 传递。
+/// 会话参数默认值与六个下行事件的基类归属及 SessionId 传递。
 /// </summary>
 [TestClass]
 public sealed class RealtimeDomainTypesTests
@@ -87,10 +87,9 @@ public sealed class RealtimeDomainTypesTests
 
         Assert.IsTrue(options.OutputEnabled, "默认必须允许模型输出语音");
         Assert.AreEqual(16000, options.InputSampleRate, "上行采样率默认 16000 Hz");
-        Assert.AreEqual(24000, options.OutputSampleRate, "下行采样率默认 24000 Hz");
     }
 
-    // ---------- 七个下行事件：基类归属与 SessionId 传递 ----------
+    // ---------- 六个下行事件：基类归属与 SessionId 传递 ----------
 
     [TestMethod]
     public void RealtimeCaptionEvent_ShouldBeRealtimeEventWithSessionId()
@@ -124,19 +123,6 @@ public sealed class RealtimeDomainTypesTests
         Assert.AreEqual(SessionId, evt.SessionId, "SessionId 必须原样传递");
         Assert.AreEqual("2001", evt.Code, "错误码必须原样保留");
         Assert.IsTrue(evt.Fatal, "Fatal 标记必须原样保留");
-    }
-
-    [TestMethod]
-    public void RealtimeOutputAudioEvent_ShouldBeRealtimeEventWithSessionId()
-    {
-        var chunk = new AssistantAudioChunk(
-            SessionId, "r00000001", "t00000001",
-            Pcm: new byte[960], SampleRate: 24000, ChunkId: 0);
-        var evt = new RealtimeOutputAudioEvent(SessionId, chunk);
-
-        Assert.IsTrue(evt is RealtimeEvent, "下行音频事件必须继承 RealtimeEvent");
-        Assert.AreEqual(SessionId, evt.SessionId, "SessionId 必须原样传递");
-        Assert.AreEqual(960, evt.Chunk.Pcm.Length, "PCM 片段长度必须原样保留（20 ms / 960 字节）");
     }
 
     [TestMethod]

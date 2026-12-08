@@ -80,14 +80,14 @@ public sealed class AssistantCallStateMachineTests
         Assert.AreEqual(expected, machine.Current);
     }
 
-    /// <summary>断言挂断三件套及顺序：失效会话 → 停输入输出 → 取消未开始工具。</summary>
+    /// <summary>断言挂断三件套及顺序：失效会话 → 停输入采集 → 取消未开始工具。</summary>
     private static void AssertHangUpEffects(AssistantTransitionResult result)
     {
         Assert.AreEqual(3, result.Effects.Count);
         var deactivate = result.Effects[0] as DeactivateSessionEffect;
         Assert.IsNotNull(deactivate);
         Assert.AreEqual(Sid, deactivate.SessionId);
-        Assert.IsInstanceOfType<StopInputOutputEffect>(result.Effects[1]);
+        Assert.IsInstanceOfType<StopInputEffect>(result.Effects[1]);
         Assert.IsInstanceOfType<CancelPendingToolsEffect>(result.Effects[2]);
     }
 
@@ -149,17 +149,17 @@ public sealed class AssistantCallStateMachineTests
         AssertHangUpEffects(result);
     }
 
-    /// <summary>矩阵行 6：Active + OutputInterrupted → Interrupting，副作用恰为清对应回复队列。</summary>
+    /// <summary>矩阵行 6：Active + OutputInterrupted → Interrupting，副作用恰为作废对应回复状态。</summary>
     [TestMethod]
-    public void Active_OutputInterrupted_MovesToInterrupting_WithClearQueueEffect()
+    public void Active_OutputInterrupted_MovesToInterrupting_WithInvalidateResponseEffect()
     {
         var machine = AdvanceTo(AssistantCallState.Active);
         var result = machine.Transition(new OutputInterrupted(Sid, "r1"));
         AssertMoved(result, machine, AssistantCallState.Active, AssistantCallState.Interrupting);
         Assert.AreEqual(1, result.Effects.Count);
-        var clear = result.Effects[0] as ClearOutputQueueEffect;
-        Assert.IsNotNull(clear);
-        Assert.AreEqual("r1", clear.ResponseId);
+        var invalidate = result.Effects[0] as InvalidateResponseEffect;
+        Assert.IsNotNull(invalidate);
+        Assert.AreEqual("r1", invalidate.ResponseId);
     }
 
     /// <summary>矩阵行 7：Active + HangUpRequested → HangingUp，三件套按序执行。</summary>
@@ -228,17 +228,17 @@ public sealed class AssistantCallStateMachineTests
         AssertMoved(result, machine, AssistantCallState.Interrupting, AssistantCallState.Failed);
     }
 
-    /// <summary>矩阵行 14：Interrupting + OutputInterrupted（新回复）→ Interrupting，清队列目标更新为新回复。</summary>
+    /// <summary>矩阵行 14：Interrupting + OutputInterrupted（新回复）→ Interrupting，作废回复状态目标更新为新回复。</summary>
     [TestMethod]
-    public void Interrupting_OutputInterrupted_NewResponse_StaysInterrupting_WithClearQueueEffect()
+    public void Interrupting_OutputInterrupted_NewResponse_StaysInterrupting_WithInvalidateResponseEffect()
     {
         var machine = AdvanceTo(AssistantCallState.Interrupting);
         var result = machine.Transition(new OutputInterrupted(Sid, "r2"));
         AssertMoved(result, machine, AssistantCallState.Interrupting, AssistantCallState.Interrupting);
         Assert.AreEqual(1, result.Effects.Count);
-        var clear = result.Effects[0] as ClearOutputQueueEffect;
-        Assert.IsNotNull(clear);
-        Assert.AreEqual("r2", clear.ResponseId);
+        var invalidate = result.Effects[0] as InvalidateResponseEffect;
+        Assert.IsNotNull(invalidate);
+        Assert.AreEqual("r2", invalidate.ResponseId);
     }
 
     /// <summary>矩阵行 15：HangingUp + CallClosed → Idle，释放资源并清空凭据，不自动新建会话。</summary>

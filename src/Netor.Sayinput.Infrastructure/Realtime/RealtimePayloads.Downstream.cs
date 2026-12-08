@@ -30,25 +30,16 @@ public sealed record ProcessStatePayload
 }
 
 /// <summary>
-/// Ready.capabilities（§4）：协商后的能力对象，四键均必填、均为布尔；未知键忽略。
-/// 主程序只按此决定是否发送播放参考或回执，不猜测供应商行为。
+/// Ready.capabilities（§4）：协商后的能力对象，两键均必填布尔；未知键忽略。
+/// 播放回执与播放参考为 Provider 内部适配事项，主程序不感知。
 /// </summary>
 public sealed record RealtimeCapabilitiesPayload
 {
-    /// <summary>Provider 需要片段播放回执；true 时主程序按 §5 回送 PlaybackAck。</summary>
-    [JsonPropertyName("playbackAck")]
-    public required bool PlaybackAck { get; init; }
-
-    /// <summary>Provider 需要实际播放参考帧；true 时主程序发送 PlaybackAudio；
-    /// outputEnabled=false 时必须为 false（§4）。</summary>
-    [JsonPropertyName("playbackReference")]
-    public required bool PlaybackReference { get; init; }
-
     /// <summary>上游支持上行音频输入；true 时主程序可发送 InputAudio。</summary>
     [JsonPropertyName("inputAudio")]
     public required bool InputAudio { get; init; }
 
-    /// <summary>上游支持下行音频输出；false 时设置页显示对应方向能力限制（§4）。</summary>
+    /// <summary>上游支持下行音频输出且 Provider 本地播放可用。</summary>
     [JsonPropertyName("outputAudio")]
     public required bool OutputAudio { get; init; }
 }
@@ -66,7 +57,7 @@ public sealed record ReadyPayload
     [JsonPropertyName("engine")]
     public required string Engine { get; init; }
 
-    /// <summary>协商后的能力对象，四键必填（§4）。</summary>
+    /// <summary>协商后的能力对象，两键必填（§4）。</summary>
     [JsonPropertyName("capabilities")]
     public required RealtimeCapabilitiesPayload Capabilities { get; init; }
 }

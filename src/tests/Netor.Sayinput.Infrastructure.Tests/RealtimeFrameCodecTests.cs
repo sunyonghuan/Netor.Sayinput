@@ -14,7 +14,7 @@ public sealed class RealtimeFrameCodecTests
     /// <summary>合法 sessionId：32 位小写十六进制 ASCII（05 §2）。</summary>
     private const string SessionId = "0123456789abcdef0123456789abcdef";
 
-    // ---------- 帧类型常量（05 §4 帧类型表） ----------
+    // ---------- 帧类型常量（05 §4 帧类型表；0x92/0x16/0x17 已废弃但类型号保留不复用） ----------
     [TestMethod]
     public void FrameTypeConstants_MatchProtocolV1()
     {
@@ -26,7 +26,7 @@ public sealed class RealtimeFrameCodecTests
             RealtimeFrameType.PlaybackAck, RealtimeFrameType.PlaybackAudio, RealtimeFrameType.Ping,
         ];
         byte[] expectedUplink = [0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18];
-        CollectionAssert.AreEqual(expectedUplink, actualUplink, "上行帧类型字节值必须与 05 §4 帧类型表一致");
+        CollectionAssert.AreEqual(expectedUplink, actualUplink, "上行帧类型字节值必须与 05 §4 帧类型表一致（含废弃保留号）");
 
         byte[] actualDownlink =
         [
@@ -35,15 +35,16 @@ public sealed class RealtimeFrameCodecTests
             RealtimeFrameType.ToolCall, RealtimeFrameType.Failed, RealtimeFrameType.Closed, RealtimeFrameType.Pong,
         ];
         byte[] expectedDownlink = [0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99];
-        CollectionAssert.AreEqual(expectedDownlink, actualDownlink, "下行帧类型字节值必须与 05 §4 帧类型表一致");
+        CollectionAssert.AreEqual(expectedDownlink, actualDownlink, "下行帧类型字节值必须与 05 §4 帧类型表一致（含废弃保留号）");
 
+        // OutputPcmBytes 已随下行 PCM 退出 IPC 删除（2026-12-08 修订），不再断言。
         int[] actualConstants =
         [
             RealtimeFrameType.ProtocolVersion, RealtimeFrameType.HeaderLength, RealtimeFrameType.MaxFrameLength,
             RealtimeFrameType.AudioHeaderLength, RealtimeFrameType.SessionIdLength, RealtimeFrameType.MaxIdBytes,
-            RealtimeFrameType.InputPcmBytes, RealtimeFrameType.OutputPcmBytes,
+            RealtimeFrameType.InputPcmBytes,
         ];
-        int[] expectedConstants = [1, 5, 1024 * 1024, 48, 32, 128, 640, 960];
+        int[] expectedConstants = [1, 5, 1024 * 1024, 48, 32, 128, 640];
         CollectionAssert.AreEqual(expectedConstants, actualConstants, "协议常量必须与 05 §3–§4 一致");
     }
 
@@ -207,89 +208,6 @@ public sealed class RealtimeFrameCodecTests
         AssertProtocolError(RealtimeFrameType.InputAudio, payload);
     }
 
-    // ---------- OutputAudio / PlaybackAudio 头校验（05 §4：ID 各 1..128、载荷 48+ID+960） ----------
-    [TestMethod]
-    [DataRow(RealtimeFrameType.OutputAudio, 0, false)]
-    [DataRow(RealtimeFrameType.OutputAudio, 1, true)]
-    [DataRow(RealtimeFrameType.OutputAudio, 128, true)]
-    [DataRow(RealtimeFrameType.OutputAudio, 129, false)]
-    [DataRow(RealtimeFrameType.PlaybackAudio, 0, false)]
-    [DataRow(RealtimeFrameType.PlaybackAudio, 1, true)]
-    [DataRow(RealtimeFrameType.PlaybackAudio, 128, true)]
-    [DataRow(RealtimeFrameType.PlaybackAudio, 129, false)]
-    public void TryParseAudioFrame_Output_ResponseIdLengthBoundaries(byte type, int idLength, bool shouldSucceed)
-    {
-        // 载荷总长按声明长度构造，确保只触发 ID 长度规则本身。
-        var payload = BuildAudioPayload((uint)idLength, 1, 0, 48 + idLength + 1 + 960);
-        AssertParseOutcome(type, payload, shouldSucceed);
-    }
-
-    [TestMethod]
-    [DataRow(RealtimeFrameType.OutputAudio, 0, false)]
-    [DataRow(RealtimeFrameType.OutputAudio, 1, true)]
-    [DataRow(RealtimeFrameType.OutputAudio, 128, true)]
-    [DataRow(RealtimeFrameType.OutputAudio, 129, false)]
-    [DataRow(RealtimeFrameType.PlaybackAudio, 0, false)]
-    [DataRow(RealtimeFrameType.PlaybackAudio, 1, true)]
-    [DataRow(RealtimeFrameType.PlaybackAudio, 128, true)]
-    [DataRow(RealtimeFrameType.PlaybackAudio, 129, false)]
-    public void TryParseAudioFrame_Output_TurnIdLengthBoundaries(byte type, int idLength, bool shouldSucceed)
-    {
-        var payload = BuildAudioPayload(1, (uint)idLength, 0, 48 + 1 + idLength + 960);
-        AssertParseOutcome(type, payload, shouldSucceed);
-    }
-
-    [TestMethod]
-    [DataRow(48 + 2 + 960 - 1)]
-    [DataRow(48 + 2 + 960 + 1)]
-    public void TryParseAudioFrame_Output_RejectsWrongTotalLength(int totalLength)
-    {
-        // 两 ID 各 1 字节，总长必须恰为 48+2+960，多一字节少一字节都拒绝。
-        var payload = BuildAudioPayload(1, 1, 0, totalLength);
-        AssertProtocolError(RealtimeFrameType.OutputAudio, payload);
-    }
-
-    [TestMethod]
-    public void TryParseAudioFrame_Output_RejectsChunkIdBelowMinusOne()
-    {
-        var payload = BuildAudioPayload(1, 1, -2, 48 + 2 + 960);
-        AssertProtocolError(RealtimeFrameType.PlaybackAudio, payload);
-    }
-
-    [TestMethod]
-    [DataRow(RealtimeFrameType.OutputAudio)]
-    [DataRow(RealtimeFrameType.PlaybackAudio)]
-    public void EncodeOutputAudio_ThenParse_RoundtripsIdsAndPcm(byte type)
-    {
-        var pcm = BuildPcm(RealtimeFrameType.OutputPcmBytes);
-        var frameBytes = RealtimeFrameCodec.EncodeOutputAudio(type, SessionId, "resp-1", "turn-2", 7, pcm);
-
-        Assert.AreEqual(RealtimeFrameParseResult.Success,
-            RealtimeFrameCodec.TryReadHeader(frameBytes, out var readType, out var length, out _));
-        Assert.AreEqual(type, readType);
-        Assert.AreEqual(48 + 6 + 6 + 960, length);
-
-        var result = RealtimeFrameCodec.TryParseAudioFrame(
-            readType, frameBytes.AsSpan(RealtimeFrameType.HeaderLength), out var frame, out var error);
-        Assert.AreEqual(RealtimeFrameParseResult.Success, result);
-        Assert.IsNull(error);
-        Assert.AreEqual(SessionId, frame.SessionId);
-        Assert.AreEqual("resp-1", frame.ResponseId);
-        Assert.AreEqual("turn-2", frame.TurnId);
-        Assert.AreEqual(7L, frame.ChunkId);
-        Assert.AreEqual(48 + 6 + 6, frame.PcmOffset);
-        Assert.AreEqual(960, frame.PcmLength);
-        CollectionAssert.AreEqual(pcm,
-            frameBytes[(RealtimeFrameType.HeaderLength + frame.PcmOffset)..][..frame.PcmLength]);
-    }
-
-    [TestMethod]
-    public void EncodeOutputAudio_RejectsNonOutputType()
-    {
-        Assert.ThrowsExactly<ArgumentException>(() => RealtimeFrameCodec.EncodeOutputAudio(
-            RealtimeFrameType.InputAudio, SessionId, "r", "t", -1, new byte[960]));
-    }
-
     // ---------- 通用头校验与未知类型拒绝 ----------
     [TestMethod]
     public void TryParseAudioFrame_RejectsPayloadShorterThanFixedHeader()
@@ -304,15 +222,6 @@ public sealed class RealtimeFrameCodecTests
         var payload = BuildAudioPayload(0, 0, -1, 48 + 640);
         payload[0] = (byte)'A';
         AssertProtocolError(RealtimeFrameType.InputAudio, payload);
-    }
-
-    [TestMethod]
-    public void TryParseAudioFrame_RejectsNonVisibleAsciiId()
-    {
-        // 空格（0x20）不在可见字符区间 0x21..0x7E。
-        var payload = BuildAudioPayload(1, 1, 0, 48 + 2 + 960);
-        payload[48] = 0x20;
-        AssertProtocolError(RealtimeFrameType.OutputAudio, payload);
     }
 
     [TestMethod]
@@ -334,9 +243,29 @@ public sealed class RealtimeFrameCodecTests
         Assert.IsFalse(RealtimeFrameType.IsKnown(0x19));
         Assert.IsFalse(RealtimeFrameType.IsKnown(0x9A));
         Assert.IsFalse(RealtimeFrameType.IsKnown(0xFF));
+        // 已废弃的 0x92/0x16/0x17 归入未知侧（2026-12-08 修订，类型号保留但不再已知）。
+        Assert.IsFalse(RealtimeFrameType.IsKnown(RealtimeFrameType.OutputAudio));
+        Assert.IsFalse(RealtimeFrameType.IsKnown(RealtimeFrameType.PlaybackAck));
+        Assert.IsFalse(RealtimeFrameType.IsKnown(RealtimeFrameType.PlaybackAudio));
         Assert.IsTrue(RealtimeFrameType.IsKnown(RealtimeFrameType.SessionOpen));
-        Assert.IsTrue(RealtimeFrameType.IsKnown(RealtimeFrameType.OutputAudio));
+        Assert.IsTrue(RealtimeFrameType.IsKnown(RealtimeFrameType.InputAudio));
         Assert.IsFalse(RealtimeFrameType.IsAudioFrame(RealtimeFrameType.Caption));
+    }
+
+    [TestMethod]
+    public void DeprecatedTypes_TreatedAsUnknown()
+    {
+        // 2026-12-08 修订：播放归属移交 Provider、下行 PCM 退出 IPC，
+        // 0x92/0x16/0x17 既不是已知类型，也不再进入音频解析路径。
+        byte[] deprecatedTypes =
+        [
+            RealtimeFrameType.OutputAudio, RealtimeFrameType.PlaybackAck, RealtimeFrameType.PlaybackAudio,
+        ];
+        foreach (var type in deprecatedTypes)
+        {
+            Assert.IsFalse(RealtimeFrameType.IsKnown(type));
+            Assert.IsFalse(RealtimeFrameType.IsAudioFrame(type));
+        }
     }
 
     // ---------- 辅助 ----------
@@ -381,20 +310,5 @@ public sealed class RealtimeFrameCodecTests
         Assert.AreEqual(RealtimeFrameParseResult.ProtocolError, result);
         Assert.IsNotNull(error);
         Assert.AreEqual(default, frame);
-    }
-
-    private static void AssertParseOutcome(byte type, byte[] payload, bool shouldSucceed)
-    {
-        var result = RealtimeFrameCodec.TryParseAudioFrame(type, payload, out _, out var error);
-        if (shouldSucceed)
-        {
-            Assert.AreEqual(RealtimeFrameParseResult.Success, result);
-            Assert.IsNull(error);
-        }
-        else
-        {
-            Assert.AreEqual(RealtimeFrameParseResult.ProtocolError, result);
-            Assert.IsNotNull(error);
-        }
     }
 }

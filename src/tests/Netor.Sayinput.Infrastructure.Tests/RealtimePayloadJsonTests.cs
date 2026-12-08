@@ -140,40 +140,6 @@ public sealed partial class RealtimePayloadJsonTests
     }
 
     [TestMethod]
-    public void PlaybackAckPayload_Roundtrip_PreservesChunkAndPlayedMs()
-    {
-        // chunkCompleted：chunkId 非负、playedAudioMs 为实际播放毫秒数（§5）。
-        var chunkAck = new PlaybackAckPayload
-        {
-            SessionId = SessionId,
-            ResponseId = ResponseId,
-            TurnId = TurnId,
-            ChunkId = 3,
-            Kind = "chunkCompleted",
-            PlayedAudioMs = 120,
-        };
-        var restoredChunk = Roundtrip(chunkAck, RealtimeJsonContext.Default.PlaybackAckPayload);
-        Assert.AreEqual(SessionId, restoredChunk.SessionId);
-        Assert.AreEqual(ResponseId, restoredChunk.ResponseId);
-        Assert.AreEqual(TurnId, restoredChunk.TurnId);
-        Assert.AreEqual(3L, restoredChunk.ChunkId);
-        Assert.AreEqual("chunkCompleted", restoredChunk.Kind);
-        Assert.AreEqual(120, restoredChunk.PlayedAudioMs);
-
-        // completed：无片段回执，chunkId=-1、playedAudioMs=0（§5）。
-        var completed = new PlaybackAckPayload
-        {
-            SessionId = SessionId,
-            ResponseId = ResponseId,
-            TurnId = TurnId,
-            Kind = "completed",
-        };
-        var restoredCompleted = Roundtrip(completed, RealtimeJsonContext.Default.PlaybackAckPayload);
-        Assert.AreEqual(-1L, restoredCompleted.ChunkId);
-        Assert.AreEqual(0, restoredCompleted.PlayedAudioMs);
-    }
-
-    [TestMethod]
     public void PingPayload_Roundtrip_ProducesEmptyObject()
     {
         // 0x18 实际发送用 EncodeEmpty；本类型仅为载荷体系完整性保留，序列化应为 {}。

@@ -49,8 +49,6 @@ public sealed partial class RealtimePayloadJsonTests
             Engine = "qwen-realtime",
             Capabilities = new RealtimeCapabilitiesPayload
             {
-                PlaybackAck = true,
-                PlaybackReference = false,
                 InputAudio = true,
                 OutputAudio = true,
             },
@@ -61,28 +59,22 @@ public sealed partial class RealtimePayloadJsonTests
         Assert.AreEqual(SessionId, restored.SessionId);
         Assert.AreEqual("qwen-realtime", restored.Engine);
         Assert.IsNotNull(restored.Capabilities);
-        Assert.IsTrue(restored.Capabilities.PlaybackAck);
-        Assert.IsFalse(restored.Capabilities.PlaybackReference);
         Assert.IsTrue(restored.Capabilities.InputAudio);
         Assert.IsTrue(restored.Capabilities.OutputAudio);
     }
 
     [TestMethod]
-    public void RealtimeCapabilitiesPayload_Roundtrip_PreservesFourFlags()
+    public void RealtimeCapabilitiesPayload_Roundtrip_PreservesTwoFlags()
     {
-        // 四键混合真假值，验证每个布尔独立往返、不互相串位（§4）。
+        // 两键混合真假值，验证每个布尔独立往返、不互相串位（§4）。
         var payload = new RealtimeCapabilitiesPayload
         {
-            PlaybackAck = false,
-            PlaybackReference = true,
             InputAudio = false,
             OutputAudio = true,
         };
 
         var restored = Roundtrip(payload, RealtimeJsonContext.Default.RealtimeCapabilitiesPayload);
 
-        Assert.IsFalse(restored.PlaybackAck);
-        Assert.IsTrue(restored.PlaybackReference);
         Assert.IsFalse(restored.InputAudio);
         Assert.IsTrue(restored.OutputAudio);
     }
@@ -241,9 +233,9 @@ public sealed partial class RealtimePayloadJsonTests
     [TestMethod]
     public void Capabilities_MissingRequiredKey_ThrowsJsonException()
     {
-        // 四键在 DTO 中均为 C# required 属性，源生成元数据标记 IsRequired；
+        // 两键在 DTO 中均为 C# required 属性，源生成元数据标记 IsRequired；
         // 缺任一键应抛 JsonException，而不是静默取布尔默认值 false。
-        string[] keys = ["playbackAck", "playbackReference", "inputAudio", "outputAudio"];
+        string[] keys = ["inputAudio", "outputAudio"];
         foreach (var missing in keys)
         {
             var parts = keys.Where(k => k != missing).Select(k => $"\"{k}\":true");
@@ -256,16 +248,14 @@ public sealed partial class RealtimePayloadJsonTests
     [TestMethod]
     public void Capabilities_UnknownKey_IsIgnored()
     {
-        // §4：未知键忽略。附加未来能力键不影响四布尔键解析。
+        // §4：未知键忽略。附加未来能力键与已废弃的旧能力键均不影响两布尔键解析。
         var json = $$"""
-            {"playbackAck":true,"playbackReference":false,"inputAudio":true,"outputAudio":false,"futureFeature":true}
+            {"inputAudio":true,"outputAudio":false,"playbackAck":true,"futureFeature":true}
             """;
 
         var restored = JsonSerializer.Deserialize(json, RealtimeJsonContext.Default.RealtimeCapabilitiesPayload);
 
         Assert.IsNotNull(restored);
-        Assert.IsTrue(restored.PlaybackAck);
-        Assert.IsFalse(restored.PlaybackReference);
         Assert.IsTrue(restored.InputAudio);
         Assert.IsFalse(restored.OutputAudio);
     }
@@ -278,18 +268,14 @@ public sealed partial class RealtimePayloadJsonTests
         var json = JsonSerializer.Serialize(
             new RealtimeCapabilitiesPayload
             {
-                PlaybackAck = true,
-                PlaybackReference = true,
                 InputAudio = true,
                 OutputAudio = true,
             },
             RealtimeJsonContext.Default.RealtimeCapabilitiesPayload);
 
-        // 抽查小驼峰键：playbackAck 等四键；不得出现 PascalCase。
-        StringAssert.Contains(json, "\"playbackAck\":true");
-        StringAssert.Contains(json, "\"playbackReference\":true");
+        // 抽查小驼峰键：inputAudio / outputAudio 两键；不得出现 PascalCase。
         StringAssert.Contains(json, "\"inputAudio\":true");
         StringAssert.Contains(json, "\"outputAudio\":true");
-        Assert.IsFalse(json.Contains("\"PlaybackAck\""), "键名不应为 PascalCase：PlaybackAck");
+        Assert.IsFalse(json.Contains("\"InputAudio\""), "键名不应为 PascalCase：InputAudio");
     }
 }

@@ -11,7 +11,7 @@ namespace Netor.Sayinput.Application.Services;
 /// 助理会话编排器骨架（4c 裁定 1）：组合 <see cref="AssistantCallStateMachine"/>、
 /// <see cref="AiToolDispatcher"/> 与 <see cref="HangUpTool"/>，把 Domain 实时事件映射为
 /// 助理会话事件并逐条执行转移副作用；不直接改听写主循环（PipelineHostedService / TransitionTable）。
-/// 音频播放、字幕展示与工具结果回送 Provider 的实体接缝留待步骤 5/6/9，本轮只留接缝与日志。
+/// 下行播放归 Provider（步骤 7/8），主程序无播放实体；字幕展示与工具结果回送的实体接缝留待步骤 6/9，本轮只留接缝与日志。
 /// </summary>
 /// <remarks>
 /// 线程模型：<see cref="HandleRealtimeEventAsync"/> 由事件读取循环串行调用；
@@ -173,7 +173,7 @@ public sealed class AssistantSessionOrchestrator : IAsyncDisposable
                 await HandleToolCallAsync(toolCall, ct).ConfigureAwait(false);
                 break;
             default:
-                // 音频 / 字幕等媒体事件：转发接缝留待步骤 5/9，本轮只计数可观测。
+                // 媒体事件：下行音频归 Provider（步骤 7/8），主程序无播放实体；字幕展示接缝留待步骤 6/9，本轮只计数可观测。
                 var count = Interlocked.Increment(ref _mediaEventCount);
                 _logger.LogTrace("[AssistantSession] 媒体事件 {EventType}（累计 {Count}），本轮不转发。",
                     evt.GetType().Name, count);
@@ -272,7 +272,7 @@ public sealed class AssistantSessionOrchestrator : IAsyncDisposable
         }
     }
 
-    /// <summary>副作用执行器（4c 裁定 3）：实体设备 / 播放队列归步骤 5，本轮记日志留接缝。</summary>
+    /// <summary>副作用执行器（4c 裁定 3）：下行播放归 Provider（步骤 7/8），主程序无播放实体；本轮记日志留接缝。</summary>
     private async Task ExecuteEffectAsync(AssistantCallEffect effect)
     {
         switch (effect)
@@ -284,15 +284,17 @@ public sealed class AssistantSessionOrchestrator : IAsyncDisposable
             case DeactivateSessionEffect deactivate:
                 _dispatcher.DeactivateSession(deactivate.SessionId);
                 break;
-            case StopInputOutputEffect:
-                _logger.LogDebug("[AssistantSession] StopInputOutput：设备停止归步骤 5，本轮仅记录。");
+            case StopInputEffect:
+                // 将来只停采集旁路（AssistantUplinkPump.Detach 接线归步骤 9）；下行停播由 Provider 负责，本轮仅记录。
+                _logger.LogDebug("[AssistantSession] StopInput：停采集旁路接线归步骤 9，本轮仅记录。");
                 break;
             case CancelPendingToolsEffect:
                 _logger.LogDebug("[AssistantSession] CancelPendingTools：在途工具由 CTS 控制，本轮仅记录。");
                 break;
-            case ClearOutputQueueEffect clear:
-                _logger.LogDebug("[AssistantSession] ClearOutputQueue（{ResponseId}）：播放队列归步骤 5，本轮仅记录。",
-                    clear.ResponseId);
+            case InvalidateResponseEffect invalidate:
+                // 作废该回复的主程序侧状态（字幕缓冲/展示）；下行停播归 Provider（步骤 7/8），本轮仅记录。
+                _logger.LogDebug("[AssistantSession] InvalidateResponse（{ResponseId}）：作废回复展示状态，下行停播归 Provider，本轮仅记录。",
+                    invalidate.ResponseId);
                 break;
             case ReleaseResourcesEffect:
                 await ReleaseCoreAsync().ConfigureAwait(false);

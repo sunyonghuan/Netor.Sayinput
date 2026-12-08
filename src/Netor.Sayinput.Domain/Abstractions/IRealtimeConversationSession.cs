@@ -5,14 +5,14 @@ namespace Netor.Sayinput.Domain.Abstractions;
 /// <summary>
 /// 助理模式实时双工会话（助理模式实时双工方案 §3.2；realtime 双工协议 v1）。
 /// <para>
-/// 与听写模式的 <see cref="IStreamingAsrSession"/> 相互独立：持续上行音频、直接播放下行音频，
+/// 与听写模式的 <see cref="IStreamingAsrSession"/> 相互独立：持续上行音频、下行音频由 Provider 本地播放，
 /// 不经本地 VAD 切句，不打开文字编辑面板，不回填前台输入框。
 /// </para>
 /// <para>约束（方案 §3.2）：</para>
 /// <list type="number">
 /// <item><see cref="PushInput"/> 只做格式转换和非阻塞入队；不得等待网络，不得运行 VAD，不得执行工具。</item>
-/// <item><see cref="ReadAsync"/> 传递下行音频、字幕、打断、轮次完成、工具请求、失败与关闭事件；
-/// 音频、文字和打断按同一 SessionId/ResponseId/TurnId 关联，工具按 SessionId/ResponseId/CallId 关联；
+/// <item><see cref="ReadAsync"/> 传递字幕、打断、轮次完成、工具请求、失败与关闭事件；
+/// 文字和打断按同一 SessionId/ResponseId/TurnId 关联，工具按 SessionId/ResponseId/CallId 关联；
 /// 不要求用户侧转写。</item>
 /// <item><see cref="InterruptOutputAsync"/> 仅用于显式请求停止当前输出；收到上游打断事件时不要求再发送取消。
 /// 丢弃已失效回复的迟到音频和文字，不关闭会话或清除历史。</item>
@@ -47,13 +47,13 @@ public interface IRealtimeConversationSession : IAsyncDisposable
     void PushInput(ReadOnlySpan<float> samples, int sampleRate);
 
     /// <summary>
-    /// 下行事件流：音频、字幕、打断、轮次完成、工具请求、失败与关闭；
+    /// 下行事件流：字幕、打断、轮次完成、工具请求、失败与关闭；
     /// 以 <see cref="RealtimeClosedEvent"/> 或取消结束。过期代次的迟到事件由实现或上层丢弃。
     /// </summary>
     IAsyncEnumerable<RealtimeEvent> ReadAsync(CancellationToken ct);
 
     /// <summary>
-    /// 显式请求停止当前输出（协议 InterruptOutput）：使当前回复失效、清空待播队列；
+    /// 显式请求停止当前输出（协议 InterruptOutput）：使当前回复失效、作废当前回复状态；
     /// 输入与上行继续，会话不关闭。收到上游打断事件时无需再调用本方法。
     /// </summary>
     Task InterruptOutputAsync(CancellationToken ct);

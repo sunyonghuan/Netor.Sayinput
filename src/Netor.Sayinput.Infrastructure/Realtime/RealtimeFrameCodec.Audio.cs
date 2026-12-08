@@ -19,11 +19,8 @@ public readonly record struct RealtimeAudioFrame(
 /// <see cref="RealtimeFrameCodec"/> 的音频帧部分（05 §4）。
 /// 载荷布局：48 字节固定头（0：sessionId 32 字节 ASCII；32：UInt32 小端 responseId UTF-8 长度；
 /// 36：UInt32 小端 turnId UTF-8 长度；40：Int64 小端 chunkId）+ responseId + turnId + PCM，无保留字节。
-/// 校验按帧类型区分（05 §4）：
-/// <list type="bullet">
-/// <item>InputAudio：responseId / turnId 长度必须 0，chunkId 必须 -1，载荷总长恰 48+640。</item>
-/// <item>OutputAudio / PlaybackAudio：responseId / turnId 长度各 1..128 字节，载荷总长 48+两 ID 字节数+960。</item>
-/// </list>
+/// 校验规则（05 §4，协议 v1 2026-12-08 修订：播放归属移交 Provider，IPC 音频帧仅剩 InputAudio）：
+/// InputAudio 的 responseId / turnId 长度必须 0，chunkId 必须 -1，载荷总长恰 48+640。
 /// 任何一项不符即协议错误：返回 <see cref="RealtimeFrameParseResult.ProtocolError"/>，
 /// 调用方按发送方向终止通道（05 §3），不发 Failed / Closed。
 /// </summary>
@@ -72,48 +69,23 @@ public static partial class RealtimeFrameCodec
         var chunkId = BinaryPrimitives.ReadInt64LittleEndian(payload[ChunkIdOffset..]);
         long idsEnd = RealtimeFrameType.AudioHeaderLength + responseIdLength + turnIdLength;
 
-        if (type == RealtimeFrameType.InputAudio)
+        // 上行 InputAudio：header 只有 sessionId（05 §4）。
+        if (responseIdLength != 0 || turnIdLength != 0)
         {
-            // 上行：header 只有 sessionId（05 §4）。
-            if (responseIdLength != 0 || turnIdLength != 0)
-            {
-                error = "InputAudio 的 responseId / turnId 长度必须为 0";
-                return RealtimeFrameParseResult.ProtocolError;
-            }
-
-            if (chunkId != -1)
-            {
-                error = "InputAudio 的 chunkId 必须为 -1";
-                return RealtimeFrameParseResult.ProtocolError;
-            }
-
-            if (payload.Length != RealtimeFrameType.AudioHeaderLength + RealtimeFrameType.InputPcmBytes)
-            {
-                error = $"InputAudio 载荷总长必须为 {RealtimeFrameType.AudioHeaderLength + RealtimeFrameType.InputPcmBytes}，实际 {payload.Length}";
-                return RealtimeFrameParseResult.ProtocolError;
-            }
+            error = "InputAudio 的 responseId / turnId 长度必须为 0";
+            return RealtimeFrameParseResult.ProtocolError;
         }
-        else
+
+        if (chunkId != -1)
         {
-            // OutputAudio / PlaybackAudio：两 ID 各 1..128 字节（05 §4）。
-            if (responseIdLength is < 1 or > RealtimeFrameType.MaxIdBytes
-                || turnIdLength is < 1 or > RealtimeFrameType.MaxIdBytes)
-            {
-                error = $"OutputAudio / PlaybackAudio 的 responseId / turnId 长度必须各为 1..{RealtimeFrameType.MaxIdBytes} 字节";
-                return RealtimeFrameParseResult.ProtocolError;
-            }
+            error = "InputAudio 的 chunkId 必须为 -1";
+            return RealtimeFrameParseResult.ProtocolError;
+        }
 
-            if (chunkId < -1)
-            {
-                error = "chunkId 只能为 -1 或非负";
-                return RealtimeFrameParseResult.ProtocolError;
-            }
-
-            if (payload.Length != idsEnd + RealtimeFrameType.OutputPcmBytes)
-            {
-                error = $"音频载荷总长必须为 48+两 ID 字节数+{RealtimeFrameType.OutputPcmBytes}={idsEnd + RealtimeFrameType.OutputPcmBytes}，实际 {payload.Length}";
-                return RealtimeFrameParseResult.ProtocolError;
-            }
+        if (payload.Length != RealtimeFrameType.AudioHeaderLength + RealtimeFrameType.InputPcmBytes)
+        {
+            error = $"InputAudio 载荷总长必须为 {RealtimeFrameType.AudioHeaderLength + RealtimeFrameType.InputPcmBytes}，实际 {payload.Length}";
+            return RealtimeFrameParseResult.ProtocolError;
         }
 
         var responseIdBytes = payload.Slice(RealtimeFrameType.AudioHeaderLength, (int)responseIdLength);
@@ -130,7 +102,7 @@ public static partial class RealtimeFrameCodec
             Encoding.ASCII.GetString(turnIdBytes),
             chunkId,
             (int)idsEnd,
-            type == RealtimeFrameType.InputAudio ? RealtimeFrameType.InputPcmBytes : RealtimeFrameType.OutputPcmBytes);
+            RealtimeFrameType.InputPcmBytes);
         return RealtimeFrameParseResult.Success;
     }
 
@@ -150,44 +122,6 @@ public static partial class RealtimeFrameCodec
         WriteAudioHeader(payload, sessionId, responseIdByteCount: 0, turnIdByteCount: 0, chunkId: -1);
         pcm.CopyTo(payload.AsSpan(RealtimeFrameType.AudioHeaderLength));
         return Encode(RealtimeFrameType.InputAudio, payload);
-    }
-
-    /// <summary>
-    /// 编码下行 OutputAudio 或播放参考 PlaybackAudio 完整帧（含 5 字节帧头）：
-    /// 两 ID 各 1..128 字节 ASCII 可见字符，chunkId 为 -1 或非负，PCM 恰 960 字节（05 §4）。
-    /// </summary>
-    public static byte[] EncodeOutputAudio(
-        byte type,
-        string sessionId,
-        string responseId,
-        string turnId,
-        long chunkId,
-        ReadOnlySpan<byte> pcm)
-    {
-        if (type is not (RealtimeFrameType.OutputAudio or RealtimeFrameType.PlaybackAudio))
-        {
-            throw new ArgumentException($"类型 0x{type:X2} 不是 OutputAudio / PlaybackAudio", nameof(type));
-        }
-
-        ValidateSessionId(sessionId);
-        var responseIdBytes = ValidateId(responseId, nameof(responseId));
-        var turnIdBytes = ValidateId(turnId, nameof(turnId));
-        if (chunkId < -1)
-        {
-            throw new ArgumentOutOfRangeException(nameof(chunkId), chunkId, "chunkId 只能为 -1 或非负");
-        }
-
-        if (pcm.Length != RealtimeFrameType.OutputPcmBytes)
-        {
-            throw new ArgumentException($"下行 PCM 必须恰为 {RealtimeFrameType.OutputPcmBytes} 字节，实际 {pcm.Length}", nameof(pcm));
-        }
-
-        var payload = new byte[RealtimeFrameType.AudioHeaderLength + responseIdBytes.Length + turnIdBytes.Length + RealtimeFrameType.OutputPcmBytes];
-        WriteAudioHeader(payload, sessionId, responseIdBytes.Length, turnIdBytes.Length, chunkId);
-        responseIdBytes.CopyTo(payload.AsSpan(RealtimeFrameType.AudioHeaderLength));
-        turnIdBytes.CopyTo(payload.AsSpan(RealtimeFrameType.AudioHeaderLength + responseIdBytes.Length));
-        pcm.CopyTo(payload.AsSpan(RealtimeFrameType.AudioHeaderLength + responseIdBytes.Length + turnIdBytes.Length));
-        return Encode(type, payload);
     }
 
     /// <summary>写 48 字节音频固定头（05 §4 布局）。<paramref name="payload"/> 至少 48 字节。</summary>
@@ -245,22 +179,5 @@ public static partial class RealtimeFrameCodec
         {
             throw new ArgumentException("sessionId 必须是 32 位小写十六进制", nameof(sessionId));
         }
-    }
-
-    private static byte[] ValidateId(string id, string paramName)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(id, paramName);
-        if (!IsVisibleAscii(Encoding.ASCII.GetBytes(id)))
-        {
-            throw new ArgumentException("ID 必须为 ASCII 可见字符", paramName);
-        }
-
-        var bytes = Encoding.UTF8.GetBytes(id);
-        if (bytes.Length is < 1 or > RealtimeFrameType.MaxIdBytes)
-        {
-            throw new ArgumentException($"ID UTF-8 字节数必须为 1..{RealtimeFrameType.MaxIdBytes}", paramName);
-        }
-
-        return bytes;
     }
 }

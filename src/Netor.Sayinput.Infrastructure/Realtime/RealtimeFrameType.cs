@@ -14,13 +14,17 @@ public static class RealtimeFrameType
     public const byte ToolResult = 0x13;
     public const byte InterruptOutput = 0x14;
     public const byte SessionClose = 0x15;
+    /// <summary>已废弃（播放归属移交 Provider，05 §4）：类型号保留不复用，禁止收发；收到按未知帧处置。</summary>
     public const byte PlaybackAck = 0x16;
+
+    /// <summary>已废弃（播放归属移交 Provider，05 §4）：类型号保留不复用，禁止收发；收到按未知帧处置。</summary>
     public const byte PlaybackAudio = 0x17;
     public const byte Ping = 0x18;
 
     // 下行：Provider stdout → 主程序（05 §4 帧类型表）
     public const byte ProcessState = 0x90;
     public const byte Ready = 0x91;
+    /// <summary>已废弃（下行 PCM 退出 IPC，05 §4）：类型号保留不复用，禁止收发；收到按未知帧处置。</summary>
     public const byte OutputAudio = 0x92;
     public const byte Caption = 0x93;
     public const byte OutputInterrupted = 0x94;
@@ -54,22 +58,20 @@ public static class RealtimeFrameType
     /// <summary>上行 PCM 固定字节数：16000 Hz × 20 ms × 2 字节 = 640（05 §3）。</summary>
     public const int InputPcmBytes = 640;
 
-    /// <summary>下行 / 播放参考 PCM 固定字节数：24000 Hz × 20 ms × 2 字节 = 960（05 §3）。</summary>
-    public const int OutputPcmBytes = 960;
-
     /// <summary>是否上行帧（高半字节为 1）。</summary>
     public static bool IsUplink(byte type) => (type & 0xF0) == 0x10;
 
     /// <summary>是否下行帧（高半字节为 9）。</summary>
     public static bool IsDownlink(byte type) => (type & 0xF0) == 0x90;
 
-    /// <summary>是否已知帧类型。未知帧跳过载荷，连续超过上限才判协议错误。</summary>
+    /// <summary>是否已知帧类型。未知帧跳过载荷，连续超过上限才判协议错误。
+    /// 已废弃的 0x92 / 0x16 / 0x17 不在已知集合内，收到按未知帧处置（05 §3–§4）。</summary>
     public static bool IsKnown(byte type) => type
         is SessionOpen or InputAudio or InputState or ToolResult or InterruptOutput
-        or SessionClose or PlaybackAck or PlaybackAudio or Ping
-        or ProcessState or Ready or OutputAudio or Caption or OutputInterrupted
+        or SessionClose or Ping
+        or ProcessState or Ready or Caption or OutputInterrupted
         or ResponseDone or ToolCall or Failed or Closed or Pong;
 
-    /// <summary>是否二进制音频帧（48 字节固定头 + ID + PCM，而非 JSON 载荷）。</summary>
-    public static bool IsAudioFrame(byte type) => type is InputAudio or OutputAudio or PlaybackAudio;
+    /// <summary>是否二进制音频帧（48 字节固定头 + ID + PCM，而非 JSON 载荷）。IPC 上仅上行 InputAudio。</summary>
+    public static bool IsAudioFrame(byte type) => type is InputAudio;
 }

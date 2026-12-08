@@ -24,7 +24,6 @@ namespace Netor.Sayinput.Infrastructure.Realtime;
 [JsonSerializable(typeof(RealtimeToolErrorPayload))]
 [JsonSerializable(typeof(InterruptOutputPayload))]
 [JsonSerializable(typeof(SessionClosePayload))]
-[JsonSerializable(typeof(PlaybackAckPayload))]
 [JsonSerializable(typeof(PingPayload))]
 // —— 下行（Provider → 主程序，0x90–0x99）——
 [JsonSerializable(typeof(ProcessStatePayload))]
