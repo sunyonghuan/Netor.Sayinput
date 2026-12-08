@@ -1,9 +1,9 @@
 namespace Netor.Sayinput.Providers.QwenRealtime;
 
 /// <summary>
-/// qwen-realtime 供应商适配子进程入口（骨架）：
-/// 负责命令行分发与退出码约定，六条命令当前均返回 notImplemented 占位，
-/// 实际协议逻辑在步骤 7/8 落地。
+/// qwen-realtime 供应商适配子进程入口：
+/// 负责命令行分发与退出码约定，serve 已接线 RealtimeSession，
+/// 其余五命令仍返回 notImplemented 占位，实际协议逻辑在后续步骤落地。
 /// 启动即把 stdout 让给帧流，日志一律写 stderr（03 §9 硬性约定 1）。
 /// </summary>
 internal static class Program
@@ -14,13 +14,12 @@ internal static class Program
     /// <summary>用法错误：无参数或未知命令。</summary>
     private const int ExitArgument = 2;
 
-    /// <summary>协议 / 实现层错误：命令尚未实现（notImplemented）。</summary>
+    /// <summary>协议 / 实现层错误：通道中断或命令尚未实现（notImplemented）。</summary>
     private const int ExitProtocol = 3;
 
-    /// <summary>尚未实现、但已登记的六条命令。</summary>
+    /// <summary>尚未实现、但已登记的五条命令（serve 已单独接线）。</summary>
     private static readonly string[] NotImplementedCommands =
     [
-        "serve",
         "models",
         "voices",
         "voice-validate",
@@ -50,15 +49,32 @@ internal static class Program
             || string.Equals(args[0], "-h", StringComparison.Ordinal))
         {
             await Console.Error.WriteLineAsync(
-                "QwenRealtime provider. 命令: " + string.Join(", ", NotImplementedCommands)).ConfigureAwait(false);
+                "QwenRealtime provider. 命令: serve, " + string.Join(", ", NotImplementedCommands)).ConfigureAwait(false);
             return ExitOk;
+        }
+
+        if (string.Equals(args[0], "serve", StringComparison.Ordinal))
+        {
+            // serve 已接线真实会话：stdin 上行帧 → RealtimeSession → RealtimeFrameWriter 写 stdout。
+            try
+            {
+                using var stdin = Console.OpenStandardInput();
+                await using var writer = new RealtimeFrameWriter(stdout);
+                return await RealtimeSession.RunAsync(
+                    stdin, writer, ReadConfigPath(args), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (IOException ex)
+            {
+                await Console.Error.WriteLineAsync("通道中断：" + ex.Message).ConfigureAwait(false);
+                return ExitProtocol;
+            }
         }
 
         foreach (var command in NotImplementedCommands)
         {
             if (string.Equals(args[0], command, StringComparison.Ordinal))
             {
-                // 步骤 7/8 实现各命令的真实逻辑；当前统一写占位单行 JSON。
+                // 后续步骤实现各命令的真实逻辑；当前统一写占位单行 JSON。
                 // 注意 Console.Out 已被重定向到 stderr，必须经保存的原始 stdout 流写出。
                 return await WriteNotImplementedAsync(stdout).ConfigureAwait(false);
             }
@@ -66,6 +82,20 @@ internal static class Program
 
         await Console.Error.WriteLineAsync("未知命令: " + args[0]).ConfigureAwait(false);
         return ExitArgument;
+    }
+
+    /// <summary>从 <c>--config &lt;path&gt;</c> 取配置路径；缺失返回 null，由调用方处理。</summary>
+    private static string? ReadConfigPath(string[] args)
+    {
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], "--config", StringComparison.Ordinal))
+            {
+                return args[i + 1];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>向原始 stdout 写单行占位 JSON 并返回协议退出码 3。</summary>
