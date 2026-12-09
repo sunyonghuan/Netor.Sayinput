@@ -11,6 +11,7 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
     <!-- 05 §9.1：子进程与主程序同为 Self-Contained Native AOT 单文件，随包发布。 -->
     <PublishAot>true</PublishAot>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
     <!-- 不要写死 StripSymbols：PublishAotCross 交叉编到 macOS 时必须让它保持默认 false。 -->

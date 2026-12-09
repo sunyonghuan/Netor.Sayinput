@@ -88,6 +88,7 @@ internal sealed partial class RealtimeSession
             if (headerRead == 0)
             {
                 await CloseUpstreamAsync().ConfigureAwait(false);
+                await StopPlaybackAsync().ConfigureAwait(false);
                 return 0; // 主程序关闭 stdin：干净 EOF。
             }
 
@@ -193,6 +194,8 @@ internal sealed partial class RealtimeSession
         _state = SessionState.Open;
         _inputDropped = 0;
         _outputDropped = 0;
+        _outputEnabled = open.OutputEnabledEffective;
+        _playbackQueue.Reset(); // 新会话从零计数（旧会话计数已由 Closed 带出）。
 
         // a-2c4 上游接线（建连 / 音频 / 打断 / 断连 / 工具结果）；b 批接缝：播放与打断清理。
         if (_config is not null)
@@ -201,18 +204,23 @@ internal sealed partial class RealtimeSession
             {
                 _client = new QwenUpstreamClient { Mapper = _idMapper };
                 _client.WriteFrameAsync = (t, p) => _writer.WriteAsync(t, p, CancellationToken.None);
-                _client.OnOutputAudio = _ => _outputDropped++; // 播放留 b 批，本批只计丢弃。
+                StartPlayback();
+                _client.OnOutputAudio = EnqueueOutputAudio; // 7b：本地播放入队（不支持/关闭时内部计数丢弃）。
                 // a-2c4：上游打断 → 0x94 OutputInterrupted；b 批在此清本地待播队列。
-                _client.OnUpstreamInterrupted = (responseId, turnId) => _ = SafeSendAsync(_writer.WriteJsonAsync(
-                    RealtimeFrameType.OutputInterrupted,
-                    new OutputInterruptedPayload
-                    {
-                        SessionId = _sessionId,
-                        ResponseId = responseId,
-                        TurnId = turnId,
-                        Reason = "upstreamInterrupted",
-                    },
-                    RealtimeJsonContext.Default.OutputInterruptedPayload, CancellationToken.None));
+                _client.OnUpstreamInterrupted = (responseId, turnId) =>
+                {
+                    InterruptPlayback(); // 7b：清队+代次失效+设备缓冲清空。
+                    _ = SafeSendAsync(_writer.WriteJsonAsync(
+                        RealtimeFrameType.OutputInterrupted,
+                        new OutputInterruptedPayload
+                        {
+                            SessionId = _sessionId,
+                            ResponseId = responseId,
+                            TurnId = turnId,
+                            Reason = "upstreamInterrupted",
+                        },
+                        RealtimeJsonContext.Default.OutputInterruptedPayload, CancellationToken.None));
+                };
                 var upstream = new QwenConfig(_config.Endpoint, _config.ApiKey, _config.Model, _config.VoiceId, _config.Instructions);
                 await _client.ConnectAsync(upstream, ct).ConfigureAwait(false);
                 var tools = JsonSerializer.SerializeToElement(open.Tools, ctx.ListRealtimeToolPayload);
@@ -287,7 +295,7 @@ internal sealed partial class RealtimeSession
 
         if (_state == SessionState.Open)
         {
-            // b 批接缝：清本地待播队列并停止播放。
+            InterruptPlayback(); // 7b：清队+代次失效+设备缓冲清空。
             if (_client is not null)
             {
                 _ = SafeSendAsync(_client.SendCancelAsync(CancellationToken.None));
@@ -318,12 +326,13 @@ internal sealed partial class RealtimeSession
         if (_state == SessionState.Open)
         {
             await CloseUpstreamAsync().ConfigureAwait(false); // 关闭上游后再发 Closed。
+            await StopPlaybackAsync().ConfigureAwait(false); // 7b：停播清队释放设备。
             await _writer.WriteJsonAsync(RealtimeFrameType.Closed, new ClosedPayload
             {
                 SessionId = close.SessionId,
                 Reason = "completed",
                 InputDropped = _inputDropped,
-                OutputDropped = _outputDropped,
+                OutputDropped = TotalOutputDropped,
             }, RealtimeJsonContext.Default.ClosedPayload, ct).ConfigureAwait(false);
             _inputDropped = 0;
             _outputDropped = 0;

@@ -16,6 +16,7 @@
     <!-- 不要写死 StripSymbols：PublishAotCross 交叉编到 macOS 时必须让它保持默认 false。 -->
     <OptimizationPreference>Size</OptimizationPreference>
     <Version>0.1.0</Version>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!-- 临时形态：realtime 协议源文件链接自 Infrastructure，待迁移授权后收敛独立 RealtimeProtocol 工程

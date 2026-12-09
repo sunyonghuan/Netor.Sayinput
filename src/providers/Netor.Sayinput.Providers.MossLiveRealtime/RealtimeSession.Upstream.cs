@@ -18,18 +18,23 @@ internal sealed partial class RealtimeSession
         _client = new MossUpstreamClient { Mapper = _idMapper, LocalSessionId = open.SessionId };
         _client.WriteFrameAsync = (t, p) => _writer.WriteAsync(t, p, CancellationToken.None);
         _client.WireBinaryAudioPairing();
-        _client.OnOutputAudioWithContext = (pcm, r, t, c) => _outputDropped++; // 播放留 b 批只计丢弃。
-        _client.OnUpstreamInterrupted = (responseId, turnId) => _ = SafeSendAsync(_writer.WriteJsonAsync(
-            RealtimeFrameType.OutputInterrupted,
-            new OutputInterruptedPayload
-            {
-                SessionId = _sessionId,
-                ResponseId = responseId,
-                TurnId = turnId,
-                Reason = "upstreamInterrupted",
-            },
-            RealtimeJsonContext.Default.OutputInterruptedPayload,
-            CancellationToken.None));
+        // 8b：Downsample48To24 返回新数组，入队侧再拷贝一次可接受；chunk 回执留 8b-ack 子批。
+        _client.OnOutputAudioWithContext = (pcm, r, t, c) => EnqueueOutputAudio(UpstreamAudioDecoder.Downsample48To24(pcm.Span)); // 8b：48k→24k 重采样后本地播放入队。
+        _client.OnUpstreamInterrupted = (responseId, turnId) =>
+        {
+            InterruptPlayback(); // 8b：清队+代次失效+设备缓冲清空。
+            _ = SafeSendAsync(_writer.WriteJsonAsync(
+                RealtimeFrameType.OutputInterrupted,
+                new OutputInterruptedPayload
+                {
+                    SessionId = _sessionId,
+                    ResponseId = responseId,
+                    TurnId = turnId,
+                    Reason = "upstreamInterrupted",
+                },
+                RealtimeJsonContext.Default.OutputInterruptedPayload,
+                CancellationToken.None));
+        };
 
         try
         {
@@ -153,6 +158,7 @@ internal sealed partial class RealtimeSession
             _inputDropped = 0;
             _outputDropped = 0;
             _state = SessionState.Ready;
+            await StopPlaybackAsync().ConfigureAwait(false); // 8b：断连停播释放设备。
             await CloseUpstreamAsync().ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)

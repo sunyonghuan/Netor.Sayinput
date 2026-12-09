@@ -64,7 +64,7 @@ internal sealed partial class RealtimeSession
 
     /// <summary>
     /// 上游断连收尾（a-2c4）：仅 Open 态处理（迟到断连不重复发 Closed）；
-    /// stderr 记脱敏原因 → Failed(2003, 可恢复) → Closed(failed, 携丢弃计数) → 计数清零回 Ready → 关上游。
+    /// stderr 记脱敏原因 → Failed(2003, 可恢复) → Closed(failed, 携丢弃计数) → 计数清零回 Ready → 停播释放设备 → 关上游。
     /// 全程 CancellationToken.None；管道已关的 IOException / ObjectDisposedException 吞掉。
     /// </summary>
     private async Task OnUpstreamDisconnectedAsync(string reason)
@@ -86,11 +86,12 @@ internal sealed partial class RealtimeSession
                 SessionId = _sessionId,
                 Reason = "failed",
                 InputDropped = _inputDropped,
-                OutputDropped = _outputDropped,
+                OutputDropped = TotalOutputDropped,
             }, RealtimeJsonContext.Default.ClosedPayload, CancellationToken.None).ConfigureAwait(false);
             _inputDropped = 0;
             _outputDropped = 0;
             _state = SessionState.Ready;
+            await StopPlaybackAsync().ConfigureAwait(false); // 7b：断连停播释放设备。
             await CloseUpstreamAsync().ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)

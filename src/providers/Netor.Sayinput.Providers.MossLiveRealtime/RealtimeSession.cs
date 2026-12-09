@@ -101,6 +101,7 @@ internal sealed partial class RealtimeSession
             {
                 // 干净 EOF：先关闭上游连接再正常退出。
                 await CloseUpstreamAsync().ConfigureAwait(false);
+                await StopPlaybackAsync().ConfigureAwait(false);
                 return 0; // 主程序关闭 stdin：干净 EOF。
             }
 
@@ -207,9 +208,12 @@ internal sealed partial class RealtimeSession
         _state = SessionState.Open;
         _inputDropped = 0;
         _outputDropped = 0;
+        _outputEnabled = open.OutputEnabledEffective;
+        _playbackQueue.Reset(); // 新会话从零计数（旧会话计数已由 Closed 带出）。
 
         // a-2 接缝：经 partial 分部的 OpenUpstreamAsync 建上游连接；
         // 建连失败已发 Failed+Closed，不发 Ready。
+        StartPlayback(); // 8b：启动本地播放（离线骨架模式也启动，sink 不支持时入队侧计数丢弃）。
         if (_config is not null && !await OpenUpstreamAsync(open, ct).ConfigureAwait(false))
         {
             return 0;
@@ -265,7 +269,8 @@ internal sealed partial class RealtimeSession
 
         if (_state == SessionState.Open)
         {
-            // MOSS 上游无显式取消 API，打断由持续上行语音自然触发；b 批清本地待播队列并停止播放。
+            // MOSS 上游无显式取消 API，打断由持续上行语音自然触发。
+            InterruptPlayback(); // 8b：清队+代次失效+设备缓冲清空。
             await _writer.WriteJsonAsync(RealtimeFrameType.OutputInterrupted, new OutputInterruptedPayload
             {
                 SessionId = interrupt.SessionId,
@@ -293,12 +298,13 @@ internal sealed partial class RealtimeSession
         {
             // 先关闭上游 WebSocket 会话再发 Closed（CloseUpstreamAsync 在 partial 分部文件实现）。
             await CloseUpstreamAsync().ConfigureAwait(false);
+            await StopPlaybackAsync().ConfigureAwait(false); // 8b：停播清队释放设备。
             await _writer.WriteJsonAsync(RealtimeFrameType.Closed, new ClosedPayload
             {
                 SessionId = close.SessionId,
                 Reason = "completed",
                 InputDropped = _inputDropped,
-                OutputDropped = _outputDropped,
+                OutputDropped = TotalOutputDropped,
             }, RealtimeJsonContext.Default.ClosedPayload, ct).ConfigureAwait(false);
             _inputDropped = 0;
             _outputDropped = 0;
