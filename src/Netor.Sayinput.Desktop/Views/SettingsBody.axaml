@@ -134,6 +134,21 @@
               <controls:NumberBox Number="{Binding Settings.Draft.SleepAfterSeconds, Mode=TwoWay}" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
+          <controls:SettingRow Title="助理模式" Hint="开启后，语音唤醒将进入实时对话而不是听写" Key="assistant.enabled">
+            <controls:SettingRow.Accessory>
+              <controls:BrandSwitch IsChecked="{Binding Settings.Draft.AssistantEnabled, Mode=TwoWay}" />
+            </controls:SettingRow.Accessory>
+          </controls:SettingRow>
+          <controls:SettingRow Title="挂断收尾等待" Hint="挂断后等待会话关闭的上限（1000–60000 毫秒）" Key="assistant.hangUpTimeoutMs">
+            <controls:SettingRow.Accessory>
+              <controls:NumberBox Number="{Binding Settings.Draft.AssistantHangUpTimeoutMs, Mode=TwoWay}" />
+            </controls:SettingRow.Accessory>
+          </controls:SettingRow>
+          <controls:SettingRow Title="助理不可用时回落听写" Hint="实时供应商未选择或不可用时，改用听写链路" Key="assistant.allowDictationFallback">
+            <controls:SettingRow.Accessory>
+              <controls:BrandSwitch IsChecked="{Binding Settings.Draft.AssistantAllowDictationFallback, Mode=TwoWay}" />
+            </controls:SettingRow.Accessory>
+          </controls:SettingRow>
         </StackPanel>
       </Border>
     </StackPanel>

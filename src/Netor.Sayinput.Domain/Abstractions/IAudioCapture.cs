@@ -17,6 +17,9 @@ public interface IAudioCapture : IAsyncDisposable
     /// <summary>待唤醒态时旁路送 KWS，false 时关闭旁路。</summary>
     bool KeywordSpottingEnabled { get; set; }
 
+    /// <summary>持续上行：true 时不论 PTT 是否按下，采集到的音频都旁路给流式监听者（助理实时会话使用）。不影响 VAD 入队。</summary>
+    bool ContinuousUplinkEnabled { get; set; }
+
     /// <summary>设备列表，用于设置页。</summary>
     IReadOnlyList<AudioDevice> EnumerateDevices();
 

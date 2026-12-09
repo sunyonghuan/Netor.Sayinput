@@ -27,7 +27,7 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
     private readonly AssistantCallStateMachine _machine;
     private readonly AiToolDispatcher _dispatcher;
     private readonly HangUpTool _hangUpTool;
-    private readonly Func<AssistantToolResult, Task>? _onToolResult;
+    private Func<AssistantToolResult, Task>? _onToolResult;
     private readonly TimeSpan _hangUpTimeout;
     private readonly ILogger<AssistantSessionOrchestrator> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -70,6 +70,16 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
 
     /// <summary>累计丢弃的迟到字幕条数（回复已作废或跨会话），供测试观测。</summary>
     public long DroppedCaptionCount => Interlocked.Read(ref _droppedCaptionCount);
+
+    /// <summary>会话结束通知：每次资源释放完成回到 Idle 后调用一次，供外层复位采集开关等状态；可为 null。</summary>
+    public Func<Task>? OnStopped { get; set; }
+
+    /// <summary>工具结果回送回调；为 null 时丢弃结果并记日志。可在会话建立后替换。</summary>
+    public Func<AssistantToolResult, Task>? OnToolResult
+    {
+        get => _onToolResult;
+        set => _onToolResult = value;
+    }
 
     /// <summary>
     /// 启动助理会话：仅 Idle / Failed 可启动（否则返回 false）；CallStartRequested 接受后执行激活副作用，

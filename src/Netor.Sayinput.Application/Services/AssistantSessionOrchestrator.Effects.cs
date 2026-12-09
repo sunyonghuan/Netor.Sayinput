@@ -113,6 +113,19 @@ public sealed partial class AssistantSessionOrchestrator
         }
 
         _logger.LogInformation("[AssistantSession] 会话资源已释放，回到等待唤醒。");
+
+        var onStopped = OnStopped;
+        if (onStopped is not null)
+        {
+            try
+            {
+                await onStopped().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "[AssistantSession] 会话结束通知回调抛出异常，已忽略。");
+            }
+        }
     }
 
     /// <summary>
@@ -123,7 +136,13 @@ public sealed partial class AssistantSessionOrchestrator
     {
         var call = evt.Call;
         var result = await _dispatcher.DispatchAsync(call, ct).ConfigureAwait(false);
-        var mapped = new AssistantToolResult(evt.SessionId, call.CallId, result.Success, result.ResultJson, result.Error);
+        if (!string.Equals(evt.SessionId, _machine.ActiveSessionId, StringComparison.Ordinal))
+        {
+            // 过期会话的调用被调度器拒绝；其失败结果也不得回送（AssistantToolResult 文档：会话关闭后不得回送）。
+            _logger.LogDebug("[AssistantSession] 丢弃过期会话 {SessionId} 的工具 {Name}（CallId={CallId}）结果。", evt.SessionId, call.Name, call.CallId);
+            return;
+        }
+        var mapped = new AssistantToolResult(evt.SessionId, call.ResponseId, call.CallId, result.Success, result.ResultJson, result.Error);
         if (_onToolResult is null)
         {
             _logger.LogDebug("[AssistantSession] 工具 {Name}（CallId={CallId}）结果无回送接缝，丢弃。", call.Name, call.CallId);

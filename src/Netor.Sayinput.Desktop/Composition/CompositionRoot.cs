@@ -1,12 +1,15 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Netor.Sayinput.Application.Audio;
 using Netor.Sayinput.Application.Injection;
 using Netor.Sayinput.Application.Pipeline;
 using Netor.Sayinput.Application.Reminders;
 using Netor.Sayinput.Application.Services;
 using Netor.Sayinput.Application.Providers;
+using Netor.Sayinput.Application.Realtime;
 using Netor.Sayinput.Application.Speech;
 using Netor.Sayinput.Application.StateMachine;
+using Netor.Sayinput.Application.Tools;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
@@ -14,6 +17,7 @@ using Netor.Sayinput.Domain.Providers;
 using Netor.Sayinput.Infrastructure.Composition;
 using Netor.Sayinput.Infrastructure.Logging;
 using Netor.Sayinput.Infrastructure.Platform.Config;
+using Netor.Sayinput.Infrastructure.Realtime;
 using Netor.Sayinput.Infrastructure.Platform.Input;
 using Netor.Sayinput.Infrastructure.Platform.Shell;
 using Netor.Sayinput.Infrastructure.Platform.Update;
@@ -95,14 +99,53 @@ public static class CompositionRoot
             sp.GetService<ITranscriptionPreviewSink>(),
             options,
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StreamingTranscriptionCoordinator>>()));
-        services.AddSingleton<IStreamingAudioTap>(sp =>
-            (IStreamingAudioTap)sp.GetRequiredService<IStreamingTranscriptionCoordinator>());
+        // 复合旁路：听写流式协调器与助理上行泵同时收音频；各 tap 内部自行判断是否活跃，未绑定时直接丢弃。
+        services.AddSingleton<IStreamingAudioTap>(sp => new CompositeStreamingTap(
+        [
+            (IStreamingAudioTap)sp.GetRequiredService<IStreamingTranscriptionCoordinator>(),
+            sp.GetRequiredService<AssistantUplinkPump>(),
+        ]));
         services.AddSingleton<WarmupCoordinator>();
         services.AddSingleton<DeferredSegmentQueue>();
         services.AddSingleton<IPttSessionOrchestrator, PttSessionOrchestrator>();
         services.AddSingleton<IPipelineEffectExecutor, PipelineEffectExecutor>();
-        services.AddSingleton<PipelineHostedService>();
-        services.AddSingleton<IGlobalHotkey, GlobalHotkeyPump>();
+        // 助理模式（9c 主程序接线）：上行泵、编排器、工具与唤醒入口。
+        // 音频旁路：听写流式协调器与助理上行泵经 CompositeStreamingTap 同时收音频（见上方注册）。
+        services.AddSingleton<AssistantUplinkPump>();
+        services.AddSingleton<AiToolRegistry>(sp => new AiToolRegistry(sp.GetServices<IAiTool>()));
+        services.AddSingleton<AiToolDispatcher>();
+        // HangUpTool 的回调需要编排器，编排器又依赖 HangUpTool：回调内延迟解析打破循环，不走 AddHangUpAiTool。
+        services.AddSingleton<HangUpTool>(sp => new HangUpTool(
+            signal => sp.GetRequiredService<AssistantSessionOrchestrator>().HandleHangUpRequested(signal)));
+        services.AddSingleton<IAiTool>(sp => sp.GetRequiredService<HangUpTool>());
+        services.AddSingleton<AssistantSessionOrchestrator>(sp => new AssistantSessionOrchestrator(
+            sp.GetRequiredService<AssistantCallStateMachine>(),
+            sp.GetRequiredService<AiToolDispatcher>(),
+            sp.GetRequiredService<HangUpTool>(),
+            onToolResult: null,
+            hangUpTimeout: TimeSpan.FromMilliseconds(options.Assistant.HangUpTimeoutMs)));
+        services.AddSingleton<AssistantCallStateMachine>();
+        services.AddSingleton<IRealtimeConversationSessionFactory, RealtimeProviderProcessHost.Factory>();
+        services.AddSingleton<IAssistantWakeHandler>(sp => new AssistantWakeHandler(
+            sp.GetRequiredService<AssistantSessionOrchestrator>(),
+            sp.GetRequiredService<AssistantUplinkPump>(),
+            sp.GetRequiredService<IRealtimeConversationSessionFactory>(),
+            sp.GetRequiredService<IProviderRegistry>(),
+            options,
+            sp.GetRequiredService<IAudioCapture>(),
+            sp.GetRequiredService<AiToolRegistry>(),
+            sp.GetRequiredService<ILogger<AssistantWakeHandler>>()));
+        services.AddSingleton<PipelineHostedService>(sp => new PipelineHostedService(
+            sp.GetRequiredService<PipelineChannel>(),
+            sp.GetRequiredService<AppStateMachine>(),
+            sp.GetRequiredService<IPipelineEffectSink>(),
+            sp.GetRequiredService<IPipelineEffectExecutor>(),
+            sp.GetRequiredService<DeferredSegmentQueue>(),
+            options,
+            sp.GetRequiredService<IPttSessionOrchestrator>(),
+            sp.GetRequiredService<ILogger<PipelineHostedService>>(),
+            sp.GetRequiredService<IStreamingTranscriptionCoordinator>(),
+            sp.GetRequiredService<IAssistantWakeHandler>()));        services.AddSingleton<IGlobalHotkey, GlobalHotkeyPump>();
         services.AddSingleton<ISpeechService>(sp => new SpeechService(
             sp.GetRequiredService<ISpeechSynthesizer>(),
             sp.GetRequiredService<IAudioPlayer>(),

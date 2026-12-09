@@ -95,6 +95,8 @@ public sealed class SettingsDeviceSwitchTests
 
         public bool KeywordSpottingEnabled { get; set; }
 
+        public bool ContinuousUplinkEnabled { get; set; }
+
         public IReadOnlyList<AudioDevice> EnumerateDevices() => [new("mic-1", "麦克风 1", true)];
 
         public Task StartAsync(CancellationToken ct) => Task.CompletedTask;

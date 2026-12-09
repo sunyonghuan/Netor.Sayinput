@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Application.Services;
 using Netor.Sayinput.Application.Speech;
+using Netor.Sayinput.Application.Realtime;
 using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Domain.Events;
 using Netor.Sayinput.Domain.Models;
@@ -18,6 +19,8 @@ public sealed class PipelineHostedService
     private readonly InputMode _inputMode;
     private readonly IPttSessionOrchestrator? _sessions;
     private readonly IStreamingTranscriptionCoordinator? _streaming;
+    private readonly IAssistantWakeHandler? _assistant;
+    private readonly bool _assistantAllowDictationFallback;
     private readonly ILogger<PipelineHostedService> _logger;
 
     public PipelineHostedService(
@@ -29,7 +32,8 @@ public sealed class PipelineHostedService
         AppOptions? options = null,
         IPttSessionOrchestrator? sessions = null,
         ILogger<PipelineHostedService>? logger = null,
-        IStreamingTranscriptionCoordinator? streaming = null)
+        IStreamingTranscriptionCoordinator? streaming = null,
+        IAssistantWakeHandler? assistant = null)
     {
         ArgumentNullException.ThrowIfNull(channel);
         ArgumentNullException.ThrowIfNull(machine);
@@ -41,6 +45,8 @@ public sealed class PipelineHostedService
         _inputMode = options?.InputMode ?? InputMode.PushToTalk;
         _sessions = sessions;
         _streaming = streaming;
+        _assistant = assistant;
+        _assistantAllowDictationFallback = options?.Assistant.AllowDictationFallback ?? true;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineHostedService>.Instance;
     }
 
@@ -64,6 +70,17 @@ public sealed class PipelineHostedService
     private async Task<bool> HandleAsync(PipelineEvent pipelineEvent, CancellationToken cancellationToken)
     {
         var eventType = pipelineEvent.GetType().Name;
+        // PTT 抢占（主程序接线设计 §1 约束一）：助理会话活跃时先结束它再放行听写；
+        // allowDictationFallback=false 时不结束会话，本次 PTT 被忽略。
+        if (pipelineEvent is PttPressedEvent && _assistant is { IsActive: true })
+        {
+            var allowFallback = _assistantAllowDictationFallback;
+            if (!await _assistant.PreemptForPttAsync(allowFallback, cancellationToken).ConfigureAwait(false))
+            {
+                return true;
+            }
+        }
+
         if (pipelineEvent is PttReleasedEvent && _sessions is { IsActive: true })
         {
             await _sessions.StopAsync(cancellationToken).ConfigureAwait(false);
@@ -88,6 +105,16 @@ public sealed class PipelineHostedService
                 held.Segment.DurationSeconds);
             _streaming.HoldSegment(held.Segment);
             return true;
+        }
+
+        // 助理模式分流（主程序接线设计 §1）：唤醒词被助理接管时不进听写状态机，
+        // 不预热、不开 PTT 闸；主状态保持 Sleeping。
+        if (pipelineEvent is WakeWordDetectedEvent && _assistant is { IsEnabled: true })
+        {
+            if (await _assistant.TryStartAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return true;
+            }
         }
 
         TransitionResult result;

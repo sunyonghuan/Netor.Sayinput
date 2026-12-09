@@ -294,6 +294,9 @@ public sealed partial class SettingsDraft : Bindable
             _asrAllowLocalFallback = options.Asr.AllowLocalFallback,
             _asrStreamingPreview = options.Asr.StreamingPreview,
             _asrStreamingTranscribe = options.Asr.StreamingTranscribe,
+            _assistantEnabled = options.Assistant.Enabled,
+            _assistantHangUpTimeoutMs = options.Assistant.HangUpTimeoutMs,
+            _assistantAllowDictationFallback = options.Assistant.AllowDictationFallback,
         };
     }
 
@@ -380,6 +383,7 @@ public sealed partial class SettingsDraft : Bindable
                 ReduceMotion = _reduceMotion is "Reduce" or "Off" ? _reduceMotion : "System",
             },
             Asr = ApplyAsrDraft(baseline.Asr),
+            Assistant = baseline.Assistant with { Enabled = _assistantEnabled, HangUpTimeoutMs = ClampHangUpTimeoutMs(_assistantHangUpTimeoutMs), AllowDictationFallback = _assistantAllowDictationFallback },
         };
     }
 

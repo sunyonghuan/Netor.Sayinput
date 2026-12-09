@@ -23,6 +23,7 @@ public sealed class AudioCapture : IAudioCapture
     private string? _deviceId;
     private int _pttGate;
     private int _keywordSpottingEnabled;
+    private int _continuousUplink;
     private int _prependPending = 1;
     private int _disposed;
     private long _callbackCount;
@@ -73,6 +74,12 @@ public sealed class AudioCapture : IAudioCapture
     {
         get => Volatile.Read(ref _keywordSpottingEnabled) != 0;
         set => Volatile.Write(ref _keywordSpottingEnabled, value ? 1 : 0);
+    }
+
+    public bool ContinuousUplinkEnabled
+    {
+        get => Volatile.Read(ref _continuousUplink) != 0;
+        set => Volatile.Write(ref _continuousUplink, value ? 1 : 0);
     }
 
     public IAudioBlockQueue Queue => _queue;
@@ -129,9 +136,12 @@ public sealed class AudioCapture : IAudioCapture
 
         var ptt = Volatile.Read(ref _pttGate) != 0;
         var spotting = Volatile.Read(ref _keywordSpottingEnabled) != 0;
+        var uplink = Volatile.Read(ref _continuousUplink) != 0;
         if (!ptt && !spotting)
         {
             WritePreroll(block);
+            if (uplink)
+                TapStreaming(block);
             return false;
         }
 
@@ -147,7 +157,7 @@ public sealed class AudioCapture : IAudioCapture
 
         // 流式旁路：PTT 期间同时给实时转写一份。放在入队之后，保证即使旁路抛错
         // 也不影响 VAD 链路——面板上的草稿是附加信息，不能拖垮正式识别。
-        if (ptt)
+        if (ptt || uplink)
             TapStreaming(block);
 
         return true;
