@@ -156,8 +156,8 @@ public sealed partial class RealtimeSessionFrameTests
         /// <summary>供 partial 同类生命周期用例等待退出与断言退出码（仅测试内部使用）。</summary>
         internal Process Process => _process;
 
-        /// <summary>启动 serve 子进程；找不到可执行体时抛异常（须先构建被测工程）。</summary>
-        public ServeProbe()
+        /// <summary>启动 serve 子进程（configPath 非 null 时以 --config 传入）；找不到可执行体时抛异常（须先构建被测工程）。</summary>
+        public ServeProbe(string? configPath = null)
         {
             var startInfo = new ProcessStartInfo
             {
@@ -172,6 +172,11 @@ public sealed partial class RealtimeSessionFrameTests
                 StandardErrorEncoding = new UTF8Encoding(false),
             };
             startInfo.ArgumentList.Add("serve");
+            if (configPath is not null)
+            {
+                startInfo.ArgumentList.Add("--config");
+                startInfo.ArgumentList.Add(configPath);
+            }
 
             _process = Process.Start(startInfo)
                 ?? throw new InvalidOperationException("被测 serve 子进程未能启动");

@@ -213,11 +213,12 @@ internal sealed partial class RealtimeSession
                         Reason = "upstreamInterrupted",
                     },
                     RealtimeJsonContext.Default.OutputInterruptedPayload, CancellationToken.None));
-                _client.OnDisconnected = reason => _ = SafeSendAsync(OnUpstreamDisconnectedAsync(reason));
                 var upstream = new QwenConfig(_config.Endpoint, _config.ApiKey, _config.Model, _config.VoiceId, _config.Instructions);
                 await _client.ConnectAsync(upstream, ct).ConfigureAwait(false);
                 var tools = JsonSerializer.SerializeToElement(open.Tools, ctx.ListRealtimeToolPayload);
                 await _client.SendSessionUpdateAsync(open.VoiceId ?? _config.VoiceId, tools, _config.Instructions, ct).ConfigureAwait(false);
+                // 建连成功后才接断连回调：建连期间断开由 catch 统一发 Failed(2001)，避免重复终帧。
+                _client.OnDisconnected = reason => _ = SafeSendAsync(OnUpstreamDisconnectedAsync(reason));
             }
             catch (InvalidOperationException ex)
             {
