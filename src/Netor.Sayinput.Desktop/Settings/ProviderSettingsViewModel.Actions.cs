@@ -33,6 +33,16 @@ public sealed partial class ProviderSettingsViewModel
             return ProviderCommitResult.Nothing;
         }
 
+        // 助理关闭时 realtime 选择不会被任何代码读取，保存前的配置自愈会把它当残留清掉：
+        // 用户看到「保存成功」，下拉里的选择却被静默清空。这里在写任何文件之前就拒绝保存。
+        // 开关取自已落盘的配置而非草稿：设置页目前没有助理开关，草稿原样带回该值，两者恒相等。
+        if (choice.Registered.Descriptor.Slot == ProviderSlot.Realtime && !_settings.Current.Assistant.Enabled)
+        {
+            StatusFailed = true;
+            StatusText = ProviderSettingsText.RealtimeNeedsAssistant;
+            return ProviderCommitResult.Failed(ProviderSettingsText.RealtimeNeedsAssistant);
+        }
+
         // 不可用项允许被记住选择（界面会写明原因，转写回落进程内），
         // 但它没有可写的参数字段，所以只回传 id，不读不写 config.json。
         if (!choice.Availability.IsAvailable)

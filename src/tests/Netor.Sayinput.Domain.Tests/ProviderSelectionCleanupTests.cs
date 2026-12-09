@@ -96,4 +96,70 @@ public sealed class ProviderSelectionCleanupTests
         Assert.AreEqual(string.Empty, cleared.Provider.ActiveFor(ProviderSlot.Asr));
         Assert.AreEqual("some-tts", cleared.Provider.Active["tts"], "其他槽位不归这里管，必须原样保留");
     }
+
+    private static AppOptions WithAssistant(bool enabled, string realtime) => new()
+    {
+        Assistant = new AssistantOptions { Enabled = enabled },
+        Provider = new ProviderOptions().WithActive(ProviderSlot.Realtime, realtime),
+    };
+
+    [TestMethod]
+    public void 助理未启用时清空realtime选择()
+    {
+        var cleared = ProviderSelectionCleanup.Normalize(WithAssistant(false, "echo"), out var clearedProvider);
+
+        Assert.IsNotNull(cleared, "助理关闭后 realtime 选择不会被读到，属于残留");
+        Assert.AreEqual("echo", clearedProvider);
+        Assert.AreEqual(string.Empty, cleared.Provider.ActiveFor(ProviderSlot.Realtime));
+        Assert.IsFalse(cleared.Assistant.Enabled, "只清选择，不动开关");
+    }
+
+    [TestMethod]
+    public void 助理启用时保留realtime选择()
+    {
+        var cleared = ProviderSelectionCleanup.Normalize(WithAssistant(true, "echo"), out var clearedProvider);
+
+        Assert.IsNull(cleared, "助理开启时 realtime 选择有实际作用");
+        Assert.AreEqual(string.Empty, clearedProvider, "未清理时不应回报值");
+    }
+
+    [TestMethod]
+    public void 供应商引擎且助理关闭时只清realtime()
+    {
+        var options = new AppOptions
+        {
+            Asr = new AsrOptions { Engine = AsrEngineKind.Provider },
+            Assistant = new AssistantOptions { Enabled = false },
+            Provider = new ProviderOptions()
+                .WithActive(ProviderSlot.Asr, "mosslive")
+                .WithActive(ProviderSlot.Realtime, "echo"),
+        };
+
+        var cleared = ProviderSelectionCleanup.Normalize(options, out var clearedProvider);
+
+        Assert.IsNotNull(cleared);
+        Assert.AreEqual("mosslive", cleared.Provider.ActiveFor(ProviderSlot.Asr), "引擎为供应商时 asr 选择必须保留");
+        Assert.AreEqual(string.Empty, cleared.Provider.ActiveFor(ProviderSlot.Realtime));
+        Assert.AreEqual("echo", clearedProvider);
+    }
+
+    [TestMethod]
+    public void 两个槽位同时被清时用分号拼接回报()
+    {
+        var options = new AppOptions
+        {
+            Asr = new AsrOptions { Engine = AsrEngineKind.InProcess },
+            Assistant = new AssistantOptions { Enabled = false },
+            Provider = new ProviderOptions()
+                .WithActive(ProviderSlot.Asr, "mosslive")
+                .WithActive(ProviderSlot.Realtime, "echo"),
+        };
+
+        var cleared = ProviderSelectionCleanup.Normalize(options, out var clearedProvider);
+
+        Assert.IsNotNull(cleared);
+        Assert.AreEqual("mosslive;echo", clearedProvider);
+        Assert.AreEqual(string.Empty, cleared.Provider.ActiveFor(ProviderSlot.Asr));
+        Assert.AreEqual(string.Empty, cleared.Provider.ActiveFor(ProviderSlot.Realtime));
+    }
 }

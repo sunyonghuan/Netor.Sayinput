@@ -25,6 +25,9 @@ public static class ProviderSettingsText
     /// <summary>供应商下拉旁的提示：保存入口只有一个，选用也不再是单独动作。</summary>
     public const string SelectionHint = "选中后点页面底部「保存」生效。";
 
+    /// <summary>助理关闭时选了实时供应商并保存：说明未保存的原因与保存条件。</summary>
+    public const string RealtimeNeedsAssistant = "未保存：助理未开启，实时供应商选择不会生效。请先开启助理模式后再保存。";
+
     public const string WriteFailedGeneric = "配置写入失败。";
 
     public const string SubprocessReady = "子进程已带新配置就绪。";

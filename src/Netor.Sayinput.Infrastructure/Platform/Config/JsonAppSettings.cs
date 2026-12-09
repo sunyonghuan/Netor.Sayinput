@@ -74,13 +74,23 @@ public sealed class JsonAppSettings : IAppSettings
 
         // 保存前先自愈：用户可能在设置页把引擎从供应商改回进程内，此时旧选择应一并落盘清掉，
         // 否则写进文件的仍是一条永不生效的选择，下次启动还得再清一次。
-        var repaired = ProviderSelectionCleanup.Normalize(options, out var clearedProvider);
+        var repaired = ProviderSelectionCleanup.Normalize(options, out _, out var clearedAsr, out var clearedRealtime);
         if (repaired is not null)
         {
-            _logger.LogInformation(
-                "保存配置时清除残留的供应商选择：asr.engine={Engine} 不走供应商，原值 {Provider}",
-                repaired.Asr.Engine,
-                clearedProvider);
+            if (clearedAsr.Length > 0)
+            {
+                _logger.LogInformation(
+                    "保存配置时清除残留的供应商选择：asr.engine={Engine} 不走（语音）供应商，已清空 provider.active.asr（原值 {Provider}）",
+                    repaired.Asr.Engine,
+                    clearedAsr);
+            }
+
+            if (clearedRealtime.Length > 0)
+            {
+                _logger.LogInformation(
+                    "保存配置时清除残留的供应商选择：助理模式未启用，已清空 provider.active.realtime（原值 {Provider}）",
+                    clearedRealtime);
+            }
             options = repaired;
         }
 
@@ -188,13 +198,24 @@ public sealed class JsonAppSettings : IAppSettings
         // 有清理就以清理结果为准回写一次；否则回到「补齐缺失项」的常规回写。
         if (_repairOnLoad)
         {
-            var repaired = ProviderSelectionCleanup.Normalize(options, out var clearedProvider);
+            var repaired = ProviderSelectionCleanup.Normalize(options, out _, out var clearedAsr, out var clearedRealtime);
             if (repaired is not null)
             {
-                _logger.LogInformation(
-                    "配置自愈：asr.engine={Engine} 不走语音供应商，已清空 provider.active.asr（原值 {Provider}）",
-                    repaired.Asr.Engine,
-                    clearedProvider);
+                // 按实际被清的槽位分别记日志：只清 realtime 时不能写成清了 asr。
+                if (clearedAsr.Length > 0)
+                {
+                    _logger.LogInformation(
+                        "配置自愈：asr.engine={Engine} 不走语音供应商，已清空 provider.active.asr（原值 {Provider}）",
+                        repaired.Asr.Engine,
+                        clearedAsr);
+                }
+
+                if (clearedRealtime.Length > 0)
+                {
+                    _logger.LogInformation(
+                        "配置自愈：助理模式未启用，已清空 provider.active.realtime（原值 {Provider}）",
+                        clearedRealtime);
+                }
                 Write(repaired);
                 return repaired;
             }

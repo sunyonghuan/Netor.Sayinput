@@ -15,9 +15,18 @@ public sealed partial class SettingsViewModel
     /// 供应商下拉换人时，把引擎草稿同步成「语音供应商」。
     /// 用户选了线上供应商却看到引擎还是「进程内」，会以为选择没生效；
     /// 反向不自动做——把引擎改回进程内时，仍由 <c>ProviderSelectionCleanup</c> 在保存时清选择。
+    /// <para>
+    /// 只对 <see cref="ProviderSlot.Asr"/> 槽位的供应商生效：实时供应商写的是
+    /// <c>provider.active.realtime</c>，与 <c>asr.engine</c> 无关，不能顺手把听写引擎也切掉。
+    /// </para>
     /// </summary>
     private void ApplyProviderSelectionToDraft()
     {
+        if (ProviderSettings?.SelectedSlot == ProviderSlot.Realtime)
+        {
+            return;
+        }
+
         if (Draft.AsrEngine != AsrEngineKind.Provider)
         {
             Draft.AsrEngine = AsrEngineKind.Provider;
@@ -48,19 +57,26 @@ public sealed partial class SettingsViewModel
             var previousDevice = _settings.Current.Audio.InputDevice ?? string.Empty;
             var next = Draft.ToOptions(_settings.Current);
 
-            // 选中了具体供应商就把引擎一并改成供应商。选择与引擎必须同一次写：
-            // 分两次写时前一次会被 ProviderSelectionCleanup 当成残留清掉，
-            // 用户看到的结果就是「选了却没生效」。
+            // 按所选供应商的槽位写入对应的 provider.active.* 键（09-配置与槽位契约 §1）：
+            // asr 槽位与现在一致，选择与引擎同一次写——分两次写时前一次会被 ProviderSelectionCleanup
+            // 当成残留清掉，用户看到的结果就是「选了却没生效」；
+            // realtime 槽位只写 provider.active.realtime，不动 provider.active.asr 与 asr.engine。
             if (provider.ProviderId is { Length: > 0 } providerId)
             {
-                next = next with
-                {
-                    Provider = next.Provider.WithActive(ProviderSlot.Asr, providerId),
-                    Asr = next.Asr with { Engine = AsrEngineKind.Provider },
-                };
+                var slot = ProviderSettings?.SelectedSlot ?? ProviderSlot.Asr;
+                next = slot == ProviderSlot.Realtime
+                    ? next with { Provider = next.Provider.WithActive(ProviderSlot.Realtime, providerId) }
+                    : next with
+                    {
+                        Provider = next.Provider.WithActive(ProviderSlot.Asr, providerId),
+                        Asr = next.Asr with { Engine = AsrEngineKind.Provider },
+                    };
 
                 // 让界面上的引擎下拉跟着走，否则用户刚选的供应商与显示的引擎互相矛盾。
-                Draft.AsrEngine = AsrEngineKind.Provider;
+                if (slot != ProviderSlot.Realtime)
+                {
+                    Draft.AsrEngine = AsrEngineKind.Provider;
+                }
             }
 
             // 线上整理没填齐时不能写盘：否则重启后引擎拿不到地址与 Key，整理、提词、提醒解析一起失效。

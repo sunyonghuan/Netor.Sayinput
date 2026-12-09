@@ -16,8 +16,8 @@
        行间用 1px 分隔线。不用 Arc 的 Field 左标签列：左标签 + 独立外框会与本页网格错位。 -->
   <StackPanel>
 
-    <!-- 供应商选择行：等价于 05 §7 表里的 provider.active.asr。
-         说明与状态文字都放左列，右列只放控件：状态右对齐会跑到卡片边缘外。 -->
+    <!-- 供应商选择行：asr 槽位对应 05 §7 表里的 provider.active.asr，realtime 槽位对应 provider.active.realtime。
+         键名文字绑定 ActiveKeyText，随所选供应商的槽位切换。 -->
     <Border BorderBrush="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.LineBrush}"
             BorderThickness="0,0,0,1">
       <Grid ColumnDefinitions="*,Auto" MinHeight="{StaticResource RowMinHeight}">
@@ -29,7 +29,7 @@
                      FontSize="12" TextWrapping="Wrap"
                      Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.FaintBrush}" />
           <!-- 配置键名是文字，用品牌色的文字版；BrandBrush 在浅色底上对比度不足。 -->
-          <TextBlock Text="provider.active.asr"
+          <TextBlock Text="{Binding ActiveKeyText}"
                      FontSize="12" FontFamily="Consolas"
                      Foreground="{Binding $parent[UserControl].((settings:ProviderSettingsViewModel)DataContext).Chrome.BrandTextBrush}" />
           <TextBlock Text="{Binding SelectedDetail}" IsVisible="{Binding HasSelection}"

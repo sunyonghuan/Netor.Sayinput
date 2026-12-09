@@ -48,8 +48,26 @@ public sealed partial class ProviderSettingsViewModel : Bindable
         _settings = settings;
     }
 
+    /// <summary><c>provider.active.asr</c> 的完整配置键名。</summary>
+    public const string AsrActiveKey = "provider.active." + ProviderSlotNames.Asr;
+
+    /// <summary><c>provider.active.realtime</c> 的完整配置键名。</summary>
+    public const string RealtimeActiveKey = "provider.active." + ProviderSlotNames.Realtime;
+
     /// <summary>扫描到的全部供应商，含不可用项与原因（05 §8）。</summary>
     public IReadOnlyList<ProviderChoice> Providers { get; private set; } = [];
+
+    /// <summary>
+    /// 当前选中项所属的槽位（取自 manifest 的 <c>slot</c>）；无选中项时为 <see cref="ProviderSlot.Unknown"/>。
+    /// 页面保存据此决定写 <c>provider.active.asr</c> 还是 <c>provider.active.realtime</c>。
+    /// </summary>
+    public ProviderSlot SelectedSlot => _selected?.Registered.Descriptor.Slot ?? ProviderSlot.Unknown;
+
+    /// <summary>
+    /// 供应商选择行展示的配置键名：所选槽位是实时对话时为 <c>provider.active.realtime</c>，
+    /// 其余（含无选中项）为 <c>provider.active.asr</c>。
+    /// </summary>
+    public string ActiveKeyText => SelectedSlot == ProviderSlot.Realtime ? RealtimeActiveKey : AsrActiveKey;
 
     /// <summary>
     /// 用户在下拉里换了一个供应商。设置页主模型据此把引擎切到「语音供应商」，
@@ -69,6 +87,8 @@ public sealed partial class ProviderSettingsViewModel : Bindable
 
             OnPropertyChanged(nameof(HasSelection));
             OnPropertyChanged(nameof(CanEdit));
+            OnPropertyChanged(nameof(SelectedSlot));
+            OnPropertyChanged(nameof(ActiveKeyText));
             OnPropertyChanged(nameof(SelectedTitle));
             OnPropertyChanged(nameof(SelectedDetail));
             OnPropertyChanged(nameof(Commands));
@@ -234,8 +254,12 @@ public sealed partial class ProviderSettingsViewModel : Bindable
 
         OnPropertyChanged(nameof(Providers));
 
-        var activeId = _settings.Current.Provider.ActiveFor(ProviderSlot.Asr);
-        var match = Providers.FirstOrDefault(choice => string.Equals(choice.Id, activeId, StringComparison.Ordinal));
+        // 下拉同时承载两个槽位的选择：先认 asr，asr 未选时再认 realtime。
+        var asrId = _settings.Current.Provider.ActiveFor(ProviderSlot.Asr);
+        var realtimeId = asrId.Length > 0 ? string.Empty : _settings.Current.Provider.ActiveFor(ProviderSlot.Realtime);
+        var match = Providers.FirstOrDefault(choice =>
+            string.Equals(choice.Id, asrId, StringComparison.Ordinal)
+            || string.Equals(choice.Id, realtimeId, StringComparison.Ordinal));
 
         if (match is not null)
         {
@@ -244,7 +268,7 @@ public sealed partial class ProviderSettingsViewModel : Bindable
             return;
         }
 
-        if (activeId.Length > 0)
+        if (asrId.Length > 0 || realtimeId.Length > 0)
         {
             StatusFailed = true;
             StatusText = ProviderSettingsText.SelectionMissing;
@@ -260,6 +284,8 @@ public sealed partial class ProviderSettingsViewModel : Bindable
         OnPropertyChanged(nameof(Selected));
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(CanEdit));
+        OnPropertyChanged(nameof(SelectedSlot));
+        OnPropertyChanged(nameof(ActiveKeyText));
         OnPropertyChanged(nameof(SelectedTitle));
         OnPropertyChanged(nameof(SelectedDetail));
         OnPropertyChanged(nameof(Commands));
