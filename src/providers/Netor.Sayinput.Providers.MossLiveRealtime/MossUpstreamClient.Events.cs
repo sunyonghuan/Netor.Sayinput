@@ -35,6 +35,9 @@ internal sealed partial class MossUpstreamClient
     /// <summary>ID 映射器（主体未定义，由本分部提供）：会话侧注入；null 时事件映射静默跳过。</summary>
     internal RealtimeIdMapper? Mapper { get; set; }
 
+    /// <summary>主程序 SessionOpen 传入的本地 32 位十六进制会话 id；下行帧 sessionId 一律用它（协议 §2），不用上游 session_attached 的 id。</summary>
+    internal string? LocalSessionId { get; set; }
+
     /// <summary>下行帧写出口（类型 + 完整载荷字节）：会话侧接 RealtimeFrameWriter；null 时不发帧。</summary>
     internal Func<byte, byte[], Task>? WriteFrameAsync { get; set; }
 
@@ -123,7 +126,7 @@ internal sealed partial class MossUpstreamClient
         _captionSeq[turnId] = seq + 1;
         SendFrame(RealtimeFrameType.Caption, new CaptionPayload
         {
-            SessionId = SessionId ?? string.Empty,
+            SessionId = LocalSessionId ?? string.Empty,
             ResponseId = responseId,
             TurnId = turnId,
             Seq = seq,
@@ -257,7 +260,7 @@ internal sealed partial class MossUpstreamClient
         var status = GetString(response, "status");
         SendFrame(RealtimeFrameType.ResponseDone, new ResponseDonePayload
         {
-            SessionId = SessionId ?? string.Empty,
+            SessionId = LocalSessionId ?? string.Empty,
             ResponseId = responseId,
             Status = status.Length > 0 ? status : "completed",
         }, RealtimeJsonContext.Default.ResponseDonePayload);
@@ -268,7 +271,7 @@ internal sealed partial class MossUpstreamClient
     {
         SendFrame(RealtimeFrameType.ToolCall, new ToolCallPayload
         {
-            SessionId = SessionId ?? string.Empty,
+            SessionId = LocalSessionId ?? string.Empty,
             ResponseId = responseId,
             CallId = callId,
             Name = name,

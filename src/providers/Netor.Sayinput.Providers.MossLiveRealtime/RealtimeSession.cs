@@ -6,11 +6,11 @@ namespace Netor.Sayinput.Providers.MossLiveRealtime;
 
 /// <summary>
 /// moss-live-realtime serve 会话循环（骨架，05 §3–§6）：stdin 读上行帧 → 校验 → 分发，
-/// 下行帧经 <see cref="RealtimeFrameWriter"/> 写 stdout。本批只落协议骨架与会话状态机：
-/// 上游 WebSocket 建连、音频转发与事件翻译留 a-2，本地播放与打断清理留 b 批。
+/// 下行帧经 <see cref="RealtimeFrameWriter"/> 写 stdout。8a-2c4 接线中：
+/// 上游建连/音频/工具结果经 partial 分部接入；本地播放与打断清理留 b 批。
 /// 协议错误一律 stderr 说明原因后退出码 3（不发 Failed / Closed，05 §3）；stdin EOF 退出码 0。
 /// </summary>
-internal sealed class RealtimeSession
+internal sealed partial class RealtimeSession
 {
     /// <summary>会话状态：Ready = 进程就绪但无会话；Open = SessionOpen 已受理。</summary>
     private enum SessionState
@@ -36,6 +36,12 @@ internal sealed class RealtimeSession
     private SessionState _state = SessionState.Ready;
     private long _inputDropped;
     private long _outputDropped;
+
+    /// <summary>当前会话上游客户端；SessionOpen 建连成功后非 null。</summary>
+    private MossUpstreamClient? _client;
+
+    /// <summary>当前本地会话 id，供上游异步回调组帧。</summary>
+    private string _sessionId = "";
 
     private RealtimeSession(RealtimeFrameWriter writer) => _writer = writer;
 
@@ -93,6 +99,8 @@ internal sealed class RealtimeSession
             var headerRead = await FillAsync(stdin, header, ct).ConfigureAwait(false);
             if (headerRead == 0)
             {
+                // 干净 EOF：先关闭上游连接再正常退出。
+                await CloseUpstreamAsync().ConfigureAwait(false);
                 return 0; // 主程序关闭 stdin：干净 EOF。
             }
 
@@ -149,7 +157,8 @@ internal sealed class RealtimeSession
         RealtimeFrameType.InputAudio => OnInputAudioAsync(payload),
         RealtimeFrameType.InterruptOutput => OnInterruptOutputAsync(payload, ct),
         RealtimeFrameType.SessionClose => OnSessionCloseAsync(payload, ct),
-        RealtimeFrameType.InputState or RealtimeFrameType.ToolResult => OnSeamFrameAsync(type, payload),
+        RealtimeFrameType.InputState => OnInputStateAsync(payload),
+        RealtimeFrameType.ToolResult => OnToolResultAsync(payload),
         RealtimeFrameType.Ping => OnPingAsync(ct),
         _ => Task.FromResult(0), // 其余已知上行类型不存在；防御性忽略。
     };
@@ -194,13 +203,17 @@ internal sealed class RealtimeSession
 
         // MOSS 侧 IdMapper.Reset 无参（sessionId 合法性已在本方法上方校验，映射器不另存凭据）。
         _idMapper.Reset();
+        _sessionId = open.SessionId;
         _state = SessionState.Open;
         _inputDropped = 0;
         _outputDropped = 0;
 
-        // a-2 接缝：此处按 _config 建上游 WebSocket 并发 session.update
-        // （voiceId / instructions / tools 取自 SessionOpen），建连成功后再发 Ready；
-        // 骨架批直接视为建连成功。
+        // a-2 接缝：经 partial 分部的 OpenUpstreamAsync 建上游连接；
+        // 建连失败已发 Failed+Closed，不发 Ready。
+        if (_config is not null && !await OpenUpstreamAsync(open, ct).ConfigureAwait(false))
+        {
+            return 0;
+        }
         await _writer.WriteJsonAsync(RealtimeFrameType.Ready, new ReadyPayload
         {
             SessionId = open.SessionId,
@@ -212,12 +225,12 @@ internal sealed class RealtimeSession
 
     /// <summary>
     /// 0x11 InputAudio（05 §4）：二进制帧，TryParseAudioFrame 校验失败即协议错误退 3。
-    /// Open 态计数丢弃（转发留 a-2）；非 Open 态直接丢弃。
+    /// Open 态且上游已建连：异步转发 PCM 上行；未建连计数丢弃；非 Open 态直接丢弃。
     /// </summary>
     private async Task<int> OnInputAudioAsync(byte[] payload)
     {
         var result = RealtimeFrameCodec.TryParseAudioFrame(
-            RealtimeFrameType.InputAudio, payload, out _, out var error);
+            RealtimeFrameType.InputAudio, payload, out var frame, out var error);
         if (result != RealtimeFrameParseResult.Success)
         {
             return await FailAsync(error ?? "InputAudio 载荷非法").ConfigureAwait(false);
@@ -225,8 +238,15 @@ internal sealed class RealtimeSession
 
         if (_state == SessionState.Open)
         {
-            // a-2 接缝：改为编码 input_audio_buffer.append 转发上游；骨架批只计数。
-            _inputDropped++;
+            if (_client is not null)
+            {
+                // 异步转发 PCM 上行；SafeSendAsync 在 partial 分部文件实现。
+                _ = SafeSendAsync(_client.SendAudioAsync(payload.AsMemory(frame.PcmOffset, frame.PcmLength), CancellationToken.None));
+            }
+            else
+            {
+                _inputDropped++;
+            }
         }
 
         return 0;
@@ -245,7 +265,7 @@ internal sealed class RealtimeSession
 
         if (_state == SessionState.Open)
         {
-            // a-2 接缝：映射 MOSS 上游取消语义；b 批接缝：清本地待播队列并停止播放。
+            // MOSS 上游无显式取消 API，打断由持续上行语音自然触发；b 批清本地待播队列并停止播放。
             await _writer.WriteJsonAsync(RealtimeFrameType.OutputInterrupted, new OutputInterruptedPayload
             {
                 SessionId = interrupt.SessionId,
@@ -271,7 +291,8 @@ internal sealed class RealtimeSession
 
         if (_state == SessionState.Open)
         {
-            // a-2 接缝：关闭上游 WebSocket 会话后再发 Closed；骨架批直接终结本地会话。
+            // 先关闭上游 WebSocket 会话再发 Closed（CloseUpstreamAsync 在 partial 分部文件实现）。
+            await CloseUpstreamAsync().ConfigureAwait(false);
             await _writer.WriteJsonAsync(RealtimeFrameType.Closed, new ClosedPayload
             {
                 SessionId = close.SessionId,
@@ -284,15 +305,6 @@ internal sealed class RealtimeSession
             _state = SessionState.Ready;
         }
 
-        return 0;
-    }
-
-    /// <summary>0x12 InputState / 0x13 ToolResult：a-2 接缝，骨架批只记 stderr 日志不处理。</summary>
-    private static async Task<int> OnSeamFrameAsync(byte type, byte[] payload)
-    {
-        // a-2 接缝：InputState 控制输入开关；ToolResult 映射 conversation.item.create 回送上游。
-        await Console.Error.WriteLineAsync(
-            $"收到 0x{type:X2} 帧（{payload.Length} 字节），骨架批暂不处理（a-2 接线）").ConfigureAwait(false);
         return 0;
     }
 
@@ -361,39 +373,4 @@ internal sealed class RealtimeSession
 
         return true;
     }
-
-    /// <summary>
-    /// 用 JsonDocument 读 endpoint / apiKey / model / voiceId / instructions 存本地 record；
-    /// 文件不存在、不可读或 JSON 损坏返回 null（调用方发 unavailable 退 3）。异常细节不落日志。
-    /// </summary>
-    private static async Task<ProviderConfig?> LoadConfigAsync(string path, CancellationToken ct)
-    {
-        try
-        {
-            var json = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                return null;
-            }
-
-            var root = doc.RootElement;
-            return new ProviderConfig(
-                ReadString(root, "endpoint"),
-                ReadString(root, "apiKey"),
-                ReadString(root, "model"),
-                ReadString(root, "voiceId"),
-                ReadString(root, "instructions"));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>读可选字符串属性：缺失或非字符串一律 null，不抛异常。</summary>
-    private static string? ReadString(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
 }
