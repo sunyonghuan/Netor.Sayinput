@@ -30,8 +30,26 @@ internal static unsafe class PlaybackInterop
     /// <summary>KSDATAFORMAT_SUBTYPE_IEEE_FLOAT，用于判定 WAVE_FORMAT_EXTENSIBLE 的实际采样类型。</summary>
     public static readonly Guid SubTypeIeeeFloat = new("00000003-0000-0010-8000-00aa00389b71");
 
+    /// <summary>STGM_READ：以只读方式打开设备属性存储。</summary>
+    public const uint StgmRead = 0;
+
+    /// <summary>VT_LPWSTR：PROPVARIANT 承载宽字符串的类型标记。</summary>
+    public const ushort VtLpwstr = 31;
+
+    /// <summary>PROPVARIANT 缓冲字节数（按 64 位布局取 24，32 位下多分配亦安全）。</summary>
+    public const int PropVariantSize = 24;
+
+    /// <summary>PKEY_Device_FriendlyName 的 fmtid（pid=14）。</summary>
+    public static readonly Guid PKeyDeviceFriendlyNameFmtid = new("A45C254E-DF1C-4EFD-8020-67D146A850E0");
+
+    /// <summary>PKEY_Device_FriendlyName 的 pid。</summary>
+    public const uint PKeyDeviceFriendlyNamePid = 14;
+
     [DllImport("ole32.dll")]
     private static extern int CoCreateInstance(in Guid clsid, nint outer, uint context, in Guid iid, out nint instance);
+
+    [DllImport("ole32.dll")]
+    private static extern int PropVariantClear(byte* propVariant);
 
     /// <summary>取 vtable 上指定槽位的函数指针。</summary>
     public static nint Slot(nint instance, int index) => (*(nint**)instance)[index];
@@ -81,6 +99,64 @@ internal static unsafe class PlaybackInterop
             self, &iidLocal, (uint)classContext, 0, &result);
         instance = result;
         return hr;
+    }
+
+    /// <summary>IMMDevice::OpenPropertyStore，槽位 4，打开设备属性存储（stgmAccess 传 STGM_READ=0）。</summary>
+    public static int OpenPropertyStore(nint self, uint stgmAccess, out nint store)
+    {
+        nint result = 0;
+        var hr = ((delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)Slot(self, 4))(self, stgmAccess, &result);
+        store = result;
+        return hr;
+    }
+
+    /// <summary>IPropertyStore::GetValue，槽位 5，按 PROPERTYKEY 读取属性到 PROPVARIANT 缓冲。</summary>
+    public static int PropertyStoreGetValue(nint self, PROPERTYKEY* key, byte* propVariant)
+        => ((delegate* unmanaged[Stdcall]<nint, PROPERTYKEY*, byte*, int>)Slot(self, 5))(self, key, propVariant);
+
+    /// <summary>
+    /// 读取设备友好名（PKEY_Device_FriendlyName，VT_LPWSTR）；全程 try/catch 不抛，
+    /// 任何失败返回 null，由调用方回退 "default"。PROPVARIANT 用 24 字节零初始化缓冲承载，
+    /// 64 位下字符串指针位于偏移 8；无论成败均经 PropVariantClear 释放内部资源。
+    /// </summary>
+    public static string? TryGetDeviceFriendlyName(nint device)
+    {
+        nint store = 0;
+        try
+        {
+            if (device == 0 || OpenPropertyStore(device, StgmRead, out store) < 0 || store == 0)
+            {
+                return null;
+            }
+
+            var key = new PROPERTYKEY { fmtid = PKeyDeviceFriendlyNameFmtid, pid = PKeyDeviceFriendlyNamePid };
+            var propVariant = stackalloc byte[PropVariantSize];
+            new Span<byte>(propVariant, PropVariantSize).Clear();
+            try
+            {
+                if (PropertyStoreGetValue(store, &key, propVariant) < 0
+                    || *(ushort*)propVariant != VtLpwstr)
+                {
+                    return null;
+                }
+
+                var text = *(nint*)(propVariant + 8);
+                return text == 0 ? null : Marshal.PtrToStringUni(text);
+            }
+            finally
+            {
+                _ = PropVariantClear(propVariant);
+            }
+        }
+        catch
+        {
+            // 设备名读取失败不影响播放能力，静默回退。
+            return null;
+        }
+        finally
+        {
+            Release(store);
+        }
     }
 
     /// <summary>IAudioClient 各方法的手工绑定。</summary>
@@ -172,4 +248,12 @@ internal struct WAVEFORMATEX
     public ushort nBlockAlign;
     public ushort wBitsPerSample;
     public ushort cbSize;
+}
+
+/// <summary>PROPERTYKEY 结构（顺序布局，与 Win32 头文件一致）。</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct PROPERTYKEY
+{
+    public Guid fmtid;
+    public uint pid;
 }

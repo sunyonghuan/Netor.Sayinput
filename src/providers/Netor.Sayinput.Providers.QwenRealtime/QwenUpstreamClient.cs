@@ -187,6 +187,38 @@ internal sealed partial class QwenUpstreamClient : IAsyncDisposable
         SendJsonAsync("response.cancel", static _ => { }, cancellationToken);
 
     /// <summary>
+    /// 注入一条用户文本消息（CLI 试会话触发用）：<c>conversation.item.create</c>，item 为
+    /// <c>{type:"message", role:"user", content:[{type:"input_text", text}]}</c>。
+    /// 1c 实测合成正弦音频不触发千问 server_vad，需配合 <see cref="SendResponseCreateAsync"/>
+    /// 显式请求一轮回复。
+    /// </summary>
+    public Task SendTextItemAsync(string text, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        return SendJsonAsync("conversation.item.create", writer =>
+        {
+            writer.WriteStartObject("item");
+            writer.WriteString("type", "message");
+            writer.WriteString("role", "user");
+            writer.WriteStartArray("content");
+            writer.WriteStartObject();
+            writer.WriteString("type", "input_text");
+            writer.WriteString("text", text);
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+            writer.WriteEndObject(); // item
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// 显式请求上游生成一轮回复（CLI 试会话触发用）：<c>response.create</c>，无附加字段。
+    /// 与 <see cref="SendTextItemAsync"/> 配对使用，保证文本注入后必定产生一轮完整回复。
+    /// </summary>
+    public Task SendResponseCreateAsync(CancellationToken cancellationToken) =>
+        SendJsonAsync("response.create", static _ => { }, cancellationToken);
+
+    /// <summary>
     /// 回送工具结果：<c>conversation.item.create</c>，item 为
     /// <c>{type:"function_call_output", call_id, output}</c>，output 是 JSON 字符串。
     /// 千问无逐项 ACK，发送成功即视为确认。

@@ -3,7 +3,9 @@ namespace Netor.Sayinput.Providers.QwenRealtime;
 /// <summary>
 /// qwen-realtime 供应商适配子进程入口：
 /// 负责命令行分发与退出码约定，serve 已接线 RealtimeSession，
-/// 其余五命令仍返回 notImplemented 占位，实际协议逻辑在后续步骤落地。
+/// models / voices / voice-validate 已接线 CatalogCommands 静态目录实现，
+/// test-connection 已接线 ConnectionCommands 连接探测，
+/// test-conversation 已接线 ConversationCommand 会话试播（执行 07 §5）。
 /// 启动即把 stdout 让给帧流，日志一律写 stderr（03 §9 硬性约定 1）。
 /// </summary>
 internal static class Program
@@ -14,18 +16,8 @@ internal static class Program
     /// <summary>用法错误：无参数或未知命令。</summary>
     private const int ExitArgument = 2;
 
-    /// <summary>协议 / 实现层错误：通道中断或命令尚未实现（notImplemented）。</summary>
+    /// <summary>协议 / 实现层错误：通道中断或会话协议失败。</summary>
     private const int ExitProtocol = 3;
-
-    /// <summary>尚未实现、但已登记的五条命令（serve 已单独接线）。</summary>
-    private static readonly string[] NotImplementedCommands =
-    [
-        "models",
-        "voices",
-        "voice-validate",
-        "test-connection",
-        "test-conversation",
-    ];
 
     /// <summary>入口：分发命令并返回进程退出码。</summary>
     private static async Task<int> Main(string[] args)
@@ -49,7 +41,7 @@ internal static class Program
             || string.Equals(args[0], "-h", StringComparison.Ordinal))
         {
             await Console.Error.WriteLineAsync(
-                "QwenRealtime provider. 命令: serve, " + string.Join(", ", NotImplementedCommands)).ConfigureAwait(false);
+                "QwenRealtime provider. 命令: serve, models, voices, voice-validate, test-connection, test-conversation").ConfigureAwait(false);
             return ExitOk;
         }
 
@@ -70,14 +62,20 @@ internal static class Program
             }
         }
 
-        foreach (var command in NotImplementedCommands)
+        // 目录类、连接探测与会话试播命令均已接线真实实现（执行 07 §3–§5）。
+        // 注意 Console.Out 已被重定向到 stderr，必须经保存的原始 stdout 流写出。
+        switch (args[0])
         {
-            if (string.Equals(args[0], command, StringComparison.Ordinal))
-            {
-                // 后续步骤实现各命令的真实逻辑；当前统一写占位单行 JSON。
-                // 注意 Console.Out 已被重定向到 stderr，必须经保存的原始 stdout 流写出。
-                return await WriteNotImplementedAsync(stdout).ConfigureAwait(false);
-            }
+            case "models":
+                return await CatalogCommands.ModelsAsync(args, stdout).ConfigureAwait(false);
+            case "voices":
+                return await CatalogCommands.VoicesAsync(args, stdout).ConfigureAwait(false);
+            case "voice-validate":
+                return await CatalogCommands.VoiceValidateAsync(args, stdout).ConfigureAwait(false);
+            case "test-connection":
+                return await ConnectionCommands.TestConnectionAsync(args, stdout).ConfigureAwait(false);
+            case "test-conversation":
+                return await ConversationCommand.TestConversationAsync(args, stdout).ConfigureAwait(false);
         }
 
         await Console.Error.WriteLineAsync("未知命令: " + args[0]).ConfigureAwait(false);
@@ -96,15 +94,5 @@ internal static class Program
         }
 
         return null;
-    }
-
-    /// <summary>向原始 stdout 写单行占位 JSON 并返回协议退出码 3。</summary>
-    private static async Task<int> WriteNotImplementedAsync(Stream stdout)
-    {
-        // leaveOpen: true——stdout 归进程所有，写完不关闭底层流。
-        await using var writer = new StreamWriter(stdout, leaveOpen: true);
-        await writer.WriteLineAsync("{\"ok\":false,\"error\":\"notImplemented\"}").ConfigureAwait(false);
-        await writer.FlushAsync().ConfigureAwait(false);
-        return ExitProtocol;
     }
 }

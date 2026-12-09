@@ -157,6 +157,15 @@ internal sealed partial class MossUpstreamClient : IAsyncDisposable
     public Task EnableMicAsync(CancellationToken cancellationToken) =>
         SendJsonAsync("mic_state", writer => writer.WriteBoolean("enabled", true), cancellationToken);
 
+    /// <summary>CLI 试会话触发一轮回复：response.create 携 response.instructions（1c 实测三选一必填，纯正弦不触发 VAD）。</summary>
+    public Task SendResponseCreateAsync(string instructions, CancellationToken cancellationToken) =>
+        SendJsonAsync("response.create", writer =>
+        {
+            writer.WriteStartObject("response");
+            writer.WriteString("instructions", instructions);
+            writer.WriteEndObject();
+        }, cancellationToken);
+
     /// <summary>上送一帧 PCM16 / 16 kHz / 单声道裸音频：WebSocket 二进制帧直发，不做 Base64。</summary>
     public async Task SendAudioAsync(ReadOnlyMemory<byte> pcm16, CancellationToken cancellationToken)
     {
@@ -231,9 +240,9 @@ internal sealed partial class MossUpstreamClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// 发送一条上行事件：动词键 <paramref name="verbKey"/>（默认 type，播放回执用 action）+ <paramref name="writeBody"/> 写其余字段。Utf8JsonWriter 手工构造，不新建 DTO 与序列化上下文；发送经信号量串行化，避免帧交错。
+    /// 发送一条上行事件：动词键 <paramref name="verbKey"/> 默认 action（MOSS 实时接口实测），播放回执同键；+ <paramref name="writeBody"/> 写其余字段。Utf8JsonWriter 手工构造，不新建 DTO 与序列化上下文；发送经信号量串行化，避免帧交错。
     /// </summary>
-    private async Task SendJsonAsync(string type, Action<Utf8JsonWriter> writeBody, CancellationToken cancellationToken, string verbKey = "type")
+    private async Task SendJsonAsync(string type, Action<Utf8JsonWriter> writeBody, CancellationToken cancellationToken, string verbKey = "action")
     {
         if (_socket.State != WebSocketState.Open) throw new InvalidOperationException("上游实时连接已断开");
         var buffer = new ArrayBufferWriter<byte>();
@@ -301,7 +310,7 @@ internal sealed partial class MossUpstreamClient : IAsyncDisposable
         }
     }
 
-    /// <summary>解析一条完整文本消息并分发；JSON 非法或无 type 字段的消息静默跳过。</summary>
+    /// <summary>解析一条完整文本消息并分发；JSON 非法或无 action 字段的消息静默跳过（MOSS 下行动词键为 action）。</summary>
     private void HandleTextMessage(ReadOnlyMemory<byte> utf8)
     {
         JsonDocument document;
@@ -315,7 +324,7 @@ internal sealed partial class MossUpstreamClient : IAsyncDisposable
         {
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("type", out var typeProperty)
+                || !root.TryGetProperty("action", out var typeProperty)
                 || typeProperty.ValueKind != JsonValueKind.String)
             {
                 return;

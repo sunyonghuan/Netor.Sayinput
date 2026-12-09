@@ -25,11 +25,11 @@ public sealed partial class RealtimeSessionFrameTests
         try { File.Delete(path); } catch { }
     }
 
-    /// <summary>解析 JSON 消息并取出 type 字段。</summary>
+    /// <summary>解析 JSON 消息并取出 action 字段（MOSS 实时接口上下行事件动词键均为 action）。</summary>
     private static string? GetTypeOf(string json)
     {
         using var doc = JsonDocument.Parse(json);
-        return doc.RootElement.GetProperty("type").GetString();
+        return doc.RootElement.GetProperty("action").GetString();
     }
 
     /// <summary>完成标准握手：读掉 warming/ready 两帧，发 SessionOpen，依次经过 attach_session、session.update、mic_state，最终断言 Ready 帧。</summary>
@@ -42,11 +42,11 @@ public sealed partial class RealtimeSessionFrameTests
 
         var attach = await server.ReceiveTextAsync(ct);
         Assert.AreEqual("attach_session", GetTypeOf(attach));
-        await server.SendTextAsync("{\"type\":\"session_attached\",\"data\":{\"session_id\":\"up-sess-1\"}}", ct);
+        await server.SendTextAsync("{\"action\":\"session_attached\",\"data\":{\"session_id\":\"up-sess-1\"}}", ct);
 
         var update = await server.ReceiveTextAsync(ct);
         Assert.AreEqual("session.update", GetTypeOf(update));
-        await server.SendTextAsync("{\"type\":\"session.updated\",\"data\":{}}", ct);
+        await server.SendTextAsync("{\"action\":\"session.updated\",\"data\":{}}", ct);
 
         var mic = await server.ReceiveTextAsync(ct);
         Assert.AreEqual("mic_state", GetTypeOf(mic));
@@ -128,7 +128,7 @@ public sealed partial class RealtimeSessionFrameTests
 
             var closeMsg = await server.ReceiveTextAsync(cts.Token);
             Assert.AreEqual("session.close", GetTypeOf(closeMsg));
-            await server.SendTextAsync("{\"type\":\"session.closed\",\"data\":{\"session_id\":\"up-sess-1\"}}", cts.Token);
+            await server.SendTextAsync("{\"action\":\"session.closed\",\"data\":{\"session_id\":\"up-sess-1\"}}", cts.Token);
 
             var (t, p) = await probe.ReadFrameAsync(cts.Token);
             Assert.AreEqual(FrameClosed, t);

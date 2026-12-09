@@ -89,7 +89,8 @@ internal sealed partial class MossUpstreamClient
             case "response.audio.stop":
             case "response.interrupted": MapInterrupted(payload); break;
             case "response.function_call_arguments.done": MapFunctionCall(payload); break;
-            case "response.done": MapResponseDone(payload); break;
+            case "response.done":
+            case "response.ended": MapResponseDone(payload); break; // 1c 实测终态事件为 response.ended，兼容 response.done。
             default: break; // 未映射事件忽略。
         }
     }
@@ -134,9 +135,17 @@ internal sealed partial class MossUpstreamClient
         var runId = GetString(data, "run_id");
         var upstreamTurnId = GetString(data, "turn_id");
         if (runId.Length == 0 || upstreamTurnId.Length == 0
-            || !data.TryGetProperty("chunk_id", out var chunk) || !chunk.TryGetInt64(out var chunkId))
+            || !data.TryGetProperty("chunk_id", out var chunk))
         {
             _pendingAudioContext = null; // 上下文不完整：后续无主音频按丢弃计数。
+            return;
+        }
+
+        // 1c 实测 chunk_id 为字符串（"61"…"80"），兼容整数形态；两种形态皆解析失败才清空。
+        if (!chunk.TryGetInt64(out var chunkId)
+            && !(chunk.ValueKind == JsonValueKind.String && long.TryParse(chunk.GetString(), out chunkId)))
+        {
+            _pendingAudioContext = null; // chunk_id 无法解析：按上下文不完整处理。
             return;
         }
 
@@ -210,7 +219,7 @@ internal sealed partial class MossUpstreamClient
         SendToolCall(responseId, callId, name, GetArguments(data));
     }
 
-    /// <summary>response.done：先按 call_id 去重补发 output[] 中未见过的 function_call，再发 ResponseDone 终态帧。</summary>
+    /// <summary>response.done / response.ended：先按 call_id 去重补发 output[] 中未见过的 function_call，再发 ResponseDone 终态帧。</summary>
     private void MapResponseDone(JsonElement payload)
     {
         var data = GetData(payload);
@@ -251,7 +260,11 @@ internal sealed partial class MossUpstreamClient
             }
         }
 
-        var status = GetString(response, "status");
+        // response.ended 形态（1c 实测）：data 无 response 对象，归属由 ResolveToolResponseId 按 run_id / turn_id 解析，
+        // status 在 data 顶层；response.done 路径仍读 data.response.status，保持不变。
+        var status = response.ValueKind == JsonValueKind.Object
+            ? GetString(response, "status")
+            : GetString(data, "status");
         SendFrame(RealtimeFrameType.ResponseDone, new ResponseDonePayload
         {
             SessionId = LocalSessionId ?? string.Empty,

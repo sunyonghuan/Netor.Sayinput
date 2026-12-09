@@ -42,15 +42,15 @@ public sealed class ProgramSmokeTests
     }
 
     /// <summary>
-    /// 已登记但未实现的命令（voices）应返回协议退出码 3，
-    /// 且 stdout 恰好一行 JSON：{"ok":false,"error":"notImplemented"}。
+    /// 五命令全部接线后，缺 --config 的 test-conversation 应返回参数退出码 2，
+    /// 且 stdout 恰好一行 JSON：{"ok":false,"message":...,"data":{}}。
     /// </summary>
     [TestMethod]
-    public async Task NotImplementedCommand_ReturnsExit3WithJson()
+    public async Task MissingConfig_ReturnsExit2WithJson()
     {
-        var result = await RunAsync("voices").ConfigureAwait(false);
+        var result = await RunAsync("test-conversation").ConfigureAwait(false);
 
-        Assert.AreEqual(ExitProtocol, result.ExitCode);
+        Assert.AreEqual(ExitArgument, result.ExitCode);
 
         // stdout 只允许单行 JSON：按行拆分（去掉空行与首尾空白）后必须恰好一行。
         var lines = result.Stdout.Split(
@@ -62,7 +62,7 @@ public sealed class ProgramSmokeTests
         var root = document.RootElement;
         Assert.AreEqual(JsonValueKind.Object, root.ValueKind);
         Assert.IsFalse(root.GetProperty("ok").GetBoolean(), "ok 应为 false");
-        Assert.AreEqual("notImplemented", root.GetProperty("error").GetString());
+        Assert.IsTrue(root.TryGetProperty("message", out _), "应含 message 字段");
     }
 
     /// <summary>一次黑盒运行的观察结果。</summary>

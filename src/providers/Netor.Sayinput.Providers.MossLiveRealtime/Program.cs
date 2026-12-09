@@ -3,9 +3,10 @@ namespace Netor.Sayinput.Providers.MossLiveRealtime;
 /// <summary>
 /// moss-live-realtime 供应商适配子进程入口：
 /// 负责命令行分发与退出码约定，serve 已接线 RealtimeSession，
-/// 其余五命令仍返回 notImplemented 占位，实际协议逻辑在后续步骤落地。
+/// models / voices / voice-validate 已接线 CatalogCommands 动态目录实现，
+/// test-connection 已接线 ConnectionCommands 建连探测，
+/// test-conversation 仍返回 notImplemented 占位，实际协议逻辑在后续步骤落地。
 /// 启动即把 stdout 让给帧流，日志一律写 stderr（03 §9 硬性约定 1）。
-/// </summary>
 internal static class Program
 {
     /// <summary>正常完成（含 --help）。</summary>
@@ -17,14 +18,9 @@ internal static class Program
     /// <summary>协议 / 实现层错误：通道中断或命令尚未实现（notImplemented）。</summary>
     private const int ExitProtocol = 3;
 
-    /// <summary>尚未实现、但已登记的五条命令（serve 已单独接线）。</summary>
+    /// <summary>已登记命令全部接线真实实现；保留空数组供 --help 与占位循环兼容。</summary>
     private static readonly string[] NotImplementedCommands =
     [
-        "models",
-        "voices",
-        "voice-validate",
-        "test-connection",
-        "test-conversation",
     ];
 
     /// <summary>入口：分发命令并返回进程退出码。</summary>
@@ -49,7 +45,7 @@ internal static class Program
             || string.Equals(args[0], "-h", StringComparison.Ordinal))
         {
             await Console.Error.WriteLineAsync(
-                "MossLiveRealtime provider. 命令: serve, " + string.Join(", ", NotImplementedCommands)).ConfigureAwait(false);
+                "MossLiveRealtime provider. 命令: serve, models, voices, voice-validate, test-connection, test-conversation").ConfigureAwait(false);
             return ExitOk;
         }
 
@@ -68,6 +64,22 @@ internal static class Program
                 await Console.Error.WriteLineAsync("通道中断：" + ex.Message).ConfigureAwait(false);
                 return ExitProtocol;
             }
+        }
+
+        // 目录类与建连探测命令已接线真实实现（执行 07 §3 MOSS 节 / §4）。
+        // 注意 Console.Out 已被重定向到 stderr，必须经保存的原始 stdout 流写出。
+        switch (args[0])
+        {
+            case "models":
+                return await CatalogCommands.ModelsAsync(args, stdout).ConfigureAwait(false);
+            case "voices":
+                return await CatalogCommands.VoicesAsync(args, stdout).ConfigureAwait(false);
+            case "voice-validate":
+                return await CatalogCommands.VoiceValidateAsync(args, stdout).ConfigureAwait(false);
+            case "test-connection":
+                return await ConnectionCommands.TestConnectionAsync(args, stdout).ConfigureAwait(false);
+            case "test-conversation":
+                return await ConversationCommand.TestConversationAsync(args, stdout).ConfigureAwait(false);
         }
 
         foreach (var command in NotImplementedCommands)

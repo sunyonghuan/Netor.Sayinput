@@ -8,6 +8,18 @@ public interface IPlaybackSink : IDisposable
     /// <summary>当前环境是否具备可用的播放能力；false 时 <see cref="Play"/>/<see cref="Reset"/> 均为空操作。</summary>
     bool IsSupported { get; }
 
+    /// <summary>实际播放设备友好名；无播放能力时为空字符串，设备名取不到时为 "default"。</summary>
+    string DeviceName { get; }
+
+    /// <summary>设备实际采样率（Hz）；无播放能力或初始化失败时为 0。</summary>
+    int PlaybackSampleRate { get; }
+
+    /// <summary>Play 成功提交（ReleaseBuffer 成功）后累加的设备帧数；Reset 不清零。</summary>
+    long PlayedFrames { get; }
+
+    /// <summary>Play 内因缓冲不足或 GetBuffer 失败而丢弃的次数累加。</summary>
+    long DroppedFrames { get; }
+
     /// <summary>写入一段 24kHz 单声道 S16LE PCM；设备缓冲不足时丢弃本次输入，不阻塞、不抛异常。</summary>
     void Play(ReadOnlySpan<byte> pcm24);
 
@@ -31,6 +43,18 @@ internal sealed class UnsupportedPlaybackSink : IPlaybackSink
 {
     /// <inheritdoc />
     public bool IsSupported => false;
+
+    /// <inheritdoc />
+    public string DeviceName => "";
+
+    /// <inheritdoc />
+    public int PlaybackSampleRate => 0;
+
+    /// <inheritdoc />
+    public long PlayedFrames => 0;
+
+    /// <inheritdoc />
+    public long DroppedFrames => 0;
 
     /// <inheritdoc />
     public void Play(ReadOnlySpan<byte> pcm24)
@@ -63,6 +87,9 @@ internal sealed unsafe class WasapiRenderSink : IPlaybackSink
     private bool _floating;
     private bool _supported;
     private bool _disposed;
+    private string _deviceName = "default";
+    private long _playedFrames;
+    private long _droppedFrames;
 
     /// <summary>构造即尝试打开默认 render 端点；失败静默降级。</summary>
     public WasapiRenderSink()
@@ -115,6 +142,9 @@ internal sealed unsafe class WasapiRenderSink : IPlaybackSink
             PlaybackInterop.ThrowOnFailure(PlaybackInterop.AudioClient.GetBufferSize(client, out var capacity));
             PlaybackInterop.ThrowOnFailure(PlaybackInterop.AudioClient.Start(client));
 
+            // 构造成功后读取设备友好名；读取内部全程不抛，取不到回退 "default"。
+            _deviceName = PlaybackInterop.TryGetDeviceFriendlyName(device) ?? "default";
+
             _client = client;
             _render = render;
             _capacity = capacity;
@@ -144,6 +174,18 @@ internal sealed unsafe class WasapiRenderSink : IPlaybackSink
     public bool IsSupported => _supported && !_disposed;
 
     /// <inheritdoc />
+    public string DeviceName => _deviceName;
+
+    /// <inheritdoc />
+    public int PlaybackSampleRate => _supported ? _rate : 0;
+
+    /// <inheritdoc />
+    public long PlayedFrames => _playedFrames;
+
+    /// <inheritdoc />
+    public long DroppedFrames => _droppedFrames;
+
+    /// <inheritdoc />
     public void Play(ReadOnlySpan<byte> pcm24)
     {
         if (!IsSupported || pcm24.Length < 2)
@@ -160,16 +202,18 @@ internal sealed unsafe class WasapiRenderSink : IPlaybackSink
                 return;
             }
 
-            // 缓冲不足时丢弃本次输入：不阻塞、不抛异常。
+            // 缓冲不足时丢弃本次输入：不阻塞、不抛异常，仅累加丢弃次数。
             if (PlaybackInterop.AudioClient.GetCurrentPadding(_client, out var padding) < 0
                 || padding >= _capacity
                 || outFrames > (int)(_capacity - padding))
             {
+                _droppedFrames++;
                 return;
             }
 
             if (PlaybackInterop.RenderClient.GetBuffer(_render, (uint)outFrames, out var data) < 0 || data == 0)
             {
+                _droppedFrames++;
                 return;
             }
 
@@ -178,7 +222,10 @@ internal sealed unsafe class WasapiRenderSink : IPlaybackSink
                 Convert((short*)source, inFrames, data, outFrames);
             }
 
-            _ = PlaybackInterop.RenderClient.ReleaseBuffer(_render, (uint)outFrames);
+            if (PlaybackInterop.RenderClient.ReleaseBuffer(_render, (uint)outFrames) >= 0)
+            {
+                _playedFrames += outFrames;
+            }
         }
         catch
         {
