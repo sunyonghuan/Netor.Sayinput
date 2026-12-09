@@ -231,16 +231,16 @@ internal sealed partial class MossUpstreamClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// 发送一条上行事件：<c>type</c> + <paramref name="writeBody"/> 写其余字段。Utf8JsonWriter 手工构造，不新建 DTO 与序列化上下文；发送经信号量串行化，避免帧交错。
+    /// 发送一条上行事件：动词键 <paramref name="verbKey"/>（默认 type，播放回执用 action）+ <paramref name="writeBody"/> 写其余字段。Utf8JsonWriter 手工构造，不新建 DTO 与序列化上下文；发送经信号量串行化，避免帧交错。
     /// </summary>
-    private async Task SendJsonAsync(string type, Action<Utf8JsonWriter> writeBody, CancellationToken cancellationToken)
+    private async Task SendJsonAsync(string type, Action<Utf8JsonWriter> writeBody, CancellationToken cancellationToken, string verbKey = "type")
     {
         if (_socket.State != WebSocketState.Open) throw new InvalidOperationException("上游实时连接已断开");
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
         {
             writer.WriteStartObject();
-            writer.WriteString("type", type);
+            writer.WriteString(verbKey, type);
             writeBody(writer);
             writer.WriteEndObject();
         }

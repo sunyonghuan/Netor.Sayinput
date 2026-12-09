@@ -210,6 +210,7 @@ internal sealed partial class RealtimeSession
         _outputDropped = 0;
         _outputEnabled = open.OutputEnabledEffective;
         _playbackQueue.Reset(); // 新会话从零计数（旧会话计数已由 Closed 带出）。
+        _playbackTracker.Reset(); // 8b-ack-D2：新会话清空回执登记与计数（代次单调不归零）。
 
         // a-2 接缝：经 partial 分部的 OpenUpstreamAsync 建上游连接；
         // 建连失败已发 Failed+Closed，不发 Ready。
@@ -270,7 +271,7 @@ internal sealed partial class RealtimeSession
         if (_state == SessionState.Open)
         {
             // MOSS 上游无显式取消 API，打断由持续上行语音自然触发。
-            InterruptPlayback(); // 8b：清队+代次失效+设备缓冲清空。
+            InterruptPlayback("explicitCancel"); // 8b-ack：清队+代次失效+tracker 结算 stopped+设备缓冲清空。
             await _writer.WriteJsonAsync(RealtimeFrameType.OutputInterrupted, new OutputInterruptedPayload
             {
                 SessionId = interrupt.SessionId,

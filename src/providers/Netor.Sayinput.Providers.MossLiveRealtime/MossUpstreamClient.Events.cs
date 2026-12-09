@@ -6,20 +6,15 @@ namespace Netor.Sayinput.Providers.MossLiveRealtime;
 
 /// <summary>
 /// <see cref="MossUpstreamClient"/> 事件映射分部（8a-2b）：实现主体预留的 <c>MapEvent</c> 接缝，
-/// 把 MOSS 上游事件翻译为 realtime 双工协议下行帧（05 §4）：
-/// 字幕（output.transcript.updated / done → Caption，快照直接透传）、
-/// 音频上下文配对（response.audio.context + 下一条二进制 PCM → <see cref="OnOutputAudioWithContext"/>）、
-/// 打断（response.audio.stop / response.interrupted → <see cref="OnUpstreamInterrupted"/>）、
-/// 工具调用（response.function_call_arguments.done / response.done → ToolCall，按 call_id 去重）
-/// 与回复终态（response.done → ResponseDone）。input.transcript.* 为用户输入回显，一律过滤；
-/// 未映射事件忽略。帧写出 fire-and-forget 吞异常（同 Qwen 侧），不打断接收循环。
-/// 本地播放与整段播完判定留 b 批：本分部只配对转发音频与回调，不做播放。
+/// 把 MOSS 上游事件翻译为 realtime 双工协议下行帧（05 §4）：字幕、音频上下文配对、打断、
+/// 工具调用（按 call_id 去重）与回复终态；input.transcript.* 用户输入回显一律过滤，未映射事件忽略。
+/// 帧写出 fire-and-forget 吞异常，不打断接收循环；本分部只配对转发音频与回调，不做播放。
 /// 所有回调均在接收循环线程同步触发，字段不加锁（与 <see cref="RealtimeIdMapper"/> 同一线程语义）。
 /// </summary>
 internal sealed partial class MossUpstreamClient
 {
-    /// <summary>音频上下文配对结果：本地 responseId / turnId 与上游 chunk_id（Int64）。</summary>
-    private readonly record struct AudioContext(string ResponseId, string TurnId, long ChunkId);
+    /// <summary>音频上下文配对结果：本地 responseId / turnId、上游 chunk_id（Int64）与上游原始 run_id / turn_id（回执须用原始 ID）。</summary>
+    private readonly record struct AudioContext(string ResponseId, string TurnId, long ChunkId, string UpstreamRunId, string UpstreamTurnId);
 
     /// <summary>字幕序号：按本地 turnId 从 0 递增（05 §4 seq per-turn）。</summary>
     private readonly Dictionary<string, int> _captionSeq = new(StringComparer.Ordinal);
@@ -41,17 +36,14 @@ internal sealed partial class MossUpstreamClient
     /// <summary>下行帧写出口（类型 + 完整载荷字节）：会话侧接 RealtimeFrameWriter；null 时不发帧。</summary>
     internal Func<byte, byte[], Task>? WriteFrameAsync { get; set; }
 
-    /// <summary>上游要求立即停止播放：参数为本地 (responseId, turnId)；播放清理留 b 批。</summary>
-    internal Action<string, string>? OnUpstreamInterrupted { get; set; }
+    /// <summary>上游要求立即停止播放：参数为 (本地 responseId, 本地 turnId, 上游 runId, 上游 turnId)；播放清理留 b 批。</summary>
+    internal Action<string, string, string, string>? OnUpstreamInterrupted { get; set; }
 
-    /// <summary>
-    /// 带归属的下行音频出口：(PCM, responseId, turnId, chunkId)。PCM 内存依附接收缓冲，
-    /// 回调内须同步消费或拷贝；播放留 b 批。经 <see cref="WireBinaryAudioPairing"/> 接到主体 OnBinaryAudio。
-    /// </summary>
-    internal Action<ReadOnlyMemory<byte>, string, string, long>? OnOutputAudioWithContext { get; set; }
+    /// <summary>带归属的下行音频出口：(PCM, 本地 responseId, 本地 turnId, chunkId, 上游 runId, 上游 turnId)。PCM 内存依附接收缓冲，回调内须同步消费或拷贝；经 <see cref="WireBinaryAudioPairing"/> 接到主体 OnBinaryAudio。</summary>
+    internal Action<ReadOnlyMemory<byte>, string, string, long, string, string>? OnOutputAudioWithContext { get; set; }
 
-    /// <summary>上游标记一段音频发完：参数为本地 (responseId, turnId)；整段播完判定留 b 批。</summary>
-    internal Action<string, string>? OnAudioDone { get; set; }
+    /// <summary>上游标记一段音频发完：参数为 (本地 responseId, 本地 turnId, 上游 runId, 上游 turnId)；整段播完判定留 b 批。</summary>
+    internal Action<string, string, string, string>? OnAudioDone { get; set; }
 
     /// <summary>字幕丢弃计数：run_id / turn_id 缺一或缺 text（归属歧义不伪造 ID，05 §4）。</summary>
     internal long CaptionDroppedCount { get; private set; }
@@ -155,7 +147,7 @@ internal sealed partial class MossUpstreamClient
         }
 
         var turnId = mapper.RegisterTurn(runId, upstreamTurnId)!;
-        _pendingAudioContext = new AudioContext(EnsureResponse(mapper, turnId), turnId, chunkId);
+        _pendingAudioContext = new AudioContext(EnsureResponse(mapper, turnId), turnId, chunkId, runId, upstreamTurnId);
     }
 
     /// <summary>主体二进制音频回调：消费一次待配对上下文并转发；无上下文丢弃计数。内存依附接收缓冲，须同步消费。</summary>
@@ -169,31 +161,33 @@ internal sealed partial class MossUpstreamClient
             return;
         }
 
-        OnOutputAudioWithContext?.Invoke(pcm, context.Value.ResponseId, context.Value.TurnId, context.Value.ChunkId);
+        OnOutputAudioWithContext?.Invoke(pcm, context.Value.ResponseId, context.Value.TurnId, context.Value.ChunkId, context.Value.UpstreamRunId, context.Value.UpstreamTurnId);
     }
 
     /// <summary>response.audio.done：标记该 run/turn 音频发完，回调 OnAudioDone（整段播完判定留 b 批）。</summary>
     private void MapAudioDone(JsonElement payload)
     {
-        if (!TryResolveExistingTurn(GetData(payload), out var responseId, out var turnId))
+        var data = GetData(payload);
+        if (!TryResolveExistingTurn(data, out var responseId, out var turnId))
         {
             return; // 未登记归属：无法定位输出，忽略。
         }
 
         _pendingAudioContext = null;
-        OnAudioDone?.Invoke(responseId, turnId);
+        OnAudioDone?.Invoke(responseId, turnId, GetString(data, "run_id"), GetString(data, "turn_id"));
     }
 
     /// <summary>response.audio.stop / response.interrupted：要求立即停指定 run/turn 播放，response 归属由 mapper 反查。</summary>
     private void MapInterrupted(JsonElement payload)
     {
-        if (!TryResolveExistingTurn(GetData(payload), out var responseId, out var turnId))
+        var data = GetData(payload);
+        if (!TryResolveExistingTurn(data, out var responseId, out var turnId))
         {
             return;
         }
 
         _pendingAudioContext = null; // 打断后迟到音频无主，按丢弃计数。
-        OnUpstreamInterrupted?.Invoke(responseId, turnId);
+        OnUpstreamInterrupted?.Invoke(responseId, turnId, GetString(data, "run_id"), GetString(data, "turn_id"));
     }
 
     /// <summary>response.function_call_arguments.done：data 含 response_id / call_id / name / arguments，按 call_id 去重后发 ToolCall。</summary>
@@ -279,10 +273,7 @@ internal sealed partial class MossUpstreamClient
         }, RealtimeJsonContext.Default.ToolCallPayload);
     }
 
-    /// <summary>
-    /// 工具事件的 response 归属：优先 data.run_id / turn_id 经 mapper 解析为本地 responseId；
-    /// 缺失时透传上游 data.response_id（MOSS 工具事件可能不带 run/turn，映射器无该侧反查）。
-    /// </summary>
+    /// <summary>工具事件的 response 归属：优先 data.run_id / turn_id 经 mapper 解析为本地 responseId；缺失时透传上游 data.response_id（映射器无该侧反查）。</summary>
     private string? ResolveToolResponseId(JsonElement data)
     {
         var mapper = Mapper;

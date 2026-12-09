@@ -18,11 +18,12 @@ internal sealed partial class RealtimeSession
         _client = new MossUpstreamClient { Mapper = _idMapper, LocalSessionId = open.SessionId };
         _client.WriteFrameAsync = (t, p) => _writer.WriteAsync(t, p, CancellationToken.None);
         _client.WireBinaryAudioPairing();
-        // 8b：Downsample48To24 返回新数组，入队侧再拷贝一次可接受；chunk 回执留 8b-ack 子批。
-        _client.OnOutputAudioWithContext = (pcm, r, t, c) => EnqueueOutputAudio(UpstreamAudioDecoder.Downsample48To24(pcm.Span)); // 8b：48k→24k 重采样后本地播放入队。
-        _client.OnUpstreamInterrupted = (responseId, turnId) =>
+        // 8b-ack-D2：48k→24k 重采样后按上游原始归属入队；chunk 粒度回执由 PlaybackTracker 按实际播放进度结算。
+        _client.OnOutputAudioWithContext = (pcm, responseId, turnId, chunkId, upstreamRunId, upstreamTurnId) =>
+            EnqueueOutputAudio(UpstreamAudioDecoder.Downsample48To24(pcm.Span), upstreamRunId, upstreamTurnId, chunkId);
+        _client.OnUpstreamInterrupted = (responseId, turnId, upstreamRunId, upstreamTurnId) =>
         {
-            InterruptPlayback(); // 8b：清队+代次失效+设备缓冲清空。
+            InterruptPlayback("upstreamInterrupted"); // 8b-ack：清队+代次失效+tracker 结算 stopped+设备缓冲清空。
             _ = SafeSendAsync(_writer.WriteJsonAsync(
                 RealtimeFrameType.OutputInterrupted,
                 new OutputInterruptedPayload
@@ -35,6 +36,14 @@ internal sealed partial class RealtimeSession
                 RealtimeJsonContext.Default.OutputInterruptedPayload,
                 CancellationToken.None));
         };
+        // 8b-ack-D2：上游标记音频发完 → tracker 判定整段播完后发 playback.completed（回执用上游原始 ID）。
+        _client.OnAudioDone = (responseId, turnId, upstreamRunId, upstreamTurnId) =>
+            _playbackTracker.OnAudioDone(upstreamRunId, upstreamTurnId);
+        // 回执发送回调：局部变量捕获本次建连的 client（会话关闭置 null 后旧回调仍指向原实例）；发送失败已在方法内吞异常。
+        var client = _client;
+        _playbackTracker.SendChunkCompleted = (r, t, c) => client.SendPlaybackChunkCompletedAsync(r, t, c, CancellationToken.None);
+        _playbackTracker.SendCompleted = (r, t) => client.SendPlaybackCompletedAsync(r, t, CancellationToken.None);
+        _playbackTracker.SendStopped = (r, t, ms, reason) => client.SendPlaybackStoppedAsync(r, t, ms, reason, CancellationToken.None);
 
         try
         {

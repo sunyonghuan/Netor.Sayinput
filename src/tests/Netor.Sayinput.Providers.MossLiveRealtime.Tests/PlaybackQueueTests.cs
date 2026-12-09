@@ -3,8 +3,8 @@ using Netor.Sayinput.Providers.MossLiveRealtime;
 namespace Netor.Sayinput.Providers.MossLiveRealtime.Tests;
 
 /// <summary>
-/// PlaybackQueue（有界待播队列）的纯逻辑单元测试：
-/// 入队顺序、满队丢最旧、打断清队计丢、代次一致性、重置归零与非法容量。
+/// PlaybackQueue&lt;T&gt;（有界待播队列）的纯逻辑单元测试：
+/// 入队顺序、满队丢最旧、打断清队计丢、代次一致性、重置归零、非法容量与打断取出剩余帧。
 /// 不依赖音频设备与网络，可在单元测试层直接运行。
 /// </summary>
 [TestClass]
@@ -14,7 +14,7 @@ public sealed class PlaybackQueueTests
     [TestMethod]
     public void Enqueue_UnderCapacity_DequeuesInOrder()
     {
-        var queue = new PlaybackQueue(capacity: 10);
+        var queue = new PlaybackQueue<byte[]>(capacity: 10);
         var frames = new byte[][] { [1, 2], [3, 4], [5, 6] };
         foreach (var pcm in frames)
         {
@@ -25,7 +25,7 @@ public sealed class PlaybackQueueTests
         foreach (var pcm in frames)
         {
             Assert.IsTrue(queue.TryDequeue(out var frame));
-            CollectionAssert.AreEqual(pcm, frame.Pcm);
+            CollectionAssert.AreEqual(pcm, frame.Payload);
             Assert.AreEqual(0L, frame.Generation);
         }
 
@@ -39,7 +39,7 @@ public sealed class PlaybackQueueTests
     [TestMethod]
     public void Enqueue_OverCapacity_DropsOldest()
     {
-        var queue = new PlaybackQueue(capacity: 3);
+        var queue = new PlaybackQueue<byte[]>(capacity: 3);
         for (byte i = 1; i <= 5; i++)
         {
             queue.Enqueue([i]);
@@ -50,14 +50,14 @@ public sealed class PlaybackQueueTests
 
         // 队首应为第 3 帧（第 1、2 帧被挤掉）。
         Assert.IsTrue(queue.TryDequeue(out var first));
-        CollectionAssert.AreEqual(new byte[] { 3 }, first.Pcm);
+        CollectionAssert.AreEqual(new byte[] { 3 }, first.Payload);
     }
 
     /// <summary>Invalidate：代次加一、清空队列并把剩余帧计入丢弃，出队返回 false。</summary>
     [TestMethod]
     public void Invalidate_IncrementsGeneration_ClearsQueue_CountsDropped()
     {
-        var queue = new PlaybackQueue();
+        var queue = new PlaybackQueue<byte[]>();
         for (byte i = 1; i <= 4; i++)
         {
             queue.Enqueue([i]);
@@ -69,7 +69,7 @@ public sealed class PlaybackQueueTests
         Assert.AreEqual(0, queue.Count);
         Assert.AreEqual(4L, queue.OutputDropped);
         Assert.IsFalse(queue.TryDequeue(out var frame));
-        Assert.IsNull(frame.Pcm);
+        Assert.IsNull(frame.Payload);
     }
 
     /// <summary>
@@ -80,7 +80,7 @@ public sealed class PlaybackQueueTests
     [TestMethod]
     public void TryDequeue_SkipsStaleGeneration()
     {
-        var queue = new PlaybackQueue();
+        var queue = new PlaybackQueue<byte[]>();
         queue.Enqueue([1]);
 
         queue.Invalidate(); // 代次 0 → 1，旧帧作废。
@@ -88,7 +88,7 @@ public sealed class PlaybackQueueTests
 
         queue.Enqueue([9]); // 新代次帧。
         Assert.IsTrue(queue.TryDequeue(out var frame));
-        CollectionAssert.AreEqual(new byte[] { 9 }, frame.Pcm);
+        CollectionAssert.AreEqual(new byte[] { 9 }, frame.Payload);
         Assert.AreEqual(queue.CurrentGeneration, frame.Generation);
 
         // 队空：仅 Invalidate 清队计入 1 次丢弃，新帧出队不再增加。
@@ -100,7 +100,7 @@ public sealed class PlaybackQueueTests
     [TestMethod]
     public void Reset_ZeroesDroppedAndClearsQueue()
     {
-        var queue = new PlaybackQueue();
+        var queue = new PlaybackQueue<byte[]>();
         for (byte i = 1; i <= 3; i++)
         {
             queue.Enqueue([i]);
@@ -118,7 +118,7 @@ public sealed class PlaybackQueueTests
         // 重置后功能正常：新帧按新代次入队并可取出。
         queue.Enqueue([7]);
         Assert.IsTrue(queue.TryDequeue(out var frame));
-        CollectionAssert.AreEqual(new byte[] { 7 }, frame.Pcm);
+        CollectionAssert.AreEqual(new byte[] { 7 }, frame.Payload);
         Assert.AreEqual(2L, frame.Generation);
         Assert.AreEqual(0L, queue.OutputDropped);
     }
@@ -127,7 +127,71 @@ public sealed class PlaybackQueueTests
     [TestMethod]
     public void Constructor_InvalidCapacity_Throws()
     {
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new PlaybackQueue(capacity: 0));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new PlaybackQueue(capacity: -1));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new PlaybackQueue<byte[]>(capacity: 0));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new PlaybackQueue<byte[]>(capacity: -1));
+    }
+
+    /// <summary>
+    /// InvalidateAndDrain：按入队顺序返回全部剩余帧（含已出队部分之后的帧），
+    /// 剩余帧数计入 OutputDropped，代次加一。
+    /// </summary>
+    [TestMethod]
+    public void InvalidateAndDrain_ReturnsAllRemainingFrames_CountsDropped()
+    {
+        var queue = new PlaybackQueue<byte[]>();
+        for (byte i = 1; i <= 5; i++)
+        {
+            queue.Enqueue([i]);
+        }
+
+        // 先正常播掉第 1 帧，剩余 4 帧应全部被 drain 取出。
+        Assert.IsTrue(queue.TryDequeue(out var played));
+        CollectionAssert.AreEqual(new byte[] { 1 }, played.Payload);
+
+        var drained = queue.InvalidateAndDrain();
+
+        Assert.AreEqual(4, drained.Count);
+        for (var i = 0; i < drained.Count; i++)
+        {
+            CollectionAssert.AreEqual(new byte[] { (byte)(i + 2) }, drained[i].Payload);
+            Assert.AreEqual(0L, drained[i].Generation); // 均为打断前的旧代次帧。
+        }
+
+        Assert.AreEqual(1L, queue.CurrentGeneration);
+        Assert.AreEqual(4L, queue.OutputDropped); // 仅剩余 4 帧计丢，已播帧不计。
+    }
+
+    /// <summary>
+    /// InvalidateAndDrain 后队空、代次递增；旧代次在途帧出队被丢弃，新代次帧正常出队。
+    /// </summary>
+    [TestMethod]
+    public void InvalidateAndDrain_EmptiesQueue_StaleFramesDroppedOnDequeue()
+    {
+        var queue = new PlaybackQueue<byte[]>();
+        queue.Enqueue([1]);
+        queue.Enqueue([2]);
+
+        var drained = queue.InvalidateAndDrain();
+        Assert.AreEqual(2, drained.Count);
+        Assert.AreEqual(0, queue.Count);
+        Assert.AreEqual(1L, queue.CurrentGeneration);
+        Assert.AreEqual(2L, queue.OutputDropped);
+
+        // drain 后队空，出队返回 false。
+        Assert.IsFalse(queue.TryDequeue(out var empty));
+        Assert.IsNull(empty.Payload);
+
+        // 新代次帧正常入队出队；drain 已清队，无旧代次残帧可再丢弃。
+        queue.Enqueue([9]);
+        Assert.IsTrue(queue.TryDequeue(out var frame));
+        CollectionAssert.AreEqual(new byte[] { 9 }, frame.Payload);
+        Assert.AreEqual(1L, frame.Generation);
+        Assert.AreEqual(2L, queue.OutputDropped); // 新帧出队不增加丢弃计数。
+
+        // 空队再次 drain：返回空列表，代次仍递增，丢弃计数不变。
+        var emptyDrain = queue.InvalidateAndDrain();
+        Assert.AreEqual(0, emptyDrain.Count);
+        Assert.AreEqual(2L, queue.CurrentGeneration);
+        Assert.AreEqual(2L, queue.OutputDropped);
     }
 }
