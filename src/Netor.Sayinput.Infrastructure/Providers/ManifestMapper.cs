@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Netor.Sayinput.Domain.Providers;
 
 namespace Netor.Sayinput.Infrastructure.Providers;
@@ -51,10 +52,22 @@ internal static class ManifestMapper
                 TimeoutMs = item.TimeoutMs ?? 0,
                 Progress = item.Progress ?? ProviderCommandProgress.None,
                 ShowOutput = item.ShowOutput ?? true,
-                // args 实为字符串数组（字面参数或 {value} 占位符），与 ProviderCommandArg 对象声明不匹配；
-                // 既有消费方只处理过空数组，映射为空列表。字符串 args 的强类型消费归步骤 9 CLI 实参传递评审。
-                Args = [],
+                // args 逐项原样拷贝（字面参数或 {value} 占位符）；非字符串项记为空串，交由 ManifestValidator 报违规。
+                Args = ToCommandArgs(item.Args),
             })
+            .ToArray();
+    }
+
+    /// <summary>把 <c>args</c> 的 JsonElement 逐项转为字符串；非字符串项为空串，由校验器报告。</summary>
+    private static IReadOnlyList<string> ToCommandArgs(List<JsonElement>? items)
+    {
+        if (items is null || items.Count == 0)
+        {
+            return [];
+        }
+
+        return items
+            .Select(item => item.ValueKind == JsonValueKind.String ? item.GetString() ?? string.Empty : string.Empty)
             .ToArray();
     }
 

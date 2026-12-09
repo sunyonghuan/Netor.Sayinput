@@ -224,3 +224,191 @@ public sealed class ProviderCliRunnerTests
         Assert.IsFalse(redacted.Contains("xyz", StringComparison.Ordinal), "token 值必须脱敏");
     }
 }
+
+/// <summary>
+/// <c>args</c> 与 <c>{value}</c> 的替换规则（09-配置与槽位契约 §4.3、§4.4、§7.3、§9「args 映射」）。
+/// <para>
+/// runner 固定输出 <c>&lt;entry&gt; &lt;command&gt; --config &lt;abs&gt; [args...]</c>，而仓库内 echo 的
+/// <c>ping</c> 不回显参数。这里把系统 <c>cmd.exe</c> 复制为临时供应商入口，命令名 <c>/c</c>，
+/// 并在工作目录放一个名为 <c>--config.cmd</c> 的批处理（内容 <c>@echo %*</c>）：cmd 把 runner 传来的
+/// <c>--config &lt;abs&gt; ...</c> 当作调用它的参数，批处理把收到的全部参数回显并重定向进标记文件，
+/// 于是标记文件内容就是子进程实际收到的参数序列；标记文件也只在进程真正启动后才存在。
+/// </para>
+/// <para>非 Windows 或找不到 <c>cmd.exe</c> 时标记 Inconclusive，不伪装通过。</para>
+/// </summary>
+[TestClass]
+public sealed class ProviderCliRunnerArgsTests
+{
+    private string _directory = string.Empty;
+
+    [TestInitialize]
+    public void Setup()
+    {
+        _directory = Path.Combine(Path.GetTempPath(), "sayinput-cli-args-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_directory);
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        if (Directory.Exists(_directory))
+        {
+            Directory.Delete(_directory, recursive: true);
+        }
+    }
+
+    /// <summary>标记文件：只在子进程真正启动后由批处理创建，内容为子进程收到的参数序列。</summary>
+    private string MarkerPath => Path.Combine(_directory, "started.marker");
+
+    private static string? CmdExecutablePath()
+    {
+        var cmd = Environment.GetEnvironmentVariable("ComSpec");
+        return !string.IsNullOrWhiteSpace(cmd) && File.Exists(cmd) ? cmd : null;
+    }
+
+    /// <summary>搭一个临时供应商：<c>win-x64/Cmd.exe</c> 为入口，<c>win-x64/--config.cmd</c> 为回显批处理。</summary>
+    private ProviderDescriptor? CmdDescriptor()
+    {
+        var cmd = CmdExecutablePath();
+        if (cmd is null || !OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        var ridDirectory = Path.Combine(_directory, "win-x64");
+        Directory.CreateDirectory(ridDirectory);
+        File.Copy(cmd, Path.Combine(ridDirectory, "Cmd.exe"));
+        File.WriteAllText(Path.Combine(ridDirectory, "--config.cmd"), "@echo %*" + Environment.NewLine + "@exit /b 0" + Environment.NewLine, System.Text.Encoding.Default);
+
+        return new ProviderDescriptor
+        {
+            Id = "cmd-probe",
+            Name = "命令行探针",
+            Version = "0.1.0",
+            DirectoryPath = _directory,
+            Runtimes = [new ProviderRuntimeEntry { Rid = "win-x64", Entry = "win-x64/Cmd.exe" }],
+            Capabilities = new ProviderCapabilities(),
+            Fields = [],
+            Commands = [],
+        };
+    }
+
+    private ProviderCliRunner CreateRunner() =>
+        new(
+            new ProviderConfigStore(
+                ProviderPaths.Create(_directory, _directory),
+                NullLogger<ProviderConfigStore>.Instance),
+            NullLogger<ProviderCliRunner>.Instance);
+
+    /// <summary>按契约形态声明命令：<c>args = ["--voice-id", "{value}"]</c>，末尾两项把回显写进标记文件。</summary>
+    private ProviderCommand VoiceValidateCommand() => new()
+    {
+        Name = "/c",
+        Label = "校验音色",
+        TimeoutMs = 10000,
+        Args = ["--voice-id", ProviderCommand.ValuePlaceholder, ">", MarkerPath],
+    };
+
+    /// <summary>子进程收到的参数序列（标记文件内容）。</summary>
+    private string ReceivedArgs() => File.Exists(MarkerPath) ? File.ReadAllText(MarkerPath).Trim() : string.Empty;
+
+    [TestMethod]
+    public async Task ValuePlaceholder_ShouldBeReplacedAndConfigShouldComeFirst()
+    {
+        var provider = CmdDescriptor();
+        if (provider is null)
+        {
+            Assert.Inconclusive("当前平台没有 cmd.exe，跳过真实进程用例");
+            return;
+        }
+
+        var result = await CreateRunner()
+            .RunAsync(provider, VoiceValidateCommand(), value: "x")
+            .ConfigureAwait(false);
+
+        Assert.AreEqual(0, result.ExitCode, result.Message);
+        Assert.IsTrue(result.Ok, "退出码 0 且 stdout 为空应判成功：" + result.Message);
+
+        var received = ReceivedArgs();
+        Assert.IsTrue(received.Length > 0, "进程应已启动并留下参数记录");
+        StringAssert.Contains(received, "--voice-id x");
+        Assert.IsFalse(received.Contains(ProviderCommand.ValuePlaceholder, StringComparison.Ordinal), "占位符不得原样传给子进程：" + received);
+
+        var configPath = new ProviderConfigStore(ProviderPaths.Create(_directory, _directory), NullLogger<ProviderConfigStore>.Instance)
+            .GetConfigPath(provider);
+
+        // 批处理名就是 --config.cmd：cmd 调用它时「--config」作为命令名被消费，不会出现在 %* 里，
+        // 所以标记文件记录的是 --config 之后的参数序列，首项必须是配置路径，随后才是 args。
+        var tokens = received.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.AreEqual(3, tokens.Length, "应为 <配置路径> --voice-id x：" + received);
+        StringAssert.EndsWith(tokens[0], "config.json", "首项必须是 --config 的配置路径");
+        Assert.IsTrue(
+            string.Equals(Path.GetFullPath(tokens[0]), Path.GetFullPath(configPath), StringComparison.OrdinalIgnoreCase),
+            "--config 的值必须是 ProviderConfigStore 给出的绝对路径：" + tokens[0] + " vs " + configPath);
+        Assert.AreEqual("--voice-id", tokens[1], "args 必须排在 --config 及其路径之后");
+        Assert.AreEqual("x", tokens[2], "{value} 应替换为传入的值");
+    }
+
+    [TestMethod]
+    public async Task MissingValue_ShouldNotStartProcess()
+    {
+        var provider = CmdDescriptor();
+        if (provider is null)
+        {
+            Assert.Inconclusive("当前平台没有 cmd.exe，跳过真实进程用例");
+            return;
+        }
+
+        var result = await CreateRunner()
+            .RunAsync(provider, VoiceValidateCommand(), value: null)
+            .ConfigureAwait(false);
+
+        Assert.IsFalse(result.Ok);
+        Assert.IsFalse(File.Exists(MarkerPath), "缺 value 时不得启动子进程");
+    }
+
+    [TestMethod]
+    public async Task WhitespaceValue_ShouldNotStartProcess()
+    {
+        var provider = CmdDescriptor();
+        if (provider is null)
+        {
+            Assert.Inconclusive("当前平台没有 cmd.exe，跳过真实进程用例");
+            return;
+        }
+
+        var result = await CreateRunner()
+            .RunAsync(provider, VoiceValidateCommand(), value: "  ")
+            .ConfigureAwait(false);
+
+        Assert.IsFalse(result.Ok);
+        Assert.IsFalse(File.Exists(MarkerPath), "空白 value 不得启动子进程");
+    }
+
+    [TestMethod]
+    public async Task NoPlaceholderWithValueNull_ShouldBehaveAsNoValue()
+    {
+        var provider = CmdDescriptor();
+        if (provider is null)
+        {
+            Assert.Inconclusive("当前平台没有 cmd.exe，跳过真实进程用例");
+            return;
+        }
+
+        // 不含 {value} 的命令：传 null 与不传等价，照常启动。
+        var command = new ProviderCommand
+        {
+            Name = "/c",
+            Label = "无占位符",
+            TimeoutMs = 10000,
+            Args = ["--plain", ">", MarkerPath],
+        };
+
+        var result = await CreateRunner().RunAsync(provider, command, value: null).ConfigureAwait(false);
+
+        Assert.AreEqual(0, result.ExitCode, result.Message);
+        Assert.IsTrue(result.Ok, result.Message);
+        Assert.IsTrue(File.Exists(MarkerPath), "不含 {value} 的命令应照常启动");
+        StringAssert.Contains(ReceivedArgs(), "--plain");
+    }
+}

@@ -326,9 +326,15 @@ public sealed partial class ManifestValidator
             }
 
 
-            if (command.Args.Any(a => string.IsNullOrWhiteSpace(a.Key)))
+            // args 逐项必须是非空白字符串；{value} 占位符整项匹配，每条命令至多一次（09-配置与槽位契约 §4.3）。
+            if (command.Args.Any(string.IsNullOrWhiteSpace))
             {
-                violations.Add(Violate(Rules.Commands, Messages.CommandInvalid, $"name={command.Name} 的 args 存在空 key"));
+                violations.Add(Violate(Rules.Commands, Messages.CommandInvalid, $"name={command.Name} 的 args 存在空白项或非字符串项"));
+            }
+
+            if (command.Args.Count(a => string.Equals(a, ProviderCommand.ValuePlaceholder, StringComparison.Ordinal)) > 1)
+            {
+                violations.Add(Violate(Rules.Commands, Messages.CommandInvalid, $"name={command.Name} 的 args 中 {ProviderCommand.ValuePlaceholder} 超过一次"));
             }
         }
     }

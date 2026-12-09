@@ -263,7 +263,7 @@ public sealed partial class ProviderSettingsViewModel
         {
             var progress = new Progress<int>(value => Progress = value);
             var result = await _cli
-                .RunAsync(choice.Registered.Descriptor, command, arguments: null, progress, CancellationToken.None)
+                .RunAsync(choice.Registered.Descriptor, command, value: null, progress, CancellationToken.None)
                 .ConfigureAwait(true);
 
             CommandFailed = !result.Ok;
@@ -339,7 +339,7 @@ public sealed partial class ProviderSettingsViewModel
             }
 
             var result = await _cli
-                .RunAsync(choice.Registered.Descriptor, command, arguments: null, progress: null, CancellationToken.None)
+                .RunAsync(choice.Registered.Descriptor, command, value: null, progress: null, CancellationToken.None)
                 .ConfigureAwait(true);
 
             if (!result.Ok)

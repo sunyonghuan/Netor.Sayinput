@@ -54,4 +54,7 @@ public sealed record AppOptions
 
     // 语音供应商选择（05 §7.3、07 §2.2 的 provider 对象）
     public ProviderOptions Provider { get; init; } = new();
+
+    // 助理模式（会话编排，09-配置与槽位契约 §2）
+    public AssistantOptions Assistant { get; init; } = new();
 }

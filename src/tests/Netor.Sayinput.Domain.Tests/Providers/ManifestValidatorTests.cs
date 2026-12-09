@@ -332,6 +332,64 @@ public sealed class ManifestValidatorTests
         AssertContains(violations, ManifestValidator.Rules.Commands, ManifestValidator.Messages.CommandInvalid);
     }
 
+    /// <summary>规则 11 的 args 子规则（09-配置与槽位契约 §4.3、§7.3）。</summary>
+    [TestMethod]
+    public void 规则11_args的value占位符出现两次()
+    {
+        var violations = _validator.Validate(ManifestFixture.Request(
+            ManifestFixture.With(b => b.Commands =
+            [
+                new ProviderCommand
+                {
+                    Name = "voice-validate",
+                    Label = "校验音色",
+                    TimeoutMs = 10000,
+                    Args = ["{value}", "{value}"],
+                },
+            ])));
+
+        AssertContains(violations, ManifestValidator.Rules.Commands, ManifestValidator.Messages.CommandInvalid);
+    }
+
+    [TestMethod]
+    [DataRow(" ")]
+    [DataRow("")]
+    [DataRow("\t")]
+    public void 规则11_args含空白项(string blank)
+    {
+        var violations = _validator.Validate(ManifestFixture.Request(
+            ManifestFixture.With(b => b.Commands =
+            [
+                new ProviderCommand
+                {
+                    Name = "voice-validate",
+                    Label = "校验音色",
+                    TimeoutMs = 10000,
+                    Args = ["--voice-id", blank, "{value}"],
+                },
+            ])));
+
+        AssertContains(violations, ManifestValidator.Rules.Commands, ManifestValidator.Messages.CommandInvalid);
+    }
+
+    [TestMethod]
+    public void 规则11_args合法的value占位符应通过()
+    {
+        var violations = _validator.Validate(ManifestFixture.Request(
+            ManifestFixture.With(b => b.Commands =
+            [
+                new ProviderCommand
+                {
+                    Name = "voice-validate",
+                    Label = "校验音色",
+                    TimeoutMs = 10000,
+                    Args = ["--voice-id", "{value}"],
+                },
+            ])));
+
+        Assert.AreEqual(0, violations.Count, Describe(violations));
+    }
+
     [TestMethod]
     public void 规则12_当前Rid不在runtimes中()
     {

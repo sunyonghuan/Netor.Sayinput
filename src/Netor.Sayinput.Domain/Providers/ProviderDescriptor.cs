@@ -163,6 +163,9 @@ public sealed record ProviderEnumOption
 /// <summary><c>commands[]</c>（05 §6）。</summary>
 public sealed record ProviderCommand
 {
+    /// <summary><c>args</c> 中的占位符字面值：整项等于此值的项在执行时替换为调用方传入的值，每条命令至多一次。</summary>
+    public const string ValuePlaceholder = "{value}";
+
     public required string Name { get; init; }
 
     public required string Label { get; init; }
@@ -182,8 +185,12 @@ public sealed record ProviderCommand
 
     public bool ShowOutput { get; init; } = true;
 
-    /// <summary>命令入参声明，不渲染到设置页表单，只在执行前弹窗收集。</summary>
-    public IReadOnlyList<ProviderCommandArg> Args { get; init; } = [];
+    /// <summary>
+    /// <c>commands[].args</c> 的原样字符串列表（09-配置与槽位契约 §4），每项在执行时直接加入
+    /// <c>ArgumentList</c>。整项等于 <c>{value}</c> 的项是占位符，由 <c>IProviderCliRunner</c> 替换为调用方传入的值；
+    /// 每条命令至多出现一次。不渲染到设置页表单。
+    /// </summary>
+    public IReadOnlyList<string> Args { get; init; } = [];
 
     public bool ProgressViaStderr => string.Equals(Progress, ProviderCommandProgress.Stderr, StringComparison.Ordinal);
 }
@@ -193,22 +200,6 @@ public static class ProviderCommandProgress
 {
     public const string None = "none";
     public const string Stderr = "stderr";
-}
-
-/// <summary><c>commands[].args[]</c>：字段属性同 <c>fields[]</c>，但不进设置页。</summary>
-public sealed record ProviderCommandArg
-{
-    public required string Key { get; init; }
-
-    public required string Label { get; init; }
-
-    public ProviderFieldType Type { get; init; } = ProviderFieldType.Unknown;
-
-    public bool Required { get; init; }
-
-    public JsonElement? Default { get; init; }
-
-    public ProviderFieldConstraints? Constraints { get; init; }
 }
 
 /// <summary>provider 的可用性判定结果（05 §8）。任何失败都进列表并带原因，不静默丢弃。</summary>

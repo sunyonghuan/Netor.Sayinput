@@ -15,6 +15,8 @@ namespace Netor.Sayinput.Domain.Models;
 // edition.json（发行版标识 + 首启配置种子）与 AppOptions 同构，一并登记，
 // 打包时由脚本写出、运行时由 JsonAppSettings 读取，两条路径都不走反射。
 [JsonSerializable(typeof(EditionProfile))]
+// assistant 节显式登记（AGENTS.md §6.1），便于 AOT 裁剪审计。
+[JsonSerializable(typeof(AssistantOptions))]
 public partial class AppOptionsJsonContext : JsonSerializerContext
 {
 }

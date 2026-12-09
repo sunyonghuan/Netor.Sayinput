@@ -351,4 +351,73 @@ public sealed class JsonAppSettingsTests
         Assert.AreEqual(PolishEngineKind.Online, settings.Current.Polish.Engine);
         Assert.IsFalse(settings.Current.Asr.AllowLocalFallback, "缺失键也应该按种子补成关闭");
     }
+
+    /// <summary>
+    /// 旧 v2 配置无 <c>assistant</c> 节（09-配置与槽位契约 §2.4、§5.2、§7.2、§9「缺键补默认」）：
+    /// <c>Load()</c> 必须补成默认值、保留其他用户值、回写一次，且二次加载不再写盘。
+    /// </summary>
+    [TestMethod]
+    public void Load_LegacyConfigWithoutAssistant_ShouldFillDefaultsAndWriteBackOnce()
+    {
+        File.WriteAllText(ConfigPath, """{ "schemaVersion": 2, "autostart": true, "hotwords": { "biasMaxTerms": 7 } }""");
+        var originalWriteTime = new FileInfo(ConfigPath).LastWriteTimeUtc;
+
+        var settings = Create();
+
+        // ① 其他键值不变。
+        Assert.IsTrue(settings.Current.Autostart, "用户值 autostart 应保留");
+        Assert.AreEqual(7, settings.Current.Hotwords.BiasMaxTerms, "用户值 hotwords.biasMaxTerms 应保留");
+
+        // ② Assistant 为默认。
+        Assert.IsNotNull(settings.Current.Assistant, "补缺后 Assistant 不得为 null");
+        Assert.IsFalse(settings.Current.Assistant.Enabled);
+        Assert.AreEqual(6000, settings.Current.Assistant.HangUpTimeoutMs);
+        Assert.IsTrue(settings.Current.Assistant.AllowDictationFallback);
+
+        // ③ 文件被回写且含 assistant 节（三个键齐全）。
+        var json = File.ReadAllText(ConfigPath);
+        StringAssert.Contains(json, "\"assistant\"");
+        StringAssert.Contains(json, "\"hangUpTimeoutMs\": 6000");
+        Assert.IsTrue(new FileInfo(ConfigPath).LastWriteTimeUtc >= originalWriteTime, "首次加载应回写");
+
+        // ④ 再 Load() 一次不再回写。
+        var afterFirst = File.ReadAllText(ConfigPath);
+        var writtenAt = new FileInfo(ConfigPath).LastWriteTimeUtc;
+        Thread.Sleep(1100); // 文件系统时间戳粒度可能为秒级，拉开间隔保证可区分
+        Create();
+
+        Assert.AreEqual(afterFirst, File.ReadAllText(ConfigPath), "二次加载不应改写内容");
+        Assert.AreEqual(writtenAt, new FileInfo(ConfigPath).LastWriteTimeUtc, "二次加载不应再次写盘");
+    }
+
+    /// <summary>
+    /// 只给了 <c>assistant.enabled</c> 时，其余两键按默认补齐；用户给的 <c>enabled=true</c> 保留（契约 §2.4）。
+    /// </summary>
+    [TestMethod]
+    public void Load_PartialAssistant_ShouldFillMissingKeysAndKeepUserValue()
+    {
+        File.WriteAllText(ConfigPath, """{ "schemaVersion": 2, "assistant": { "enabled": true } }""");
+
+        var settings = Create();
+
+        Assert.IsNotNull(settings.Current.Assistant);
+        Assert.IsTrue(settings.Current.Assistant.Enabled, "用户值 enabled=true 应保留");
+        Assert.AreEqual(6000, settings.Current.Assistant.HangUpTimeoutMs, "缺键应补 6000");
+        Assert.IsTrue(settings.Current.Assistant.AllowDictationFallback, "缺键应补 true");
+    }
+
+    /// <summary>
+    /// 用户显式关掉 <c>allowDictationFallback</c>、改了 <c>hangUpTimeoutMs</c>：不得被默认值覆盖（契约 §2.2、§2.4）。
+    /// </summary>
+    [TestMethod]
+    public void Load_UserCustomizedAssistant_ShouldNotBeOverriddenByDefaults()
+    {
+        File.WriteAllText(ConfigPath, """{ "schemaVersion": 2, "assistant": { "hangUpTimeoutMs": 12000, "allowDictationFallback": false } }""");
+
+        var settings = Create();
+
+        Assert.AreEqual(12000, settings.Current.Assistant.HangUpTimeoutMs);
+        Assert.IsFalse(settings.Current.Assistant.AllowDictationFallback);
+        Assert.IsFalse(settings.Current.Assistant.Enabled, "未给的键仍取默认 false");
+    }
 }
