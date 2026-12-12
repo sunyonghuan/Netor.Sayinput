@@ -127,9 +127,10 @@ internal static class ConversationCommand
     }
 
     /// <summary>
-    /// 会话主流程：建连 → session.update → mic_state → response.create(instructions) →
+    /// 会话主流程：建连 → session.update → mic_state → 1.6 s 合成音频上行 → response.create(instructions) →
     /// 等 Done / 断连 / 30 s 超时。总超时取消原样上抛，由调用方统一落 stage=timeout。
-    /// 1c 实测成功路径无音频上行（正弦不触发 VAD）；上行链路由 test-connection 与 serve 覆盖。
+    /// 上行音频按执行 07 §5.2 设计补齐（440 Hz 正弦 0.6 s + 静音 1.0 s，3200 B/100 ms 节奏二进制直发）；
+    /// 仅用于 CLI 试播触发一轮回复，不影响 serve 路径。
     /// </summary>
     private static async Task<(int ExitCode, bool Ok, string Message, string? Stage)> RunSessionAsync(
         MossUpstreamClient client, CliConfig config, SessionState state, CancellationToken cancellationToken)
@@ -154,9 +155,16 @@ internal static class ConversationCommand
                 config.VoiceId, emptyTools.RootElement, config.Instructions, cancellationToken)
                 .ConfigureAwait(false);
 
-            // 1c 实测成功路径：attach → update → mic_state → response.create(instructions)，无音频上行。
+            // 上行 1.6 s 合成测试音频（16 帧 × 3200 B / 100 ms）→ response.create 触发一轮回复。
             await client.EnableMicAsync(cancellationToken).ConfigureAwait(false);
-            await client.SendResponseCreateAsync("你好", cancellationToken)
+            var audio = BuildTestAudio();
+            for (var offset = 0; offset < audio.Length; offset += 3200)
+            {
+                await client.SendAudioAsync(audio.AsMemory(offset, 3200), cancellationToken).ConfigureAwait(false);
+                await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+            }
+
+            await client.SendResponseCreateAsync("你好，请用一句话介绍你自己", cancellationToken)
                 .ConfigureAwait(false);
             var finished = await Task.WhenAny(
                 state.Done.Task, state.Disconnected.Task,
@@ -312,7 +320,7 @@ internal static class ConversationCommand
 
         /// <summary>
         /// 下行二进制音频：记首帧到达时刻 → 48 kHz 降 24 kHz → 累计字节（24 kHz 后）→
-        /// 整批直送 sink.Play（CLI 简化路径，不分帧）→ 记首次 Play 成功时刻 →
+        /// 整批直送 sink.Play（sink 内按设备剩余容量分段提交）→ 按实际提交字节记首次播放时刻 →
         /// 按最近 response.audio.context 回送 playback.chunk.completed（fire-and-forget）。
         /// </summary>
         public void HandleBinaryAudio(
@@ -330,8 +338,8 @@ internal static class ConversationCommand
 
                 var pcm24 = UpstreamAudioDecoder.Downsample48To24(pcm48.Span);
                 _downstreamBytes += pcm24.Length;
-                sink.Play(pcm24);
-                if (_firstPlayMs < 0 && sink.PlayedFrames > 0)
+                var written = sink.Play(pcm24);
+                if (_firstPlayMs < 0 && written > 0)
                 {
                     _firstPlayMs = clock.ElapsedMilliseconds;
                 }
@@ -427,9 +435,13 @@ internal static class ConversationCommand
                 return;
             }
 
-            if (!chunk.TryGetInt64(out _contextChunkId)
-                && !(chunk.ValueKind == JsonValueKind.String
-                    && long.TryParse(chunk.GetString(), out _contextChunkId)))
+            var parsed = chunk.ValueKind switch
+            {
+                JsonValueKind.Number => chunk.TryGetInt64(out _contextChunkId),
+                JsonValueKind.String => long.TryParse(chunk.GetString(), out _contextChunkId),
+                _ => false,
+            };
+            if (!parsed)
             {
                 _contextRunId = null;
                 _contextTurnId = null;

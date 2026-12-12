@@ -14,8 +14,9 @@ internal sealed partial class MossUpstreamClient
 {
     /// <summary>
     /// 回执：一个上游 chunk 的音频已实际完整播放（含重采样残余）。
-    /// 依据策划 02 §1c-1：<c>{"action":"playback.chunk.completed","run_id":...,"turn_id":...,"chunk_id":&lt;int64&gt;}</c>；
-    /// chunk_id 用 WriteNumber(long)（接口参考字段表为整数，1c 实测若要求字符串再改，定稿 06 第 4 条）。
+    /// 依据策划 02 §1c-1：<c>{"action":"playback.chunk.completed","run_id":...,"turn_id":...,"chunk_id":"..."}</c>；
+    /// chunk_id 用 WriteString 发字符串形态：真实 response.audio.context 返回 chunk_id 为字符串（"1"…"80"），
+    /// 数字形态被上游判 invalid_public_request，故与 context 形态保持一致。
     /// </summary>
     /// <param name="runId">上游原始 run_id（response.audio.context 所携值）。</param>
     /// <param name="turnId">上游原始 turn_id。</param>
@@ -29,7 +30,7 @@ internal sealed partial class MossUpstreamClient
         {
             writer.WriteString("run_id", runId);
             writer.WriteString("turn_id", turnId);
-            writer.WriteNumber("chunk_id", chunkId);
+            writer.WriteString("chunk_id", chunkId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }, cancellationToken).ConfigureAwait(false);
     }
 

@@ -141,9 +141,24 @@ internal sealed partial class MossUpstreamClient
             return;
         }
 
-        // 1c 实测 chunk_id 为字符串（"61"…"80"），兼容整数形态；两种形态皆解析失败才清空。
-        if (!chunk.TryGetInt64(out var chunkId)
-            && !(chunk.ValueKind == JsonValueKind.String && long.TryParse(chunk.GetString(), out chunkId)))
+        // chunk_id 实测为字符串（"1"…"80"），兼容整数形态；按 ValueKind 分支解析，避免 TryGetInt64 对 String 抛异常。
+        long chunkId;
+        bool parsed;
+        switch (chunk.ValueKind)
+        {
+            case JsonValueKind.Number:
+                parsed = chunk.TryGetInt64(out chunkId);
+                break;
+            case JsonValueKind.String:
+                parsed = long.TryParse(chunk.GetString(), out chunkId);
+                break;
+            default:
+                parsed = false;
+                chunkId = 0;
+                break;
+        }
+
+        if (!parsed)
         {
             _pendingAudioContext = null; // chunk_id 无法解析：按上下文不完整处理。
             return;

@@ -339,7 +339,7 @@ internal static class ConversationCommand
 
         /// <summary>
         /// 下行音频：记首个 delta 到达时刻 → Base64 解码（非法丢弃）→ 累计字节 →
-        /// 24 kHz PCM 整批直送 sink.Play（CLI 简化路径，不分帧）→ 记首次 Play 成功时刻。
+        /// 24 kHz PCM 整批直送 sink.Play（sink 内按设备剩余容量分段提交）→ 按实际提交字节记首次播放时刻。
         /// </summary>
         private void HandleAudioDelta(JsonElement payload, IPlaybackSink sink, Stopwatch clock)
         {
@@ -366,8 +366,8 @@ internal static class ConversationCommand
             }
 
             _downstreamBytes += pcm.Length;
-            sink.Play(pcm);
-            if (_firstPlayMs < 0 && sink.PlayedFrames > 0)
+            var written = sink.Play(pcm);
+            if (_firstPlayMs < 0 && written > 0)
             {
                 _firstPlayMs = clock.ElapsedMilliseconds;
             }

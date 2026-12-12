@@ -7,7 +7,11 @@
   "slot": "realtime",
   "realtimeProtocolVersion": 1,
   "runtimes": [
-    { "rid": "win-x64", "entry": "win-x64/MossLiveRealtime.exe" }
+    { "rid": "win-x64", "entry": "win-x64/MossLiveRealtime.exe" },
+    { "rid": "osx-x64", "entry": "osx-x64/MossLiveRealtime" },
+    { "rid": "osx-arm64", "entry": "osx-arm64/MossLiveRealtime" },
+    { "rid": "linux-x64", "entry": "linux-x64/MossLiveRealtime" },
+    { "rid": "linux-arm64", "entry": "linux-arm64/MossLiveRealtime" }
   ],
   "capabilities": {
     "duplex": true,

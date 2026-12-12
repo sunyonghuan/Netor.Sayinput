@@ -59,7 +59,7 @@ internal sealed partial class RealtimeSession
 
     /// <summary>
     /// 播放消费循环：出队当前代次帧送 sink；队空时短延时轮询（10ms）。
-    /// sink.Play 成功后按帧归属累计已播字节（回执由 tracker 判定）；
+    /// sink.Play 返回实际写入字节后按帧归属累计（回执由 tracker 判定）；未写入则计丢弃且不发回执；
     /// sink 为 null 或不支持时帧已出队，只计丢弃不发回执（未实际播放不得伪造）。
     /// 取消（<see cref="OperationCanceledException"/>）为正常收尾，不向外抛。
     /// </summary>
@@ -79,8 +79,15 @@ internal sealed partial class RealtimeSession
                         continue;
                     }
 
-                    sink.Play(item.Pcm);
-                    _playbackTracker.OnBytesPlayed(frame.Generation, item.RunId, item.TurnId, item.ChunkId, item.Pcm.Length);
+                    var written = sink.Play(item.Pcm);
+                    if (written > 0)
+                    {
+                        _playbackTracker.OnBytesPlayed(frame.Generation, item.RunId, item.TurnId, item.ChunkId, written);
+                    }
+                    else
+                    {
+                        _outputDropped++; // 帧已出队但设备未接收：计丢弃，不发回执（未实际播放不得伪造）。
+                    }
                 }
                 else
                 {

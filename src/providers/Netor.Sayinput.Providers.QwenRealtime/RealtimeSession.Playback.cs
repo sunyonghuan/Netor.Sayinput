@@ -43,6 +43,7 @@ internal sealed partial class RealtimeSession
     /// <summary>
     /// 播放消费循环：出队当前代次帧送 sink；队空时短延时轮询（10ms）。
     /// sink 为 null 或不支持时帧已出队，视为丢弃并计入 <c>_outputDropped</c>。
+    /// sink.Play 返回实际写入字节，返回 0 时同样计丢弃。
     /// 取消（<see cref="OperationCanceledException"/>）为正常收尾，不向外抛。
     /// </summary>
     private async Task PlaybackLoopAsync(CancellationToken ct)
@@ -60,7 +61,11 @@ internal sealed partial class RealtimeSession
                         continue;
                     }
 
-                    sink.Play(frame.Pcm);
+                    var written = sink.Play(frame.Pcm);
+                    if (written <= 0)
+                    {
+                        _outputDropped++; // 帧已出队但设备未接收：计丢弃（未实际播放不得计为已播）。
+                    }
                 }
                 else
                 {

@@ -20,8 +20,8 @@ public interface IPlaybackSink : IDisposable
     /// <summary>Play 内因缓冲不足或 GetBuffer 失败而丢弃的次数累加。</summary>
     long DroppedFrames { get; }
 
-    /// <summary>写入一段 24kHz 单声道 S16LE PCM；设备缓冲不足时丢弃本次输入，不阻塞、不抛异常。</summary>
-    void Play(ReadOnlySpan<byte> pcm24);
+    /// <summary>写入一段 24kHz 单声道 S16LE PCM；按设备剩余容量分段提交，返回实际提交到设备缓冲的源字节数，未提交返回 0。</summary>
+    int Play(ReadOnlySpan<byte> pcm24);
 
     /// <summary>清空设备待播缓冲（打断当前播报用）。</summary>
     void Reset();
@@ -57,9 +57,7 @@ internal sealed class UnsupportedPlaybackSink : IPlaybackSink
     public long DroppedFrames => 0;
 
     /// <inheritdoc />
-    public void Play(ReadOnlySpan<byte> pcm24)
-    {
-    }
+    public int Play(ReadOnlySpan<byte> pcm24) => 0;
 
     /// <inheritdoc />
     public void Reset()
@@ -186,51 +184,68 @@ internal sealed unsafe class WasapiRenderSink : IPlaybackSink
     public long DroppedFrames => _droppedFrames;
 
     /// <inheritdoc />
-    public void Play(ReadOnlySpan<byte> pcm24)
+    public int Play(ReadOnlySpan<byte> pcm24)
     {
         if (!IsSupported || pcm24.Length < 2)
         {
-            return;
+            return 0;
         }
 
+        var submittedBytes = 0;
         try
         {
-            var inFrames = pcm24.Length / 2;
-            var outFrames = (int)((long)inFrames * _rate / 24000);
-            if (outFrames <= 0)
+            var offset = 0;
+            while (offset < pcm24.Length)
             {
-                return;
-            }
+                if (PlaybackInterop.AudioClient.GetCurrentPadding(_client, out var padding) < 0 || padding >= _capacity)
+                {
+                    _droppedFrames++;
+                    break;
+                }
 
-            // 缓冲不足时丢弃本次输入：不阻塞、不抛异常，仅累加丢弃次数。
-            if (PlaybackInterop.AudioClient.GetCurrentPadding(_client, out var padding) < 0
-                || padding >= _capacity
-                || outFrames > (int)(_capacity - padding))
-            {
-                _droppedFrames++;
-                return;
-            }
+                var remainingFrames = (int)(_capacity - padding);
+                var sliceBytes = PlaybackPlan.PlanSlice(pcm24.Length - offset, remainingFrames, FrameBytes(), _rate);
+                if (sliceBytes <= 0)
+                {
+                    _droppedFrames++;
+                    break;
+                }
 
-            if (PlaybackInterop.RenderClient.GetBuffer(_render, (uint)outFrames, out var data) < 0 || data == 0)
-            {
-                _droppedFrames++;
-                return;
-            }
+                var outFrames = PlaybackPlan.ToDeviceFrames(sliceBytes, _rate);
+                if (outFrames <= 0)
+                {
+                    _droppedFrames++;
+                    break;
+                }
 
-            fixed (byte* source = pcm24)
-            {
-                Convert((short*)source, inFrames, data, outFrames);
-            }
+                if (PlaybackInterop.RenderClient.GetBuffer(_render, (uint)outFrames, out var data) < 0 || data == 0)
+                {
+                    _droppedFrames++;
+                    break;
+                }
 
-            if (PlaybackInterop.RenderClient.ReleaseBuffer(_render, (uint)outFrames) >= 0)
-            {
+                fixed (byte* source = pcm24)
+                {
+                    Convert((short*)(source + offset), sliceBytes / 2, data, outFrames);
+                }
+
+                if (PlaybackInterop.RenderClient.ReleaseBuffer(_render, (uint)outFrames) < 0)
+                {
+                    _droppedFrames++;
+                    break;
+                }
+
                 _playedFrames += outFrames;
+                submittedBytes += sliceBytes;
+                offset += sliceBytes;
             }
         }
         catch
         {
-            // 播放路径任何失败都静默丢帧，不影响会话。
+            // 播放路径任何失败都静默降级：返回已提交字节数，不影响会话。
         }
+
+        return submittedBytes;
     }
 
     /// <inheritdoc />
@@ -281,6 +296,9 @@ internal sealed unsafe class WasapiRenderSink : IPlaybackSink
             _client = 0;
         }
     }
+
+    /// <summary>设备每帧字节数：每次取样字节 × 声道数。</summary>
+    private int FrameBytes() => Math.Max(2, _bits / 8) * _channels;
 
     /// <summary>
     /// 把 24kHz 单声道 S16 输入转换写入设备缓冲：采样率不同时按简单线性插值，

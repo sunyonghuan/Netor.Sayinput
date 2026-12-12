@@ -308,6 +308,12 @@ internal sealed partial class MossUpstreamClient : IAsyncDisposable
             FailPending("上游连接异常");
             OnDisconnected?.Invoke("上游连接异常");
         }
+        catch (Exception)
+        {
+            // 未预期异常（如 JSON 类型误用）不应让接收循环静默终止：唤醒等待方并上报断连。
+            FailPending("接收循环异常");
+            OnDisconnected?.Invoke("接收循环异常");
+        }
     }
 
     /// <summary>解析一条完整文本消息并分发；JSON 非法或无 action 字段的消息静默跳过（MOSS 下行动词键为 action）。</summary>
