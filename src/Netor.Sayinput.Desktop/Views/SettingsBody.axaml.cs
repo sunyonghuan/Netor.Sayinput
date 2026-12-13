@@ -39,6 +39,14 @@ public partial class SettingsBody : UserControl
         }
     }
 
+    private void WorkMode_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is ShellViewModel viewModel && sender is Control control && control.Tag is string text && int.TryParse(text, out var index))
+        {
+            viewModel.Settings.Draft.WorkModeIndex = index;
+        }
+    }
+
     private void Polish_Click(object? sender, RoutedEventArgs e)
     {
         if (DataContext is ShellViewModel viewModel && sender is Control control && control.Tag is string mode)

@@ -129,9 +129,23 @@ public static class ShellPages
 
     public static string InputMode(bool wake) => wake ? "语音唤醒" : "按住说话";
 
+    public const string WorkModeDictation = "听写";
+
+    public const string WorkModeAssistant = "语音助理";
+
+    public const string WorkModeNotice = "听写把说的话整理成文字填进当前输入框；语音助理会建立实时通话，由模型边听边答。两者共用同一套按键与唤醒词。";
+
+    public const string AssistantUnavailable = "还没有选择实时供应商，选「语音助理」后用不上。到「系统」页的语音供应商里选一个实时供应商。";
+
+    public const string VoiceSwitchHeading = "语音切换";
+
+    public const string VoiceSwitchToAssistant = "听写时说「助手模式」即可进入语音助理；命令词可在下面改。";
+
+    public const string VoiceSwitchBack = "进入助理后，说「挂断」由模型结束通话返回待机。「听写模式」只在提醒态生效，不是助理的退出命令，别指望它把通话挂掉。";
+
     public static string Title(int index) => index switch
     {
-        0 => "输入",
+         0 => "模式",
         1 => "音频",
         2 => "整理",
         3 => "输出",
@@ -147,7 +161,7 @@ public static class ShellPages
 
     public static string Hint(int index) => index switch
     {
-        0 => "按住说话（PTT）与语音唤醒（Voice Wake）的输入设置",
+         0 => "工作模式（听写 / 语音助理）、听写方式与按键、唤醒词、语音切换命令",
         1 => "VAD 阈值与静音切句、单句最长",
         2 => "七人格文本整理与置信度过滤",
         3 => "粘贴回填、自动回车与繁简转换",

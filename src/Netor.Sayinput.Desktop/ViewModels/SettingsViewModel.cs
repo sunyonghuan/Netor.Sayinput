@@ -93,6 +93,11 @@ public sealed partial class SettingsViewModel : Bindable
             {
                 OnPropertyChanged(nameof(ShowsLocalModelLoadHint));
             }
+            if (e.PropertyName is nameof(SettingsDraft.WorkModeIndex) or nameof(SettingsDraft.AssistantEnabled))
+            {
+                OnPropertyChanged(nameof(AssistantUnavailable));
+                OnPropertyChanged(nameof(AssistantUnavailableText));
+            }
         };
         _settings.Changed += (_, _) => UiDispatch.Post(() => OnPropertyChanged(nameof(ActiveInferenceText)));
         _ = RefreshInventoryAsync();
@@ -131,6 +136,12 @@ public sealed partial class SettingsViewModel : Bindable
     public UiOptions Ui => _settings.Current.Ui;
 
     public AppOptions Current => _settings.Current;
+
+    /// <summary>选了语音助理但没选实时供应商：提示用户去哪补，否则唤醒会白叫。</summary>
+    public bool AssistantUnavailable =>
+        Draft.IsAssistantMode && string.IsNullOrEmpty(Current.Provider?.ActiveFor(ProviderSlot.Realtime));
+
+    public string AssistantUnavailableText => AssistantUnavailable ? ShellPages.AssistantUnavailable : string.Empty;
 
     public Task SaveOptionsAsync(AppOptions options, CancellationToken cancellationToken) => _settings.SaveAsync(options, cancellationToken);
 

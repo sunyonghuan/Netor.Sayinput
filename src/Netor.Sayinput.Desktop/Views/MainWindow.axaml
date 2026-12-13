@@ -28,7 +28,7 @@
             <StackPanel Spacing="2">
               <TextBlock Text="输入与模型" FontSize="12" FontWeight="Bold" Foreground="{Binding Chrome.FaintBrush}" Margin="12,0,12,6" />
               <controls:ChoiceChip x:Name="Nav0" Kind="nav" Tag="0" IsChosen="True" Click="Nav_Click">
-                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Keyboard}" Size="16" StrokeThickness="1.75" /><TextBlock Text="输入" /></StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Keyboard}" Size="16" StrokeThickness="1.75" /><TextBlock Text="模式" /></StackPanel>
               </controls:ChoiceChip>
               <controls:ChoiceChip x:Name="Nav1" Kind="nav" Tag="1" Click="Nav_Click">
                 <StackPanel Orientation="Horizontal" Spacing="10"><arc:ArcGlyph Data="{x:Static arc:ArcIcons.Activity}" Size="16" StrokeThickness="1.75" /><TextBlock Text="音频" /></StackPanel>
