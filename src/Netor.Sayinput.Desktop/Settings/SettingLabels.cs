@@ -91,6 +91,14 @@ public static class SettingLabels
     public static string ActiveInferenceProvider(string providerId) =>
         "当前引擎：语音供应商。所选 " + providerId + " 不可用时，转写自动回落进程内推理。";
 
+    // ── 推理宿主释放（01-工作模式与推理引擎 §4.3）──────────────────────
+
+    /// <summary>保存后不再需要进程内宿主，显存已经归还。</summary>
+    public const string InferenceReleased = "已释放本地模型显存，重启后按新引擎运行。";
+
+    /// <summary>配置已写盘，但释放失败。不能让用户以为没保存成功。</summary>
+    public const string InferenceReleaseFailed = "配置已保存，但释放本地模型失败，重启后按新引擎运行。";
+
     // ── 实时出字（05 §7、语音识别/策划/01）──────────────────────────
 
     /// <summary>只读：进程内引擎为整句识别，不存在中间结果。</summary>

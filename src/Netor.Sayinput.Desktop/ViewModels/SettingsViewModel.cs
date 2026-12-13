@@ -39,6 +39,11 @@ public sealed partial class SettingsViewModel : Bindable
     private bool _listeningForHotkey;
     private string? _captureHint;
 
+    // 保存时是否仍需要进程内宿主：启动快照与新配置比较，决定释放显存还是提示重启。
+    private bool _startupNeedsHost;
+    private string _inferenceReleaseMessage = "";
+    private bool _inferenceRestartHint;
+
     public SettingsViewModel(IAppSettings settings, IAudioSource audio, IGlobalHotkey hotkey, IAutostart autostart, IComputeDeviceProbe computeDevices, AsrOptions startupAsr, IInferenceHost? host, IStaticTermStore staticTerms, ProviderSettingsViewModel? providers = null, IOnlineModelCatalog? models = null, IAudioCapture? capture = null, ISpeechService? speech = null, EditionProfile? edition = null, bool hasLocalRuntime = true)
     {
         _settings = settings;
@@ -98,6 +103,7 @@ public sealed partial class SettingsViewModel : Bindable
         PreviewCommand = new RelayCommand(() => _ = PreviewAsync(), () => CanPreview);
         InitializeOnlineModels();
         _ = LoadStaticTermsAsync();
+        _startupNeedsHost = InferenceTopology.NeedsInProcessHost(settings.Current.Asr, settings.Current.Polish);
     }
 
     /// <summary>设置页上的可编辑草稿。</summary>

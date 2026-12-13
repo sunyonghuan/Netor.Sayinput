@@ -1,4 +1,5 @@
 using Netor.Sayinput.Desktop.Settings;
+using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Desktop.Shell;
 using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Domain.Providers;
@@ -88,6 +89,24 @@ public sealed partial class SettingsViewModel
             }
 
             await _settings.SaveAsync(next, CancellationToken.None).ConfigureAwait(true);
+
+            // 由「需要进程内宿主」变成「不需要」时立刻释放显存；反向切换换不掉 DI 实例，只能提示重启。
+            var needsHostNow = InferenceTopology.NeedsInProcessHost(next.Asr, next.Polish);
+            if (_startupNeedsHost && !needsHostNow && _host is not null)
+            {
+                try
+                {
+                    await _host.UnloadAsync(CancellationToken.None).ConfigureAwait(true);
+                    InferenceReleaseMessage = SettingLabels.InferenceReleased;
+                }
+                catch (Exception)
+                {
+                    // 配置已写入，显存释放失败不该让用户以为没保存。
+                    InferenceReleaseMessage = SettingLabels.InferenceReleaseFailed;
+                }
+            }
+
+            ShowInferenceRestartHint = _startupNeedsHost != needsHostNow;
             await ApplyInputDeviceAsync(previousDevice, next.Audio.InputDevice ?? string.Empty).ConfigureAwait(true);
             var applied = _autostart.Apply(next.Autostart);
             if (!applied.Succeeded)
@@ -124,4 +143,28 @@ public sealed partial class SettingsViewModel
             SaveFailed = true;
         }
     }
+
+    /// <summary>保存后是否释放了显存（或释放失败）的用户提示，空串表示无提示。</summary>
+    public string InferenceReleaseMessage
+    {
+        get => _inferenceReleaseMessage;
+        private set
+        {
+            if (SetField(ref _inferenceReleaseMessage, value))
+            {
+                OnPropertyChanged(nameof(HasInferenceReleaseMessage));
+            }
+        }
+    }
+
+    /// <summary>是否有释放提示需要展示。</summary>
+    public bool HasInferenceReleaseMessage => _inferenceReleaseMessage.Length > 0;
+
+    /// <summary>引擎拓扑发生切换时提示「重启后生效」。</summary>
+    public bool ShowInferenceRestartHint
+    {
+        get => _inferenceRestartHint;
+        private set => SetField(ref _inferenceRestartHint, value);
+    }
+
 }
