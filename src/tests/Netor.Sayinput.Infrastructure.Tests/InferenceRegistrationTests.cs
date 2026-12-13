@@ -11,7 +11,6 @@ using Netor.Sayinput.Infrastructure.Providers;
 namespace Netor.Sayinput.Infrastructure.Tests;
 
 /// <summary>
-/// <summary>
 /// asr.engine × polish.engine 二维注册（04 线上整理方案 §6.1）与进程内宿主门控（0.2.1 模式与引擎）。
 /// 四种组合都必须能解析出 <see cref="IAsrEngine"/> 与 <see cref="IPolishEngine"/>，且整理引擎实现正确；
 /// 纯线上（needsHost=false）时容器里不得有 <see cref="IInferenceHost"/> 与 <see cref="InProcessInferencePair"/>。

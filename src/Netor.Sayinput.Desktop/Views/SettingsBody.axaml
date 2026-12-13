@@ -546,6 +546,16 @@
           <controls:SettingRow Title="供应商不可用时回落进程内" Hint="关掉后供应商连不上就直接报错，不会把本地模型加载进显存" Key="asr.allowLocalFallback" IsVisible="{Binding Settings.Draft.IsProviderInference}">
             <controls:SettingRow.Accessory><controls:BrandSwitch IsChecked="{Binding Settings.Draft.AsrAllowLocalFallback, Mode=TwoWay}" /></controls:SettingRow.Accessory>
           </controls:SettingRow>
+          <!-- 释放结果与本地模型占用提示：只读文本，不参与表单提交。
+               释放提示用 SuccessBrush（操作成功语义），占用提示用 FaintBrush（说明性文字）。 -->
+          <TextBlock Text="{Binding Settings.InferenceReleaseMessage}"
+                     IsVisible="{Binding Settings.HasInferenceReleaseMessage}"
+                     Foreground="{Binding Chrome.SuccessBrush}"
+                     FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8" />
+          <TextBlock Text="{x:Static settings:SettingLabels.LocalModelLoadWarning}"
+                     IsVisible="{Binding Settings.ShowsLocalModelLoadHint}"
+                     Foreground="{Binding Chrome.FaintBrush}"
+                     FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8" />
           <TextBlock Text="{Binding Settings.ActiveInferenceText}" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Chrome.MutedBrush}" Margin="0,4,0,12" />
         </StackPanel>
       </Border>

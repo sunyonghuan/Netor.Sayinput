@@ -99,6 +99,9 @@ public static class SettingLabels
     /// <summary>配置已写盘，但释放失败。不能让用户以为没保存成功。</summary>
     public const string InferenceReleaseFailed = "配置已保存，但释放本地模型失败，重启后按新引擎运行。";
 
+    /// <summary>当前设置会加载本地模型：给只想用线上的用户一句明确的劝退。</summary>
+    public const string LocalModelLoadWarning = "当前设置会加载本地模型：进程内推理或本地整理需要约 1.4 GB 权重并占用显存。只想用线上，请把「整理方式」也切到线上。";
+
     // ── 实时出字（05 §7、语音识别/策划/01）──────────────────────────
 
     /// <summary>只读：进程内引擎为整句识别，不存在中间结果。</summary>

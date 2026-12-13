@@ -89,6 +89,10 @@ public sealed partial class SettingsViewModel : Bindable
             {
                 NotifyRealtimeCapability();
             }
+            if (e.PropertyName is nameof(SettingsDraft.AsrEngine) or nameof(SettingsDraft.AsrAllowLocalFallback) or nameof(SettingsDraft.PolishEngine))
+            {
+                OnPropertyChanged(nameof(ShowsLocalModelLoadHint));
+            }
         };
         _settings.Changed += (_, _) => UiDispatch.Post(() => OnPropertyChanged(nameof(ActiveInferenceText)));
         _ = RefreshInventoryAsync();
@@ -117,6 +121,12 @@ public sealed partial class SettingsViewModel : Bindable
 
     /// <summary>是否显示试听按钮。未注入播报服务时不显示，避免点了没反应。</summary>
     public bool HasSpeech => _speech is not null;
+
+    /// <summary>当前草稿是否会加载本地模型：用于系统页的显存占用提示。</summary>
+    public bool ShowsLocalModelLoadHint =>
+        InferenceTopology.NeedsInProcessHost(
+            new AsrOptions { Engine = Draft.AsrEngine, AllowLocalFallback = Draft.AsrAllowLocalFallback },
+            new PolishOptions { Engine = Draft.PolishEngine });
 
     public UiOptions Ui => _settings.Current.Ui;
 
