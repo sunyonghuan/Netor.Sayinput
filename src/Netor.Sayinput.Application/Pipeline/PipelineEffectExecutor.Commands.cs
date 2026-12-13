@@ -1,3 +1,5 @@
+using Netor.Sayinput.Application.Speech;
+using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Events;
 using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
@@ -10,7 +12,8 @@ namespace Netor.Sayinput.Application.Pipeline;
 /// </summary>
 public sealed partial class PipelineEffectExecutor
 {
-    private async Task DispatchCommandAsync(VoiceCommand command, CancellationToken ct)
+    // internal 而非 private：命令词派发是唯一入口，测试要直接驱动单个命令分支（不驱动整段转写）。
+    internal async Task DispatchCommandAsync(VoiceCommand command, CancellationToken ct)
     {
         switch (command)
         {
@@ -34,6 +37,17 @@ public sealed partial class PipelineEffectExecutor
                 break;
             case VoiceCommand.ToDictation:
                 Post(new ExitToDictationEvent());
+                break;
+            case VoiceCommand.ToAssistant:
+                // 助理可用才投事件；不可用时既不能假装进了助理，也不能把这句话写进缓冲。
+                if (_assistant is { IsEnabled: true })
+                {
+                    Post(new AssistantModeRequestedEvent());
+                }
+                else
+                {
+                    _speech.Enqueue(AssistantUnavailableCue, CuePriority.Normal);
+                }
                 break;
             case VoiceCommand.Undo:
                 await UndoAsync(ct).ConfigureAwait(false);

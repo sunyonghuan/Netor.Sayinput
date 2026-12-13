@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Netor.Sayinput.Application.Injection;
+using Netor.Sayinput.Application.Realtime;
 using Netor.Sayinput.Application.Reminders;
 using Netor.Sayinput.Application.Services;
 using Netor.Sayinput.Application.Speech;
@@ -20,6 +21,9 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
     /// <summary>03 §6.1 H2：麦克风采集启动失败的语音提示文案（沿用总纲原文）。</summary>
     internal const string MicOpenFailedCue = "麦克风打不开";
 
+    /// <summary>助理未开启（没选实时供应商）时的提示：不能把这句话当正文写进缓冲。</summary>
+    internal const string AssistantUnavailableCue = "助理模式没开启：先在设置的模式页选语音助理，并在系统页选一个实时供应商。";
+
     private readonly AppOptions _options;
     private readonly AppStateMachine _machine;
     private readonly PipelineChannel _channel;
@@ -39,6 +43,7 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
     private readonly NagCoordinator _nag;
     private readonly ISpeechService _speech;
     private readonly IStreamingTranscriptionCoordinator? _streaming;
+    private readonly IAssistantWakeHandler? _assistant;
     private readonly ILogger<PipelineEffectExecutor> _logger;
 
 
@@ -62,7 +67,8 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
         ISpeechService speech,
         ILogger<PipelineEffectExecutor>? logger = null,
         ITranscriptionPreviewSink? preview = null,
-        IStreamingTranscriptionCoordinator? streaming = null)
+        IStreamingTranscriptionCoordinator? streaming = null,
+        IAssistantWakeHandler? assistant = null)
     {
         _options = options;
         _machine = machine;
@@ -85,6 +91,7 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
         ArgumentNullException.ThrowIfNull(speech);
         _nag = nag;
         _speech = speech;
+        _assistant = assistant;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineEffectExecutor>.Instance;
         _machine.KeepModelResident = _options.Ptt.KeepModel;
     }

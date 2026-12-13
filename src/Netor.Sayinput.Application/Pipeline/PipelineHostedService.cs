@@ -117,6 +117,16 @@ public sealed class PipelineHostedService
             }
         }
 
+        // 语音命令进入助理：与唤醒词是同一接管路径；成功即不进听写状态机，
+        // 失败则不 return，让事件落到状态机被 Ignored（与唤醒分支一致）。
+        if (pipelineEvent is AssistantModeRequestedEvent && _assistant is { IsEnabled: true })
+        {
+            if (await _assistant.TryStartAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return true;
+            }
+        }
+
         TransitionResult result;
         try
         {

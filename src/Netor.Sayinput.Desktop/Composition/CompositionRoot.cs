@@ -108,7 +108,31 @@ public static class CompositionRoot
         services.AddSingleton<WarmupCoordinator>();
         services.AddSingleton<DeferredSegmentQueue>();
         services.AddSingleton<IPttSessionOrchestrator, PttSessionOrchestrator>();
-        services.AddSingleton<IPipelineEffectExecutor, PipelineEffectExecutor>();
+        // 显式工厂：可选参数不会被反射构造填充，助理入口必须显式传入，
+        // 否则运行时「说助手模式」永远拿不到 IsEnabled，只能播报不可用。
+        // 工厂内延迟解析，故此处可先于 IAssistantWakeHandler 的注册。
+        services.AddSingleton<IPipelineEffectExecutor>(sp => new PipelineEffectExecutor(
+            sp.GetRequiredService<AppOptions>(),
+            sp.GetRequiredService<AppStateMachine>(),
+            sp.GetRequiredService<PipelineChannel>(),
+            sp.GetRequiredService<IAudioCapture>(),
+            sp.GetRequiredService<IAsrEngine>(),
+            sp.GetRequiredService<ITextBufferService>(),
+            sp.GetRequiredService<TranscriptionPipeline>(),
+            sp.GetRequiredService<WarmupCoordinator>(),
+            sp.GetRequiredService<TextInjectionCoordinator>(),
+            sp.GetRequiredService<ITextInjector>(),
+            sp.GetRequiredService<IHotwordProvider>(),
+            sp.GetRequiredService<DeferredSegmentQueue>(),
+            sp.GetRequiredService<IPttSessionOrchestrator>(),
+            sp.GetRequiredService<IWakeActivator>(),
+            sp.GetRequiredService<ICrashDumpSink>(),
+            sp.GetRequiredService<NagCoordinator>(),
+            sp.GetRequiredService<ISpeechService>(),
+            logger: sp.GetRequiredService<ILogger<PipelineEffectExecutor>>(),
+            preview: sp.GetRequiredService<ITranscriptionPreviewSink>(),
+            streaming: sp.GetRequiredService<IStreamingTranscriptionCoordinator>(),
+            assistant: sp.GetRequiredService<IAssistantWakeHandler>()));
         // 助理模式（9c 主程序接线）：上行泵、编排器、工具与唤醒入口。
         // 音频旁路：听写流式协调器与助理上行泵经 CompositeStreamingTap 同时收音频（见上方注册）。
         services.AddSingleton<AssistantUplinkPump>();
@@ -145,7 +169,8 @@ public static class CompositionRoot
             sp.GetRequiredService<IPttSessionOrchestrator>(),
             sp.GetRequiredService<ILogger<PipelineHostedService>>(),
             sp.GetRequiredService<IStreamingTranscriptionCoordinator>(),
-            sp.GetRequiredService<IAssistantWakeHandler>()));        services.AddSingleton<IGlobalHotkey, GlobalHotkeyPump>();
+            sp.GetRequiredService<IAssistantWakeHandler>()));
+        services.AddSingleton<IGlobalHotkey, GlobalHotkeyPump>();
         services.AddSingleton<ISpeechService>(sp => new SpeechService(
             sp.GetRequiredService<ISpeechSynthesizer>(),
             sp.GetRequiredService<IAudioPlayer>(),

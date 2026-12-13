@@ -74,6 +74,42 @@ public sealed class PipelineHostedServiceAssistantTests
         Assert.HasCount(0, sink.Accepted);
     }
 
+    [TestMethod]
+    public async Task RunAsync_AssistantModeCommand_StartsAssistantAndSkipsStateMachine()
+    {
+        var pipeline = new PipelineChannel();
+        var machine = StateMachineSamples.Reach(AppState.Sleeping);
+        var sink = new RecordingSink();
+        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = true };
+        var service = CreateService(pipeline, machine, sink, fake);
+
+        await pipeline.WriteAsync(new AssistantModeRequestedEvent());
+        Assert.IsTrue(pipeline.TryComplete());
+        await service.RunAsync(CancellationToken.None);
+
+        Assert.AreEqual(1, fake.TryStartCalls);
+        Assert.HasCount(0, sink.Accepted);
+        Assert.AreEqual(AppState.Sleeping, machine.Current.Status);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_AssistantModeCommand_AssistantDisabled_FallsThroughAndIsIgnored()
+    {
+        var pipeline = new PipelineChannel();
+        var machine = StateMachineSamples.Reach(AppState.Sleeping);
+        var sink = new RecordingSink();
+        var fake = new FakeAssistantWakeHandler { IsEnabled = false };
+        var service = CreateService(pipeline, machine, sink, fake);
+
+        await pipeline.WriteAsync(new AssistantModeRequestedEvent());
+        Assert.IsTrue(pipeline.TryComplete());
+        await service.RunAsync(CancellationToken.None);
+
+        Assert.AreEqual(0, fake.TryStartCalls);
+        Assert.HasCount(1, sink.Ignored);
+        Assert.AreEqual(AppState.Sleeping, machine.Current.Status);
+    }
+
     private sealed class FakeAssistantWakeHandler : IAssistantWakeHandler
     {
         public bool IsEnabled { get; init; }
