@@ -79,16 +79,24 @@ public static class InfrastructureServiceCollectionExtensions
     /// <summary>
     /// 按 asr.engine × polish.engine 注册转写与整理。不在这里加载模型。
     /// 两个引擎分开注册：asr.engine 只管转写，polish.engine 只管整理、提词与提醒解析。
+    /// 进程内推理对与 <see cref="IInferenceHost"/> 只在
+    /// <see cref="InferenceTopology.NeedsInProcessHost"/> 为 true 时注册；
+    /// 纯线上配置下容器里既没有 pair 也没有宿主，用户不会为用不到的本地推理付显存。
+    /// 注册本身不加载模型：宿主要到 <c>LoadAsync</c> 才读权重。
     /// </summary>
     public static IServiceCollection AddSayinputInference(this IServiceCollection services, AppOptions options)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
         var polishOnline = options.Polish.Engine == PolishEngineKind.Online;
+        // 是否需要进程内推理宿主：判据在 Domain，这里只消费，不重复推导。
+        var needsHost = InferenceTopology.NeedsInProcessHost(options.Asr, options.Polish);
 
         // 线上接口的传输层与模型目录不分引擎注册：设置页切到线上后要立刻能拉模型列表，
         // 而拉列表不联网、不加载模型，不会给本地推理添麻烦。
         services.AddOnlineSettings();
+        // Http 分支自带整理实现，早返回：即使判据对 Http + Local 返回 true，
+        // 也不得据此给 Http 注册进程内推理对。
         if (options.Asr.Engine == AsrEngineKind.Http)
         {
             services.AddSingleton(sp => HttpInferenceFactory.Create(
@@ -106,12 +114,15 @@ public static class InfrastructureServiceCollectionExtensions
             return services.AddOnlinePolish();
         }
 
-        services.AddSingleton(sp => InProcessInferenceFactory.Create(
-            options.Asr,
-            options.Polish,
-            sp.GetRequiredService<PathResolver>(),
-            sp.GetRequiredService<ILoggerFactory>()));
-        services.AddSingleton<IInferenceHost>(sp => sp.GetRequiredService<InProcessInferencePair>().Host);
+        if (needsHost)
+        {
+            services.AddSingleton(sp => InProcessInferenceFactory.Create(
+                options.Asr,
+                options.Polish,
+                sp.GetRequiredService<PathResolver>(),
+                sp.GetRequiredService<ILoggerFactory>()));
+            services.AddSingleton<IInferenceHost>(sp => sp.GetRequiredService<InProcessInferencePair>().Host);
+        }
 
         if (options.Asr.Engine == AsrEngineKind.Provider)
         {
@@ -125,7 +136,7 @@ public static class InfrastructureServiceCollectionExtensions
                 sp.GetRequiredService<IProviderRegistry>(),
                 sp.GetRequiredService<ISpeechStreamClient>(),
                 sp.GetRequiredService<ILogger<ProviderAsrEngine>>(),
-                options.Asr.AllowLocalFallback
+                options.Asr.AllowLocalFallback && needsHost
                     ? sp.GetRequiredService<InProcessInferencePair>().Asr
                     : null,
                 time: null,
@@ -139,6 +150,8 @@ public static class InfrastructureServiceCollectionExtensions
 
         if (!polishOnline)
         {
+            // polish.engine=Local 时 needsHost 必为 true（判据第三个条件），所以这里
+            // GetRequiredService 安全；改判据时不得让本分支失去 pair。
             services.AddSingleton<IPolishEngine>(sp => sp.GetRequiredService<InProcessInferencePair>().Polish);
             return services;
         }

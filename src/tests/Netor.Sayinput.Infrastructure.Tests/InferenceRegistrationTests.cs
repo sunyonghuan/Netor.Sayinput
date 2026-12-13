@@ -11,8 +11,10 @@ using Netor.Sayinput.Infrastructure.Providers;
 namespace Netor.Sayinput.Infrastructure.Tests;
 
 /// <summary>
-/// asr.engine × polish.engine 二维注册（04 线上整理方案 §6.1）。
-/// 四种组合都必须能解析出 <see cref="IAsrEngine"/> 与 <see cref="IPolishEngine"/>，且整理引擎实现正确。
+/// <summary>
+/// asr.engine × polish.engine 二维注册（04 线上整理方案 §6.1）与进程内宿主门控（0.2.1 模式与引擎）。
+/// 四种组合都必须能解析出 <see cref="IAsrEngine"/> 与 <see cref="IPolishEngine"/>，且整理引擎实现正确；
+/// 纯线上（needsHost=false）时容器里不得有 <see cref="IInferenceHost"/> 与 <see cref="InProcessInferencePair"/>。
 /// 注册本身不加载模型、不发网络请求，所以可以在这层直接测。
 /// </summary>
 [TestClass]
@@ -114,6 +116,55 @@ public sealed class InferenceRegistrationTests
         var engine = Assert.IsInstanceOfType<ProviderAsrEngine>(provider.GetRequiredService<IAsrEngine>());
         Assert.IsTrue(engine.HasFallback, "默认应保留进程内兵底");
     }
+
+    [TestMethod]
+    public async Task ProviderAsr_OnlinePolish_NoFallback_RegistersNoHost()
+    {
+        // 纯线上三件套：供应商转写 + 线上整理 + 关掉本地回落。
+        // 容器里不该存在进程内推理对与宿主，避免纯线上用户白付显存。
+        await using var provider = Infer(new AppOptions
+        {
+            Asr = new AsrOptions { Engine = AsrEngineKind.Provider, AllowLocalFallback = false },
+            Polish = new PolishOptions { Engine = PolishEngineKind.Online },
+        });
+
+        Assert.IsNull(provider.GetService<IInferenceHost>());
+        Assert.IsNull(provider.GetService<InProcessInferencePair>());
+        Assert.IsInstanceOfType<OnlinePolishEngine>(provider.GetRequiredService<IPolishEngine>());
+        var engine = Assert.IsInstanceOfType<ProviderAsrEngine>(provider.GetRequiredService<IAsrEngine>());
+        Assert.IsFalse(engine.HasFallback);
+    }
+
+    [TestMethod]
+    public async Task ProviderAsr_OnlinePolish_WithFallback_RegistersHostWithoutLoading()
+    {
+        // 回落要能用，宿主要注册；但注册不得加载权重：构造后 State 必须仍是 Unloaded。
+        await using var provider = Infer(new AppOptions
+        {
+            Asr = new AsrOptions { Engine = AsrEngineKind.Provider, AllowLocalFallback = true },
+            Polish = new PolishOptions { Engine = PolishEngineKind.Online },
+        });
+
+        var host = provider.GetService<IInferenceHost>();
+        Assert.IsNotNull(host);
+        Assert.AreEqual(EngineState.Unloaded, host.State);
+    }
+
+    [TestMethod]
+    public async Task HttpAsr_LocalPolish_StillHasNoPair()
+    {
+        // Http 分支自带整理实现，判据对它返回 true 也不得据此注册 pair。
+        await using var provider = Build(new AppOptions
+        {
+            Asr = new AsrOptions { Engine = AsrEngineKind.Http },
+            Polish = new PolishOptions { Engine = PolishEngineKind.Local },
+        });
+
+        Assert.IsNull(provider.GetService<InProcessInferencePair>());
+        Assert.IsNull(provider.GetService<IInferenceHost>());
+        Assert.IsInstanceOfType<HttpPolishEngine>(provider.GetRequiredService<IPolishEngine>());
+    }
+
 
     /// <summary>带供应商桩的容器；不带桩时 Provider 引擎无法解析。</summary>
     private static ServiceProvider Infer(AppOptions options) => InferenceRegistration.Build(options);
