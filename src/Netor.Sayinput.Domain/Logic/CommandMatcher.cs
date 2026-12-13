@@ -19,6 +19,7 @@ public static class CommandMatcher
         if (Hits(value, options.CancelSession)) return VoiceCommand.CancelSession;
         if (Hits(value, options.Quit)) return VoiceCommand.Quit;
         if (Hits(value, options.ToDictation)) return VoiceCommand.ToDictation;
+        if (Hits(value, options.ToAssistant)) return VoiceCommand.ToAssistant;
         if (Hits(value, options.Undo)) return VoiceCommand.Undo;
         if (Hits(value, options.Backspace)) return VoiceCommand.Backspace;
         if (Hits(value, options.Clear)) return VoiceCommand.Clear;

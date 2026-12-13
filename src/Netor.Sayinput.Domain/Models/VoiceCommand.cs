@@ -10,6 +10,7 @@ public enum VoiceCommand
     Sleep,
     Quit,
     ToDictation,
+    ToAssistant,
     Undo,
     Backspace,
     Clear,

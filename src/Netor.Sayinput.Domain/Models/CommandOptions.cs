@@ -13,4 +13,6 @@ public sealed record CommandOptions
     public IReadOnlyList<string> CancelSession { get; init; } = ["取消", "停止说话", "不说了"];
     public IReadOnlyList<string> Quit { get; init; } = ["退出", "关闭程序"];
     public IReadOnlyList<string> ToDictation { get; init; } = ["听写模式"];
+    /// <summary>整句说中即进入语音助理模式：与唤醒词进入助理是同一入口，不是听写命令。</summary>
+    public IReadOnlyList<string> ToAssistant { get; init; } = ["助手模式", "助理模式"];
 }
