@@ -134,8 +134,6 @@ public sealed partial class SettingsDraft : Bindable
 
     public double PolishMinConfidence { get => _polishMinConfidence; set => SetField(ref _polishMinConfidence, value); }
 
-
-
     public bool Paste { get => _paste; set => SetField(ref _paste, value); }
     public bool Simplified { get => _simplified; set => SetField(ref _simplified, value); }
     public bool OutputAutoEnter { get => _outputAutoEnter; set => SetField(ref _outputAutoEnter, value); }
@@ -295,6 +293,8 @@ public sealed partial class SettingsDraft : Bindable
             _asrStreamingPreview = options.Asr.StreamingPreview,
             _asrStreamingTranscribe = options.Asr.StreamingTranscribe,
             _assistantEnabled = options.Assistant.Enabled,
+            _workModeIndex = options.Assistant.Enabled ? 1 : 0,
+            _toAssistantWordsText = string.Join(", ", options.Commands.ToAssistant),
             _assistantHangUpTimeoutMs = options.Assistant.HangUpTimeoutMs,
             _assistantAllowDictationFallback = options.Assistant.AllowDictationFallback,
         };
@@ -328,6 +328,7 @@ public sealed partial class SettingsDraft : Bindable
                 Undo = ParseWords(_undoWordsText, baseline.Commands.Undo),
                 Backspace = ParseWords(_backspaceWordsText, baseline.Commands.Backspace),
                 CancelSession = ParseWords(_cancelSessionWordsText, baseline.Commands.CancelSession),
+                ToAssistant = ParseWords(_toAssistantWordsText, baseline.Commands.ToAssistant),
             },
             Wake = baseline.Wake with
             {

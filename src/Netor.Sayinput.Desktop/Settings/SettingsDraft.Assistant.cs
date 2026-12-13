@@ -10,15 +10,69 @@ public sealed partial class SettingsDraft
     private bool _assistantEnabled;
     private int _assistantHangUpTimeoutMs = 6000;
     private bool _assistantAllowDictationFallback = true;
+    private int _workModeIndex;
+    private string _toAssistantWordsText = "";
 
     /// <summary>
     /// 是否启用助理模式。默认关闭。
     /// <para>对应 JSON 键：<c>assistant.enabled</c>。</para>
+    /// <para>与 <see cref="WorkModeIndex"/> 是同一配置键的两种表达，写任一属性同步另一属性。</para>
     /// </summary>
     public bool AssistantEnabled
     {
         get => _assistantEnabled;
-        set => SetField(ref _assistantEnabled, value);
+        set
+        {
+            if (!SetField(ref _assistantEnabled, value))
+            {
+                return;
+            }
+
+            _workModeIndex = value ? 1 : 0;
+            OnPropertyChanged(nameof(WorkModeIndex));
+            OnPropertyChanged(nameof(IsDictationMode));
+            OnPropertyChanged(nameof(IsAssistantMode));
+        }
+    }
+
+    /// <summary>
+    /// 工作模式：0 = 听写，1 = 语音助理。与 <see cref="AssistantEnabled"/> 是同一个配置键的两种表达，
+    /// 双向同步，避免界面上的模式选择与 assistant.enabled 不一致。
+    /// </summary>
+    public int WorkModeIndex
+    {
+        get => _workModeIndex;
+        set
+        {
+            if (!SetField(ref _workModeIndex, value))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(IsDictationMode));
+            OnPropertyChanged(nameof(IsAssistantMode));
+            if (_assistantEnabled != (value == 1))
+            {
+                _assistantEnabled = value == 1;
+                OnPropertyChanged(nameof(AssistantEnabled));
+            }
+        }
+    }
+
+    /// <summary>听写模式（按住说话或语音唤醒之后仍然听写）。</summary>
+    public bool IsDictationMode => _workModeIndex == 0;
+
+    /// <summary>语音助理模式：唤醒词与「助手模式」命令都进入实时会话。</summary>
+    public bool IsAssistantMode => _workModeIndex == 1;
+
+    /// <summary>
+    /// 「进入助理」命令词编辑框文本，以逗号分隔。
+    /// <para>对应 JSON 键：<c>commands.toAssistant</c>。</para>
+    /// </summary>
+    public string ToAssistantWordsText
+    {
+        get => _toAssistantWordsText;
+        set => SetField(ref _toAssistantWordsText, value ?? "");
     }
 
     /// <summary>

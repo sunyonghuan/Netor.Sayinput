@@ -86,4 +86,62 @@ public sealed class SettingsDraftAssistantTests
         Assert.AreEqual(60000, SettingsDraft.ClampHangUpTimeoutMs(60000));
         Assert.AreEqual(60000, SettingsDraft.ClampHangUpTimeoutMs(60001));
     }
+
+    // 验证点：配置里 assistant.enabled 为 true 时，From 把工作模式读成 1（语音助理）。
+    [TestMethod]
+    public void From_AssistantEnabled_SelectsAssistantWorkMode()
+    {
+        var options = new AppOptions { Assistant = new AssistantOptions { Enabled = true } };
+
+        var draft = SettingsDraft.From(options);
+
+        Assert.AreEqual(1, draft.WorkModeIndex);
+        Assert.IsTrue(draft.IsAssistantMode);
+        Assert.IsFalse(draft.IsDictationMode);
+    }
+
+    // 验证点：写工作模式会反向同步 assistant.enabled，1→true、0→false。
+    [TestMethod]
+    public void WorkModeIndex_WritesAssistantEnabled()
+    {
+        var draft = SettingsDraft.From(new AppOptions());
+
+        draft.WorkModeIndex = 1;
+        Assert.IsTrue(draft.AssistantEnabled);
+        Assert.IsTrue(draft.ToOptions(new AppOptions()).Assistant.Enabled);
+
+        draft.WorkModeIndex = 0;
+        Assert.IsFalse(draft.AssistantEnabled);
+        Assert.IsFalse(draft.ToOptions(new AppOptions()).Assistant.Enabled);
+    }
+
+    // 验证点：进入助理命令词在 From 与 ToOptions 之间往返一致。
+    [TestMethod]
+    public void ToAssistantWords_RoundTrips()
+    {
+        var options = new AppOptions
+        {
+            Commands = new CommandOptions { ToAssistant = ["助手模式", "进助手"] },
+        };
+
+        var draft = SettingsDraft.From(options);
+        Assert.AreEqual("助手模式, 进助手", draft.ToAssistantWordsText);
+
+        draft.ToAssistantWordsText = "助手模式, 助理模式";
+        var next = draft.ToOptions(new AppOptions());
+
+        CollectionAssert.AreEqual(new[] { "助手模式", "助理模式" }, next.Commands.ToAssistant.ToArray());
+    }
+
+    // 验证点：命令词留空时 ToOptions 回落到基线默认值，不会写回空列表。
+    [TestMethod]
+    public void ToAssistantWords_EmptyFallsBackToBaseline()
+    {
+        var baseline = new AppOptions();
+        var draft = new SettingsDraft { ToAssistantWordsText = "   " };
+
+        var next = draft.ToOptions(baseline);
+
+        CollectionAssert.AreEqual(baseline.Commands.ToAssistant.ToArray(), next.Commands.ToAssistant.ToArray());
+    }
 }
