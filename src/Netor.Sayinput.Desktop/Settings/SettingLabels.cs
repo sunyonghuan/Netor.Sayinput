@@ -99,6 +99,9 @@ public static class SettingLabels
     /// <summary>配置已写盘，但释放失败。不能让用户以为没保存成功。</summary>
     public const string InferenceReleaseFailed = "配置已保存，但释放本地模型失败，重启后按新引擎运行。";
 
+    /// <summary>拓扑由「不需要宿主」变为「需要宿主」时，DI 里的宿主实例换不掉，只能提示重启。</summary>
+    public const string InferenceSwitchNeedsRestart = "引擎切换需要重启才生效：当前进程内已加载的模型实例无法热替换，请重启应用后按新引擎运行。";
+
     /// <summary>当前设置会加载本地模型：给只想用线上的用户一句明确的劝退。</summary>
     public const string LocalModelLoadWarning = "当前设置会加载本地模型：进程内推理或本地整理需要约 1.4 GB 权重并占用显存。只想用线上，请把「整理方式」也切到线上。";
 

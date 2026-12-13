@@ -341,4 +341,26 @@ public sealed partial class JsonAppSettingsTests{
         Assert.IsFalse(settings.Current.Assistant.AllowDictationFallback);
         Assert.IsFalse(settings.Current.Assistant.Enabled, "未给的键仍取默认 false");
     }
+
+    /// <summary>
+    /// 配置兼容性锁定：旧 config.json 的 <c>commands</c> 段不含新键 <c>toAssistant</c> 时，
+    /// <c>Load()</c> 必须回填默认词，且不得因此丢掉用户已配的命令词或抛异常。
+    /// </summary>
+    [TestMethod]
+    public void Ctor_LegacyCommandsWithoutToAssistant_ShouldFillDefaultWords()
+    {
+        File.WriteAllText(ConfigPath, "{\"schemaVersion\":2,\"commands\":{\"send\":[\"发送\"]}}");
+
+        var settings = Create();
+
+        Assert.IsNotNull(settings.Current.Commands, "commands 段应保留，不得为 null");
+        CollectionAssert.AreEqual(
+            new[] { "发送" },
+            settings.Current.Commands.Send.ToArray(),
+            "用户已配的 send 值应保留");
+        CollectionAssert.AreEqual(
+            new[] { "助手模式", "助理模式" },
+            settings.Current.Commands.ToAssistant.ToArray(),
+            "缺失键 toAssistant 应回填默认词");
+    }
 }

@@ -160,4 +160,22 @@ public sealed class AppOptionsSerializationTests
         Assert.IsNull(options.Commands);
         Assert.IsNull(options.Commands);
     }
+
+    [TestMethod]
+    public void RoundTrip_CustomToAssistantWords_ShouldBePreserved()
+    {
+        // 锁定源生成上下文（AppOptionsJsonContext）对 commands 新增键 toAssistant 的往返能力：
+        // 用户自定义的进入助理模式命令词，不得因序列化 / 反序列化丢失或串位。
+        var original = new AppOptions
+        {
+            Commands = new CommandOptions { ToAssistant = ["助手模式", "进助手"] },
+        };
+
+        var json = JsonSerializer.Serialize(original, AppOptionsJsonContext.Default.AppOptions);
+        var restored = JsonSerializer.Deserialize(json, AppOptionsJsonContext.Default.AppOptions);
+
+        Assert.IsNotNull(restored);
+        Assert.IsNotNull(restored.Commands);
+        CollectionAssert.AreEqual(new[] { "助手模式", "进助手" }, restored.Commands.ToAssistant.ToArray());
+    }
 }

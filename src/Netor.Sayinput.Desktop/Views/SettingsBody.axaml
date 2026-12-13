@@ -575,6 +575,11 @@
                      IsVisible="{Binding Settings.ShowsLocalModelLoadHint}"
                      Foreground="{Binding Chrome.FaintBrush}"
                      FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8" />
+          <!-- 拓扑由“不需要宿主”变为“需要宿主”时，DI 里的宿主实例换不掉，只能提示重启（Save.cs 109 行置位）。 -->
+          <TextBlock Text="{x:Static settings:SettingLabels.InferenceSwitchNeedsRestart}"
+                     IsVisible="{Binding Settings.ShowInferenceRestartHint}"
+                     Foreground="{Binding Chrome.MutedBrush}"
+                     FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8" />
           <TextBlock Text="{Binding Settings.ActiveInferenceText}" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Chrome.MutedBrush}" Margin="0,4,0,12" />
         </StackPanel>
       </Border>
