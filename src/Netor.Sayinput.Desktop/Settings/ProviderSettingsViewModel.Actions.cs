@@ -43,7 +43,7 @@ public sealed partial class ProviderSettingsViewModel
             return ProviderCommitResult.Failed(ProviderSettingsText.RealtimeNeedsAssistant);
         }
 
-        // 不可用项允许被记住选择（界面会写明原因，转写回落进程内），
+        // 不可用项允许被记住选择（界面会写明原因；回退开启时转写回落进程内，关闭时直接报错），
         // 但它没有可写的参数字段，所以只回传 id，不读不写 config.json。
         if (!choice.Availability.IsAvailable)
         {

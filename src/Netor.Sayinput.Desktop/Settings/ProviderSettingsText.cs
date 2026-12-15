@@ -11,6 +11,17 @@ public static class ProviderSettingsText
     public const string NoSelection = "未选择语音供应商";
 
     public const string SelectionMissing = "所选供应商不可用或已移除，转写将回落到进程内推理。";
+    /// <summary>
+    /// 听写引擎走语音供应商、所选供应商已不可用或移除，且回退关闭（<c>asr.allowLocalFallback=false</c>）时的状态文案：
+    /// 明确告知转写直接报错，不得宣称回落进程内推理。
+    /// </summary>
+    public const string SelectionMissingNoFallback = "所选供应商不可用或已移除，转写将直接报错。";
+
+    /// <summary>
+    /// 所选供应商已不可用或移除，但不涉及听写回退语义时的状态文案：
+    /// 仅实时（realtime）槽位缺失，或听写引擎不是语音供应商时使用。
+    /// </summary>
+    public const string SelectionMissingNeutral = "所选供应商不可用或已移除。";
 
     public const string Unavailable = "不可用";
 
@@ -53,10 +64,6 @@ public static class ProviderSettingsText
 
     public static string Used(string displayName) =>
         "已选用「" + displayName + "」，保存后转写走该供应商。";
-
-    /// <summary>已选用但不可用。参数：显示名、原因。</summary>
-    public static string UsedButUnavailable(string displayName, string? reason) =>
-        "已选用「" + displayName + "」，但它当前不可用：" + (reason ?? Unavailable) + "。启用后转写会回落进程内。";
 
     /// <summary>写配置失败。参数：原因。</summary>
     public static string WriteFailed(string reason) => "写入配置失败：" + reason;

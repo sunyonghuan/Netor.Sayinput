@@ -1,6 +1,7 @@
 using Netor.Sayinput.Desktop.Mvvm;
 using Netor.Sayinput.Desktop.Shell;
 using Netor.Sayinput.Domain.Abstractions;
+using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Domain.Providers;
 
 namespace Netor.Sayinput.Desktop.Settings;
@@ -271,11 +272,33 @@ public sealed partial class ProviderSettingsViewModel : Bindable
         if (asrId.Length > 0 || realtimeId.Length > 0)
         {
             StatusFailed = true;
-            StatusText = ProviderSettingsText.SelectionMissing;
+            StatusText = MissingSelectionText(asrId);
             return;
         }
 
         ClearSelection();
+    }
+
+    /// <summary>
+    /// 所选供应商不在目录里时的状态文案。只有「听写槽位缺失且引擎走语音供应商」才涉及回退语义，
+    /// 回退开关决定说回落到进程内推理还是直接报错；其余情形（仅实时槽位缺失、引擎不走供应商）用中性文案。
+    /// </summary>
+    private string MissingSelectionText(string asrId)
+    {
+        if (asrId.Length == 0)
+        {
+            return ProviderSettingsText.SelectionMissingNeutral;
+        }
+
+        var asr = _settings.Current.Asr;
+        if (asr.Engine != AsrEngineKind.Provider)
+        {
+            return ProviderSettingsText.SelectionMissingNeutral;
+        }
+
+        return asr.AllowLocalFallback
+            ? ProviderSettingsText.SelectionMissing
+            : ProviderSettingsText.SelectionMissingNoFallback;
     }
 
     private void ClearSelection()
