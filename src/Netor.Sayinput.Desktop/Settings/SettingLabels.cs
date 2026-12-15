@@ -91,6 +91,14 @@ public static class SettingLabels
     public static string ActiveInferenceProvider(string providerId) =>
         "当前引擎：语音供应商。所选 " + providerId + " 不可用时，转写自动回落进程内推理。";
 
+    /// <summary>已选供应商、但回退已关闭：所选供应商不可用时直接报错，不回落进程内。</summary>
+    public static string ActiveInferenceProviderNoFallback(string providerId) =>
+        "当前引擎：语音供应商。所选 " + providerId + " 不可用时直接报错，不会回落到进程内推理。";
+
+    /// <summary>未选供应商、且回退已关闭：转写会直接报错，不回落进程内。</summary>
+    public const string ActiveInferenceProviderPendingNoFallback =
+        "当前引擎：语音供应商（尚未选用具体供应商，回退已关闭，转写会直接报错）";
+
     // ── 推理宿主释放（01-工作模式与推理引擎 §4.3）──────────────────────
 
     /// <summary>保存后不再需要进程内宿主，显存已经归还。</summary>

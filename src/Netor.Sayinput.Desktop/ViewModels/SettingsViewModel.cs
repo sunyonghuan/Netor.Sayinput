@@ -215,15 +215,16 @@ public sealed partial class SettingsViewModel : Bindable
     }
 
     /// <summary>
-    /// 选了供应商引擎时的生效说明。未选用具体供应商时进程内引擎仍会兜底，
+    /// 选了供应商引擎时的生效说明。是否回落进程内由「允许回退」开关决定，
     /// 必须写出来，否则界面只有一句“当前模型尚未就绪”会让人以为整体挂了。
     /// </summary>
     private string ProviderActiveText()
     {
         var active = _settings.Current.Provider.ActiveFor(ProviderSlot.Asr);
+        var fallback = _settings.Current.Asr.AllowLocalFallback;
         return active.Length == 0
-            ? SettingLabels.ActiveInferenceProviderPending
-            : SettingLabels.ActiveInferenceProvider(active);
+            ? fallback ? SettingLabels.ActiveInferenceProviderPending : SettingLabels.ActiveInferenceProviderPendingNoFallback
+            : fallback ? SettingLabels.ActiveInferenceProvider(active) : SettingLabels.ActiveInferenceProviderNoFallback(active);
     }
 
     /// <summary>
