@@ -324,6 +324,7 @@ public sealed partial class JsonAppSettingsTests{
         Assert.IsNotNull(settings.Current.Assistant);
         Assert.IsTrue(settings.Current.Assistant.Enabled, "用户值 enabled=true 应保留");
         Assert.AreEqual(6000, settings.Current.Assistant.HangUpTimeoutMs, "缺键应补 6000");
+        Assert.AreEqual(30, settings.Current.Assistant.IdleHangUpSeconds, "缺键应补 30（闭环修正 B）");
         Assert.IsTrue(settings.Current.Assistant.AllowDictationFallback, "缺键应补 true");
     }
 
