@@ -45,7 +45,7 @@ public sealed partial class SettingsViewModel
         try
         {
             // 供应商参数先提交：校验失败时不应把页面其余字段写进去。
-            var provider = ProviderSettings?.CommitDraft() ?? ProviderCommitResult.Nothing;
+            var provider = ProviderSettings?.CommitDraft(Draft.AssistantEnabled) ?? ProviderCommitResult.Nothing;
             if (!provider.Succeeded)
             {
                 SaveErrorMessage = provider.Error;
@@ -62,6 +62,15 @@ public sealed partial class SettingsViewModel
             // asr 槽位与现在一致，选择与引擎同一次写——分两次写时前一次会被 ProviderSelectionCleanup
             // 当成残留清掉，用户看到的结果就是「选了却没生效」；
             // realtime 槽位只写 provider.active.realtime，不动 provider.active.asr 与 asr.engine。
+            // 引擎已明确选了「进程内」时不因下拉里残留的 asr 选择把引擎改回供应商：
+            // 否则用户无论选什么引擎，保存后都会被覆盖成「语音供应商」。
+            if (provider.ProviderId is { Length: > 0 }
+                && (ProviderSettings?.SelectedSlot ?? ProviderSlot.Asr) == ProviderSlot.Asr
+                && Draft.AsrEngine != AsrEngineKind.Provider)
+            {
+                provider = ProviderCommitResult.Nothing;
+            }
+
             if (provider.ProviderId is { Length: > 0 } providerId)
             {
                 var slot = ProviderSettings?.SelectedSlot ?? ProviderSlot.Asr;

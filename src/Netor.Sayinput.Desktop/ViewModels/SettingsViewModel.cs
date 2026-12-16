@@ -92,11 +92,13 @@ public sealed partial class SettingsViewModel : Bindable
             if (e.PropertyName is nameof(SettingsDraft.AsrEngine) or nameof(SettingsDraft.AsrAllowLocalFallback) or nameof(SettingsDraft.PolishEngine))
             {
                 OnPropertyChanged(nameof(ShowsLocalModelLoadHint));
+                OnPropertyChanged(nameof(ShowProviderPanel));
             }
             if (e.PropertyName is nameof(SettingsDraft.WorkModeIndex) or nameof(SettingsDraft.AssistantEnabled))
             {
                 OnPropertyChanged(nameof(AssistantUnavailable));
                 OnPropertyChanged(nameof(AssistantUnavailableText));
+                OnPropertyChanged(nameof(ShowProviderPanel));
             }
         };
         _settings.Changed += (_, _) => UiDispatch.Post(() => OnPropertyChanged(nameof(ActiveInferenceText)));
@@ -121,8 +123,9 @@ public sealed partial class SettingsViewModel : Bindable
     /// <summary>供应商参数区（05 §5）。为 null 表示未注册，界面隐藏该区。</summary>
     public ProviderSettingsViewModel? ProviderSettings { get; }
 
-    /// <summary>是否显示供应商参数区。</summary>
+    /// <summary>是否注入了供应商参数区。</summary>
     public bool HasProviders => ProviderSettings is not null;
+
 
     /// <summary>是否显示试听按钮。未注入播报服务时不显示，避免点了没反应。</summary>
     public bool HasSpeech => _speech is not null;

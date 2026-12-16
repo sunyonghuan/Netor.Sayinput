@@ -25,41 +25,6 @@ public sealed partial class ProviderSettingsViewModel
     /// <c>ProviderSelectionCleanup</c> 会把刚写进去的选择当成残留清掉。
     /// </para>
     /// </summary>
-    public ProviderCommitResult CommitDraft()
-    {
-        var choice = _selected;
-        if (choice is null)
-        {
-            return ProviderCommitResult.Nothing;
-        }
-
-        // 助理关闭时 realtime 选择不会被任何代码读取，保存前的配置自愈会把它当残留清掉：
-        // 用户看到「保存成功」，下拉里的选择却被静默清空。这里在写任何文件之前就拒绝保存。
-        // 开关取自已落盘的配置而非草稿：设置页目前没有助理开关，草稿原样带回该值，两者恒相等。
-        if (choice.Registered.Descriptor.Slot == ProviderSlot.Realtime && !_settings.Current.Assistant.Enabled)
-        {
-            StatusFailed = true;
-            StatusText = ProviderSettingsText.RealtimeNeedsAssistant;
-            return ProviderCommitResult.Failed(ProviderSettingsText.RealtimeNeedsAssistant);
-        }
-
-        // 不可用项允许被记住选择（界面会写明原因；回退开启时转写回落进程内，关闭时直接报错），
-        // 但它没有可写的参数字段，所以只回传 id，不读不写 config.json。
-        if (!choice.Availability.IsAvailable)
-        {
-            return ProviderCommitResult.Selected(choice.Id);
-        }
-        // 表单还没载入（用户本次没打开过供应商卡片）时只回传选择：
-        // 此时 _groups 为空，写盘只会把读到的值原样回写一次，没有意义却会刷新文件时间。
-        if (_groups.Count > 0 && !WriteDraft(choice))
-        {
-            return ProviderCommitResult.Failed(StatusText);
-        }
-
-        StatusFailed = false;
-        StatusText = ProviderSettingsText.ConfigSaved;
-        return ProviderCommitResult.Selected(choice.Id);
-    }
 
     /// <summary>
     /// 配置已随页面保存落盘后，按 05 §6.2 让子进程带新配置重启。

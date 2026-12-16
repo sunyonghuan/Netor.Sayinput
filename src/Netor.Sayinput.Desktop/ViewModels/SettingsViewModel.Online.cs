@@ -169,4 +169,10 @@ public sealed partial class SettingsViewModel
         OnPropertyChanged(nameof(ShowOnlineModelsError));
         OnPropertyChanged(nameof(ShowOnlineModelsInfo));
     }
+
+    /// <summary>
+    /// 供应商参数区是否对用户可见：引擎走「语音供应商」、或处于语音助理模式（助理需要实时供应商）时才显示。
+    /// 进程内识别用不到供应商，摆在这里只会让人误以为必须选一个。
+    /// </summary>
+    public bool ShowProviderPanel => HasProviders && (Draft.IsProviderInference || Draft.IsAssistantMode);
 }

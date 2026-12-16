@@ -586,7 +586,7 @@
 
       <!-- 供应商参数区（05 §5、§7.1）单独一张卡片：原型里它是独立的 form-card，
            与“系统”卡片混排会让行高与卡片边界对不齐。DataContext 切到 Settings.ProviderSettings。 -->
-      <Border IsVisible="{Binding Settings.HasProviders}"
+      <Border IsVisible="{Binding Settings.ShowProviderPanel}"
               Background="{Binding Chrome.CardBrush}" BorderBrush="{Binding Chrome.LineBrush}"
               BorderThickness="1" CornerRadius="10" Padding="16,4">
         <StackPanel>
