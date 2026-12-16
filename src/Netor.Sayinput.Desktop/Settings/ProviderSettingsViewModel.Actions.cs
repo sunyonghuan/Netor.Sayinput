@@ -74,8 +74,18 @@ public sealed partial class ProviderSettingsViewModel
 
         try
         {
-            var snapshot = await Task.Run(() => _store.Read(choice.Registered.Descriptor)).ConfigureAwait(true);
-            Groups = ProviderFormBuilder.Build(choice.Registered.Descriptor.Fields, snapshot.Values);
+            var descriptor = choice.Registered.Descriptor;
+            var snapshot = await Task.Run(() => _store.Read(descriptor)).ConfigureAwait(true);
+
+            // 读取是异步的：用户可能已经切到另一家供应商。后到的旧读取若照样灌进表单，
+            // 输入框里会留着上一家的 API Key，保存时还会把它写进新供应商的配置——
+            // 两家看起来「密钥一样」就是这么来的。当前选择已换人时丢弃本次结果。
+            if (!ReferenceEquals(_selected, choice))
+            {
+                return;
+            }
+
+            Groups = ProviderFormBuilder.Build(descriptor.Fields, snapshot.Values);
             WireChoicesCommands(choice);
 
             StatusFailed = snapshot.WasReset;
