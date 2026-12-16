@@ -14,13 +14,13 @@ public sealed class AiToolRegistry
     private readonly Dictionary<string, IAiTool> _byName;
 
     /// <summary>
-    /// 用工具集合构造注册表；空集合合法（<see cref="Count"/> 为 0）。
+    /// 用工具来源集合构造注册表；空集合合法（<see cref="Count"/> 为 0）。
     /// </summary>
-    /// <param name="tools">已注册的工具集合。</param>
+    /// <param name="providers">已注册的工具来源集合；各来源的工具在此汇总。</param>
     /// <exception cref="InvalidOperationException">存在重名工具时抛出，消息包含冲突工具名。</exception>
-    public AiToolRegistry(IEnumerable<IAiTool> tools)
+    public AiToolRegistry(IEnumerable<IAiToolProvider> providers)
     {
-        var list = tools.ToList();
+        var list = providers.SelectMany(p => p.Tools).ToList();
         _byName = new Dictionary<string, IAiTool>(list.Count, StringComparer.Ordinal);
         foreach (var tool in list)
         {

@@ -17,7 +17,7 @@ namespace Netor.Sayinput.Application.Tools;
 /// 注册全程不使用反射与程序集扫描：适配器实例由工厂委托显式构造，
 /// 参数绑定仅走传入的源生成 <see cref="JsonTypeInfo{TArguments}"/>，兼容 Native AOT。
 /// 工具重名错误不在注册时检查，而是在解析 <see cref="AiToolRegistry"/>
-/// （构造时物化 <c>IEnumerable&lt;IAiTool&gt;</c>）时抛出。
+/// （构造时汇总全部 <see cref="IAiToolProvider"/> 来源）时抛出。
 /// </para>
 /// </remarks>
 public static class AiToolServiceCollectionExtensions
@@ -63,7 +63,8 @@ public static class AiToolServiceCollectionExtensions
 
     /// <summary>
     /// 登记 <see cref="AiToolRegistry"/> 单例（TryAdd，重复调用不叠加）；
-    /// 解析时聚合容器中全部 <see cref="IAiTool"/>，重名工具在此刻抛出。
+    /// 解析时把容器中零散登记的全部 <see cref=“IAiTool”/> 汇总为一个 <see cref=“AiToolProvider”/> 来源，
+    /// 再连同其他 <see cref=“IAiToolProvider”/> 来源一起交给注册表；重名工具在此刻抛出。
     /// </summary>
     /// <param name="services">服务集合。</param>
     /// <returns>同一 <paramref name="services"/>，便于链式调用。</returns>
@@ -72,7 +73,8 @@ public static class AiToolServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.TryAddSingleton(sp => new AiToolRegistry(sp.GetServices<IAiTool>()));
+        services.TryAddSingleton<IAiToolProvider>(sp => new AiToolProvider(sp.GetServices<IAiTool>()));
+        services.TryAddSingleton(sp => new AiToolRegistry(sp.GetServices<IAiToolProvider>()));
 
         return services;
     }

@@ -140,3 +140,12 @@ flowchart LR
 | 子进程 `stderr` | 平时是 Debug 级，**默认不写盘**；会话失败或出现 `Failed` 帧时，最近 20 行会被提升成一条 Warning 写进主日志 |
 
 所以子进程 `stderr` 里的诊断不是白写的：平时看不到，但一出错就全量浮出。写的时候尽量带上你以为是现场的那几项（上游返回码、模型 ID、帧计数），不要只写「失败」。
+
+## 8. 工具来源契约（IAiToolProvider）
+
+- **接口**：`Netor.Sayinput.Application.Tools.IAiToolProvider`，只有一个属性 `IReadOnlyList<IAiTool> Tools`，语义是「本来源提供的全部工具」；空列表合法。
+- **汇总方式**：`AiToolRegistry` 构造时接收 `IEnumerable<IAiToolProvider>`，把各来源的工具合并后按名称 Ordinal 建索引；跨来源重名同样抛 `InvalidOperationException`。注册表与 `AiToolDispatcher` 不感知来源。
+- **内置实现**：只有 `BuiltinToolProvider`，仅提供 `hang_up`（`HangUpTool` 单例）。本阶段不新增其他工具，也不做插件加载。
+- **将来插件接入**：实现 `IAiToolProvider`，返回插件自带的工具实例，在 `CompositionRoot` 登记为 `IAiToolProvider` 单例即可；注册表、调度器、编排器均不用改。
+- **不做的事**：不做目录扫描，不做程序集加载，不用反射；来源只能由组合根显式登记（与语音供应商的 `speechs/` 子进程目录扫描是两套机制，互不混用）。
+- **测试**：`BuiltinToolProviderTests`（仅含 hang_up、描述一致、多来源汇总、跨来源重名拒绝）。

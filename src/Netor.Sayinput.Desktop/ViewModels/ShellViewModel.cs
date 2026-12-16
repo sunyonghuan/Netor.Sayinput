@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Netor.Sayinput.Application.Realtime;
 using Netor.Sayinput.Application.Services;
 using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Desktop.History;
@@ -17,6 +20,8 @@ public sealed partial class ShellViewModel : Bindable
     private readonly IPipelineEventIngress _ingress;
     private readonly IClipboardService _clipboard;
     private readonly IAppSettings _settings;
+    private readonly IAssistantWakeHandler? _assistant;
+    private readonly ILogger _logger;
     private readonly string _historyDirectory;
     private TextBufferEdit? _edit;
     private AppState _status = AppState.Bootstrapping;
@@ -44,7 +49,9 @@ public sealed partial class ShellViewModel : Bindable
         IClipboardService clipboard,
         IAppSettings settings,
         SettingsViewModel settingsViewModel,
-        string historyDirectory)
+        string historyDirectory,
+        IAssistantWakeHandler? assistant = null,
+        ILogger<ShellViewModel>? logger = null)
     {
         _machine = machine;
         _buffer = buffer;
@@ -53,6 +60,10 @@ public sealed partial class ShellViewModel : Bindable
         _settings = settings;
         Settings = settingsViewModel;
         _historyDirectory = historyDirectory;
+        // 助理通话由 IAssistantWakeHandler 独立管理，主状态机保持 Sleeping；
+        // 托盘「立即休眠」要能结束它。可为 null（测试替身 / 无助理模块）。
+        _assistant = assistant;
+        _logger = logger ?? NullLogger<ShellViewModel>.Instance;
         _historyDays = HistoryIndex.Load(historyDirectory, "");
         OpenMainCommand = new RelayCommand(() => OpenMainRequested?.Invoke(this, EventArgs.Empty));
         SendCommand = new RelayCommand(RequestSend);
@@ -327,14 +338,6 @@ public sealed partial class ShellViewModel : Bindable
 
     private void Clear() => _buffer.Clear();
 
-
-    private void RequestSleep()
-    {
-        if (_machine.Current.Status == AppState.Listening)
-        {
-            _ingress.TryPost(new IdleTimeoutEvent("tray"));
-        }
-    }
 
     private async void ToggleSpeech()
     {

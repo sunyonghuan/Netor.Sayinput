@@ -297,7 +297,7 @@ public sealed class AiToolDispatcherTests
     [TestMethod]
     public void Constructor_ZeroTimeout_ThrowsArgumentOutOfRange()
     {
-        var registry = new AiToolRegistry(Array.Empty<IAiTool>());
+        var registry = new AiToolRegistry(Array.Empty<IAiToolProvider>());
 
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(
             () => new AiToolDispatcher(registry, TimeSpan.Zero));
@@ -312,7 +312,7 @@ public sealed class AiToolDispatcherTests
             SampleToolServiceCollectionExtensions.SampleParameters,
             SampleToolJsonContext.Default.SampleToolArguments,
             handler);
-        var registry = new AiToolRegistry(new IAiTool[] { adapter });
+        var registry = new AiToolRegistry(new IAiToolProvider[] { new StaticToolProvider(adapter) });
         return new AiToolDispatcher(registry, timeout);
     }
 
