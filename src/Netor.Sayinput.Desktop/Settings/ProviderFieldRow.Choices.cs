@@ -31,6 +31,12 @@ public sealed partial class ProviderFieldRow
     /// <summary>是否显示拉取按钮：声明了 choices 且已注入命令。</summary>
     public bool HasFetchButton => HasChoices && FetchChoicesCommand is not null;
 
+    /// <summary>
+    /// 候选值是否为空。拉取候选值前的落盘据此跳过本字段：它是用户此刻要选的值，
+    /// 不能让「必填」把拉取自己拦死；为空时不写盘，保留磁盘上的旧值。
+    /// </summary>
+    public bool IsEmptyChoice() => string.IsNullOrWhiteSpace(_text);
+
     /// <summary>由设置页注入拉取动作（同一行只注入一次）。</summary>
     public void AttachFetchCommand(AsyncRelayCommand command)
     {

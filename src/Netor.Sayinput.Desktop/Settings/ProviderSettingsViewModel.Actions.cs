@@ -166,13 +166,22 @@ public sealed partial class ProviderSettingsViewModel
     /// 把表单当前值校验并落盘（不含子进程重启）。失败时已写入状态行并返回 false。
     /// 抽出来供「先存盘再执行命令」复用（05 §6.2、§5.5）：拉取候选值不应顺带重启子进程。
     /// </summary>
-    private bool WriteDraft(ProviderChoice choice)
+    /// <param name="skipKey">
+    /// 跳过校验的字段键，仅拉取候选值时传入被拉取字段自己。跳过只影响本次落盘：
+    /// 该字段为空时不写入（保留磁盘上的旧值），页面「保存」仍按完整规则校验。
+    /// </param>
+    private bool WriteDraft(ProviderChoice choice, string? skipKey = null)
     {
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
         var invalid = new List<string>();
 
         foreach (var row in _groups.SelectMany(group => group.Rows))
         {
+            if (string.Equals(row.Key, skipKey, StringComparison.Ordinal) && row.IsEmptyChoice())
+            {
+                continue;
+            }
+
             if (!row.Validate())
             {
                 invalid.Add(row.Label + "：" + row.Error);
@@ -343,7 +352,8 @@ public sealed partial class ProviderSettingsViewModel
 
         try
         {
-            if (!WriteDraft(choice))
+            // 被拉取的字段允许为空：它正是用户此刻要选的值，不能让「必填」把拉取自己拦死（05 §5.5）。
+            if (!WriteDraft(choice, skipKey: row.Key))
             {
                 return;
             }
