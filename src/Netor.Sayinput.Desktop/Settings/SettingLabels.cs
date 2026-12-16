@@ -84,6 +84,12 @@ public static class SettingLabels
     public const string GpuInventoryLoading = "正在读取显卡型号和显存…";
     public const string GpuInventoryEmpty = "未探测到可用的推理显卡。";
     public const string ActiveInferenceExternal = "当前引擎：外部 HTTP 服务";
+
+    /// <summary>
+    /// 引擎选的是进程内，但本次启动没有创建进程内宿主（启动时引擎是供应商或 HTTP）。
+    /// 只能重启后生效，不能显示成「外部 HTTP 服务」。
+    /// </summary>
+    public const string ActiveInferenceInProcessPending = "当前引擎：进程内（本地模型尚未加载，重启后生效）";
     public const string ActiveInferenceNotReady = "当前模型尚未就绪";
     public const string ActiveInferenceProviderPending = "当前引擎：语音供应商（尚未选用具体供应商，转写会回落进程内）";
 

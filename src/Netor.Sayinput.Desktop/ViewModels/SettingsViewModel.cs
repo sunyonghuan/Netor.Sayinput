@@ -166,12 +166,16 @@ public sealed partial class SettingsViewModel : Bindable
 
     public string CpuCapacityText => SettingLabels.CpuCapacity(Environment.ProcessorCount);
 
-    public string ActiveInferenceText => _settings.Current.Asr.Engine == AsrEngineKind.Provider
-        ? ProviderActiveText()
-        : _host is null ? SettingLabels.ActiveInferenceExternal
-        : _host.ActiveBackend is { } backend
-            ? SettingLabels.ActiveInferenceEffective(SettingLabels.Choice(backend), _host.ActiveDetail)
-            : SettingLabels.ActiveInferenceNotReady;
+    public string ActiveInferenceText => _settings.Current.Asr.Engine switch
+    {
+        AsrEngineKind.Provider => ProviderActiveText(),
+        AsrEngineKind.Http => SettingLabels.ActiveInferenceExternal,
+        _ => _host is null
+            ? SettingLabels.ActiveInferenceInProcessPending
+            : _host.ActiveBackend is { } backend
+                ? SettingLabels.ActiveInferenceEffective(SettingLabels.Choice(backend), _host.ActiveDetail)
+                : SettingLabels.ActiveInferenceNotReady,
+    };
 
     /// <summary>
     /// 实时出字能力的只读说明。判定依据是引擎与供应商声明，不给用户选：
@@ -217,18 +221,6 @@ public sealed partial class SettingsViewModel : Bindable
         OnPropertyChanged(nameof(ShowStreamingPreviewDraftSwitch));
     }
 
-    /// <summary>
-    /// 选了供应商引擎时的生效说明。是否回落进程内由「允许回退」开关决定，
-    /// 必须写出来，否则界面只有一句“当前模型尚未就绪”会让人以为整体挂了。
-    /// </summary>
-    private string ProviderActiveText()
-    {
-        var active = _settings.Current.Provider.ActiveFor(ProviderSlot.Asr);
-        var fallback = _settings.Current.Asr.AllowLocalFallback;
-        return active.Length == 0
-            ? fallback ? SettingLabels.ActiveInferenceProviderPending : SettingLabels.ActiveInferenceProviderPendingNoFallback
-            : fallback ? SettingLabels.ActiveInferenceProvider(active) : SettingLabels.ActiveInferenceProviderNoFallback(active);
-    }
 
     /// <summary>
     /// 保存前的线上整理校验。返回 null 表示可保存，否则是给用户看的拒绝原因。

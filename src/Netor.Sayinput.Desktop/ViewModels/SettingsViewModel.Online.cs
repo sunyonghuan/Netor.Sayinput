@@ -1,3 +1,4 @@
+using Netor.Sayinput.Domain.Providers;
 using Netor.Sayinput.Desktop.Mvvm;
 using Netor.Sayinput.Desktop.Settings;
 using Netor.Sayinput.Domain.Abstractions;
@@ -175,4 +176,16 @@ public sealed partial class SettingsViewModel
     /// 进程内识别用不到供应商，摆在这里只会让人误以为必须选一个。
     /// </summary>
     public bool ShowProviderPanel => HasProviders && (Draft.IsProviderInference || Draft.IsAssistantMode);
+    /// <summary>
+    /// 选了供应商引擎时的生效说明。是否回落进程内由「允许回退」开关决定，
+    /// 必须写出来，否则界面只有一句“当前模型尚未就绪”会让人以为整体挂了。
+    /// </summary>
+    private string ProviderActiveText()
+    {
+        var active = _settings.Current.Provider.ActiveFor(ProviderSlot.Asr);
+        var fallback = _settings.Current.Asr.AllowLocalFallback;
+        return active.Length == 0
+            ? fallback ? SettingLabels.ActiveInferenceProviderPending : SettingLabels.ActiveInferenceProviderPendingNoFallback
+            : fallback ? SettingLabels.ActiveInferenceProvider(active) : SettingLabels.ActiveInferenceProviderNoFallback(active);
+    }
 }
