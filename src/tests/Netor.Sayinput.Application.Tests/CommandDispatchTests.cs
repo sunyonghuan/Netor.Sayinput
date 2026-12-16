@@ -93,7 +93,7 @@ public sealed class CommandDispatchTests
 
         public bool IsActive => false;
 
-        public Task<bool> TryStartAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+        public Task<AssistantStartResult> TryStartAsync(CancellationToken cancellationToken) => Task.FromResult(AssistantStartResult.Started);
 
         public Task<bool> PreemptForPttAsync(bool allowFallback, CancellationToken cancellationToken) =>
             Task.FromResult(true);

@@ -1,6 +1,7 @@
 using Netor.Sayinput.Application.Pipeline;
 using Netor.Sayinput.Application.Realtime;
 using Netor.Sayinput.Application.StateMachine;
+using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Events;
 using Netor.Sayinput.Domain.Models;
 namespace Netor.Sayinput.Application.Tests;
@@ -13,9 +14,10 @@ namespace Netor.Sayinput.Application.Tests;
 public sealed class PipelineHostedServiceAssistantTests
 {
     private static PipelineHostedService CreateService(
-        PipelineChannel pipeline, AppStateMachine machine, RecordingSink sink, FakeAssistantWakeHandler fake)
-        // 参数顺序：channel, machine, sink, executor, deferred, options, sessions, logger, streaming, assistant
-        => new(pipeline, machine, sink, null, null, null, null, null, null, fake);
+        PipelineChannel pipeline, AppStateMachine machine, RecordingSink sink, FakeAssistantWakeHandler fake,
+        ISpeechService? speech = null)
+        // 参数顺序：channel, machine, sink, executor, deferred, options, sessions, logger, streaming, assistant, speech
+        => new(pipeline, machine, sink, null, null, null, null, null, null, fake, speech);
 
     private static WakeWordDetectedEvent WakeWord() => new("小月", true);
 
@@ -42,7 +44,7 @@ public sealed class PipelineHostedServiceAssistantTests
         var pipeline = new PipelineChannel();
         var machine = StateMachineSamples.Reach(AppState.Sleeping);
         var sink = new RecordingSink();
-        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = true };
+        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = AssistantStartResult.Started };
         var service = CreateService(pipeline, machine, sink, fake);
 
         await pipeline.WriteAsync(WakeWord());
@@ -60,7 +62,7 @@ public sealed class PipelineHostedServiceAssistantTests
         var pipeline = new PipelineChannel();
         var machine = StateMachineSamples.Reach(AppState.Sleeping);
         var sink = new RecordingSink();
-        var fake = new FakeAssistantWakeHandler { IsEnabled = true, IsActive = true, TryStartResult = true };
+        var fake = new FakeAssistantWakeHandler { IsEnabled = true, IsActive = true, TryStartResult = AssistantStartResult.Started };
         var service = CreateService(pipeline, machine, sink, fake);
 
         await pipeline.WriteAsync(WakeWord());
@@ -75,12 +77,75 @@ public sealed class PipelineHostedServiceAssistantTests
     }
 
     [TestMethod]
+    public async Task RunAsync_AssistantStartFailed_WakeWordDoesNotEnterStateMachine()
+    {
+        var pipeline = new PipelineChannel();
+        var machine = StateMachineSamples.Reach(AppState.Sleeping);
+        var sink = new RecordingSink();
+        var failed = new AssistantStartResult(
+            AssistantStartOutcome.ConnectFailed, AssistantSpeechText.ConnectFailed);
+        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = failed };
+        var service = CreateService(pipeline, machine, sink, fake);
+
+        await pipeline.WriteAsync(WakeWord());
+        Assert.IsTrue(pipeline.TryComplete());
+        await service.RunAsync(CancellationToken.None);
+
+        // 失败即停止：不回落听写，状态保持 Sleeping，状态机既不 Accepted 也不 Ignored。
+        Assert.AreEqual(AppState.Sleeping, machine.Current.Status);
+        Assert.AreEqual(1, fake.TryStartCalls);
+        Assert.HasCount(0, sink.Accepted);
+        Assert.HasCount(0, sink.Ignored);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_AssistantStartFailed_AnnouncesReasonWithHighPriority()
+    {
+        var pipeline = new PipelineChannel();
+        var machine = StateMachineSamples.Reach(AppState.Sleeping);
+        var sink = new RecordingSink();
+        var speech = new RecordingSpeech();
+        var failed = new AssistantStartResult(
+            AssistantStartOutcome.NoRealtimeProvider, AssistantSpeechText.NoRealtimeProvider);
+        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = failed };
+        var service = CreateService(pipeline, machine, sink, fake, speech);
+
+        await pipeline.WriteAsync(new AssistantModeRequestedEvent());
+        Assert.IsTrue(pipeline.TryComplete());
+        await service.RunAsync(CancellationToken.None);
+
+        Assert.HasCount(1, speech.Cues);
+        Assert.AreEqual(AssistantSpeechText.FailureAnnouncement(failed), speech.Cues[0]);
+        Assert.AreEqual(CuePriority.High, speech.Priorities[0]);
+        Assert.AreEqual(AppState.Sleeping, machine.Current.Status);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_AssistantStartFailed_SpeechDisabled_NoAnnouncement()
+    {
+        var pipeline = new PipelineChannel();
+        var machine = StateMachineSamples.Reach(AppState.Sleeping);
+        var sink = new RecordingSink();
+        var speech = new RecordingSpeech { IsEnabled = false };
+        var failed = new AssistantStartResult(AssistantStartOutcome.UplinkFailed, AssistantSpeechText.UplinkFailed);
+        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = failed };
+        var service = CreateService(pipeline, machine, sink, fake, speech);
+
+        await pipeline.WriteAsync(WakeWord());
+        Assert.IsTrue(pipeline.TryComplete());
+        await service.RunAsync(CancellationToken.None);
+
+        Assert.HasCount(0, speech.Cues);
+        Assert.AreEqual(AppState.Sleeping, machine.Current.Status);
+    }
+
+    [TestMethod]
     public async Task RunAsync_AssistantModeCommand_StartsAssistantAndSkipsStateMachine()
     {
         var pipeline = new PipelineChannel();
         var machine = StateMachineSamples.Reach(AppState.Sleeping);
         var sink = new RecordingSink();
-        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = true };
+        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = AssistantStartResult.Started };
         var service = CreateService(pipeline, machine, sink, fake);
 
         await pipeline.WriteAsync(new AssistantModeRequestedEvent());
@@ -116,7 +181,8 @@ public sealed class PipelineHostedServiceAssistantTests
 
         public bool IsActive { get; init; }
 
-        public bool TryStartResult { get; init; } = true;
+        /// <summary>TryStartAsync 的返回值；默认成功，失败用例显式给出 Outcome。</summary>
+        public AssistantStartResult TryStartResult { get; init; } = AssistantStartResult.Started;
 
         public bool PreemptResult { get; init; } = true;
 
@@ -126,7 +192,7 @@ public sealed class PipelineHostedServiceAssistantTests
 
         public bool? AllowFallbackReceived { get; private set; }
 
-        public Task<bool> TryStartAsync(CancellationToken ct)
+        public Task<AssistantStartResult> TryStartAsync(CancellationToken ct)
         {
             TryStartCalls++;
             return Task.FromResult(TryStartResult);
@@ -137,6 +203,35 @@ public sealed class PipelineHostedServiceAssistantTests
             PreemptCalls++;
             AllowFallbackReceived = allowFallback;
             return Task.FromResult(PreemptResult);
+        }
+    }
+
+    private sealed class RecordingSpeech : ISpeechService
+    {
+        public List<string> Cues { get; } = [];
+
+        public List<CuePriority> Priorities { get; } = [];
+
+        public bool IsEnabled { get; set; } = true;
+
+        public void Enqueue(string text, CuePriority priority = CuePriority.Normal)
+        {
+            Cues.Add(text);
+            Priorities.Add(priority);
+        }
+
+        public Task<PreviewResult> PreviewAsync(
+            string text,
+            SynthesisOptions options,
+            CancellationToken cancellationToken) => Task.FromResult(PreviewResult.Silent);
+
+        public Task SpeakAsync(string text, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task PreloadAsync(IEnumerable<string> texts, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public void CancelAll()
+        {
         }
     }
 

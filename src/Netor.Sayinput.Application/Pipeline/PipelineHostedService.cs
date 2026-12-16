@@ -3,6 +3,7 @@ using Netor.Sayinput.Application.Services;
 using Netor.Sayinput.Application.Speech;
 using Netor.Sayinput.Application.Realtime;
 using Netor.Sayinput.Application.StateMachine;
+using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Events;
 using Netor.Sayinput.Domain.Models;
 
@@ -20,6 +21,7 @@ public sealed class PipelineHostedService
     private readonly IPttSessionOrchestrator? _sessions;
     private readonly IStreamingTranscriptionCoordinator? _streaming;
     private readonly IAssistantWakeHandler? _assistant;
+    private readonly ISpeechService? _speech;
     private readonly bool _assistantAllowDictationFallback;
     private readonly ILogger<PipelineHostedService> _logger;
 
@@ -33,7 +35,8 @@ public sealed class PipelineHostedService
         IPttSessionOrchestrator? sessions = null,
         ILogger<PipelineHostedService>? logger = null,
         IStreamingTranscriptionCoordinator? streaming = null,
-        IAssistantWakeHandler? assistant = null)
+        IAssistantWakeHandler? assistant = null,
+        ISpeechService? speech = null)
     {
         ArgumentNullException.ThrowIfNull(channel);
         ArgumentNullException.ThrowIfNull(machine);
@@ -46,6 +49,7 @@ public sealed class PipelineHostedService
         _sessions = sessions;
         _streaming = streaming;
         _assistant = assistant;
+        _speech = speech;
         _assistantAllowDictationFallback = options?.Assistant.AllowDictationFallback ?? true;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PipelineHostedService>.Instance;
     }
@@ -107,24 +111,21 @@ public sealed class PipelineHostedService
             return true;
         }
 
-        // 助理模式分流（主程序接线设计 §1）：唤醒词被助理接管时不进听写状态机，
+        // 助理模式分流（主程序接线设计 §1）：唤醒词 / 语音命令被助理接管时不进听写状态机，
         // 不预热、不开 PTT 闸；主状态保持 Sleeping。
-        if (pipelineEvent is WakeWordDetectedEvent && _assistant is { IsEnabled: true })
-        {
-            if (await _assistant.TryStartAsync(cancellationToken).ConfigureAwait(false))
-            {
-                return true;
-            }
-        }
 
-        // 语音命令进入助理：与唤醒词是同一接管路径；成功即不进听写状态机，
-        // 失败则不 return，让事件落到状态机被 Ignored（与唤醒分支一致）。
-        if (pipelineEvent is AssistantModeRequestedEvent && _assistant is { IsEnabled: true })
+        // 启动失败时同样不回落听写：记 Warning、播报原因，并消费本次事件（闭环修正方案 §3 A）。
+        // IsEnabled=false 的分支行为不变，仍走听写。
+        if ((pipelineEvent is WakeWordDetectedEvent or AssistantModeRequestedEvent)
+            && _assistant is { IsEnabled: true })
         {
-            if (await _assistant.TryStartAsync(cancellationToken).ConfigureAwait(false))
+            var start = await _assistant.TryStartAsync(cancellationToken).ConfigureAwait(false);
+            if (!start.IsStarted)
             {
-                return true;
+                ReportAssistantStartFailure(pipelineEvent, start);
             }
+
+            return true;
         }
 
         TransitionResult result;
@@ -211,6 +212,19 @@ public sealed class PipelineHostedService
         }
 
         return !result.Terminate;
+    }
+
+    /// <summary>助理启动失败：记录含 Outcome 与 Reason 的 Warning，并把原因播报给用户；不回落听写。</summary>
+    private void ReportAssistantStartFailure(PipelineEvent pipelineEvent, AssistantStartResult start)
+    {
+        _logger.LogWarning(
+            "[Pipeline] {Event} 助理启动失败（Outcome={Outcome}, Reason={Reason}），本次唤醒不回落听写。",
+            pipelineEvent.GetType().Name, start.Outcome, start.Reason);
+
+        if (_speech is { IsEnabled: true })
+        {
+            _speech.Enqueue(AssistantSpeechText.FailureAnnouncement(start), CuePriority.High);
+        }
     }
 
     private void RememberDeferred(PipelineEvent pipelineEvent, TransitionResult result)

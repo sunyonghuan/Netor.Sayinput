@@ -81,34 +81,33 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
 
     /// <summary>
     /// 尝试以本次唤醒启动助理会话。已活跃时直接返回 true（幂等，不重复启动）；
-    /// 未开启、未选供应商或启动失败时返回 false，由调用方按听写链路处理。
+    /// 未开启、未选供应商或启动失败时返回带具体原因的结果，由调用方记录日志并播报，不回落听写。
     /// </summary>
     /// <param name="ct">取消令牌。</param>
-    public async Task<bool> TryStartAsync(CancellationToken ct)
+    public async Task<AssistantStartResult> TryStartAsync(CancellationToken ct)
     {
-        // 1. 已活跃：幂等返回 true。
+        // 1. 已活跃：幂等返回成功。
         if (IsActive)
         {
-            return true;
+            return AssistantStartResult.Started;
         }
 
-        // 2. 未开启或未选供应商：回落听写。
-        if (!IsEnabled)
+        // 2. 未开启：带原因返回，不建连。
+        if (!_options.Assistant.Enabled)
         {
-            if (_options.Assistant.Enabled && !_options.Assistant.AllowDictationFallback)
-            {
-                // 界面提示属界面范围，本批只记日志。
-                _logger.LogWarning("[AssistantWake] 助理模式已开启但未选择实时供应商，且不允许回落听写。");
-            }
-
-            return false;
+            return new AssistantStartResult(AssistantStartOutcome.Disabled, AssistantSpeechText.Disabled);
         }
 
-        // 3. 取当前实时供应商描述符。
+        // 3. 取当前实时供应商描述符；未选供应商时带原因返回。
         var descriptor = _registry.Active(ProviderSlot.Realtime);
         if (descriptor is null)
         {
-            return false;
+            if (!_options.Assistant.AllowDictationFallback)
+            {
+                _logger.LogWarning("[AssistantWake] 助理模式已开启但未选择实时供应商，且不允许回落听写。");
+            }
+
+            return new AssistantStartResult(AssistantStartOutcome.NoRealtimeProvider, AssistantSpeechText.NoRealtimeProvider);
         }
 
         // 4. 生成 32 位小写十六进制会话标识。
@@ -135,11 +134,26 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
         _orchestrator.OnToolResult = session is Netor.Sayinput.Domain.Abstractions.ISupportsToolResult toolResultSink
             ? result => toolResultSink.SendToolResultAsync(result, CancellationToken.None)
             : null;
-        var started = await _orchestrator.StartAssistantAsync(sessionId, sessionOptions, session, ct).ConfigureAwait(false);
+        bool started;
+        try
+        {
+            started = await _orchestrator.StartAssistantAsync(sessionId, sessionOptions, session, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[AssistantWake] 助理会话 {SessionId} 启动时抛出异常。", sessionId);
+            await DisposeSessionQuietlyAsync(session).ConfigureAwait(false);
+            return ConnectFailed(ex.Message);
+        }
+
         if (!started)
         {
             await DisposeSessionQuietlyAsync(session).ConfigureAwait(false);
-            return false;
+            return ConnectFailed(_orchestrator.LastStartFailureReason);
         }
 
         // 8. 绑定上行泵并打开连续采集开关。
@@ -148,13 +162,15 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
             await _pump.Attach(session, ct).ConfigureAwait(false);
             _audioCapture.ContinuousUplinkEnabled = true;
             _logger.LogInformation("[AssistantWake] 助理会话 {SessionId} 已接管本次唤醒。", sessionId);
-            return true;
+            return AssistantStartResult.Started;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[AssistantWake] 助理会话 {SessionId} 绑定上行泵失败，回落听写。", sessionId);
+            _logger.LogError(ex, "[AssistantWake] 助理会话 {SessionId} 绑定上行泵失败。", sessionId);
             await StopCoreAsync().ConfigureAwait(false);
-            return false;
+            return new AssistantStartResult(
+                AssistantStartOutcome.UplinkFailed,
+                AssistantSpeechText.WithDetail(AssistantSpeechText.UplinkFailed, ex.Message));
         }
     }
 
@@ -209,6 +225,11 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
         await _pump.Detach().ConfigureAwait(false);
         _currentSession = null;
     }
+
+    /// <summary>建连失败结果：原因后拼接编排器记录的失败详情或异常消息。</summary>
+    private static AssistantStartResult ConnectFailed(string? detail)
+        => new(AssistantStartOutcome.ConnectFailed,
+            AssistantSpeechText.WithDetail(AssistantSpeechText.ConnectFailed, detail));
 
     /// <summary>释放未启动成功的会话；异常只记日志，不影响回落。</summary>
     private async Task DisposeSessionQuietlyAsync(IRealtimeConversationSession session)

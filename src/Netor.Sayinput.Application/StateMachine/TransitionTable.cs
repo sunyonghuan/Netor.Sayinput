@@ -135,6 +135,9 @@ internal static class TransitionTable
                 WarmupSource.Startup => new PipelineEffect[] { new SpeakEffect("模型加载完成，可以开始说话了。", CuePriority.Normal) },
                 _ => Array.Empty<PipelineEffect>(),
             }));
+        // Assistant mode: dictation warmup is skipped at startup; back to Sleeping with no cue, snapshot unchanged.
+        Add(AppState.Warming, typeof(WarmupSkippedEvent), TransitionRule.To(AppState.Sleeping));
+
         Add(AppState.Warming, typeof(WarmupFailedEvent), TransitionRule.To(
             AppState.Sleeping,
             static (machine, _, _) => machine.TakeWarmupFailureAnnouncement()

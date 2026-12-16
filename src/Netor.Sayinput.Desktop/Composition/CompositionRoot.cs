@@ -169,7 +169,8 @@ public static class CompositionRoot
             sp.GetRequiredService<IPttSessionOrchestrator>(),
             sp.GetRequiredService<ILogger<PipelineHostedService>>(),
             sp.GetRequiredService<IStreamingTranscriptionCoordinator>(),
-            sp.GetRequiredService<IAssistantWakeHandler>()));
+            sp.GetRequiredService<IAssistantWakeHandler>(),
+            sp.GetRequiredService<ISpeechService>()));
         services.AddSingleton<IGlobalHotkey, GlobalHotkeyPump>();
         services.AddSingleton<ISpeechService>(sp => new SpeechService(
             sp.GetRequiredService<ISpeechSynthesizer>(),

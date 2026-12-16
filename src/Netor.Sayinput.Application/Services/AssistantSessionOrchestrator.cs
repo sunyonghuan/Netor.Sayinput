@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Netor.Sayinput.Application.Realtime;
 using Netor.Sayinput.Application.StateMachine;
 using Netor.Sayinput.Application.Tools;
 using Netor.Sayinput.Domain.Abstractions;
@@ -68,6 +69,9 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
     /// <summary>当前连接状态（只读转发状态机快照，跨线程可见性由调用方自行保证）。</summary>
     public AssistantCallState State => _machine.Current;
 
+    /// <summary>最近一次 <see cref="StartAssistantAsync"/> 返回 false 的原因（建连异常消息或状态机拒绝）；供唤醒处理器把可行动的原因带给用户。</summary>
+    public string? LastStartFailureReason { get; private set; }
+
     /// <summary>累计丢弃的迟到字幕条数（回复已作废或跨会话），供测试观测。</summary>
     public long DroppedCaptionCount => Interlocked.Read(ref _droppedCaptionCount);
 
@@ -93,11 +97,15 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(session);
 
+        LastStartFailureReason = null;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             if (_machine.Current is not (AssistantCallState.Idle or AssistantCallState.Failed))
             {
+                LastStartFailureReason = string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    AssistantSpeechText.StartRejectedByState, _machine.Current);
                 _logger.LogDebug("[AssistantSession] 启动被拒绝：当前状态 {State} 不允许启动。", _machine.Current);
                 return false;
             }
@@ -105,6 +113,7 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
             var start = _machine.Transition(new CallStartRequested(sessionId));
             if (!start.Accepted)
             {
+                LastStartFailureReason = AssistantSpeechText.StartRejectedByStateMachine;
                 return false;
             }
 
@@ -136,6 +145,7 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
         catch (Exception ex)
         {
             _logger.LogError(ex, "[AssistantSession] 会话 {SessionId} 建连失败。", sessionId);
+            LastStartFailureReason = ex.Message;
             await TransitionAndExecuteAsync(new CallFailed(sessionId, ex.Message)).ConfigureAwait(false);
             return false;
         }
@@ -144,6 +154,7 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
         if (!connected.Accepted)
         {
             // 建连期间会话已被挂断 / 失败收尾，不再启动读取循环。
+            LastStartFailureReason = AssistantSpeechText.ConnectAborted;
             _logger.LogWarning("[AssistantSession] 会话 {SessionId} CallConnected 被拒绝，放弃启动读取循环。", sessionId);
             return false;
         }

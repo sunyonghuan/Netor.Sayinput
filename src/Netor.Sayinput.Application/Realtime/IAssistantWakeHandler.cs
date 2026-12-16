@@ -2,7 +2,7 @@ namespace Netor.Sayinput.Application.Realtime;
 
 /// <summary>
 /// 语音唤醒进入助理实时会话的入口（主程序接线设计 §1）。
-/// <para>由 <c>PipelineHostedService</c> 在进入听写状态机之前调用；返回 true 表示本次唤醒已被助理接管，听写链路不再处理。</para>
+/// <para>由 <c>PipelineHostedService</c> 在进入听写状态机之前调用；返回 <see cref="AssistantStartResult"/>，成功表示本次唤醒已被助理接管，失败时带可区分的原因。</para>
 /// </summary>
 public interface IAssistantWakeHandler
 {
@@ -13,11 +13,11 @@ public interface IAssistantWakeHandler
     bool IsActive { get; }
 
     /// <summary>
-    /// 尝试以本次唤醒启动助理会话。已活跃时直接返回 true（幂等，不重复启动）；
-    /// 未开启或启动失败时返回 false，由调用方按听写链路处理。
+    /// 尝试以本次唤醒启动助理会话。已活跃时直接返回成功（幂等，不重复启动）；
+    /// 未开启或启动失败时返回带具体原因的结果，由调用方记录日志并播报，不回落听写。
     /// </summary>
     /// <param name="ct">取消令牌。</param>
-    Task<bool> TryStartAsync(CancellationToken ct);
+    Task<AssistantStartResult> TryStartAsync(CancellationToken ct);
 
     /// <summary>
     /// PTT 抢占：助理会话活跃时用户按下 PTT，先结束助理会话再放行听写。

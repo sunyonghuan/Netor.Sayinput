@@ -288,6 +288,12 @@ public sealed partial class PipelineEffectExecutor : IPipelineEffectExecutor
 
     private async Task WarmupAsync(PipelineEvent source, CancellationToken ct)
     {
+        if (ShouldSkipDictationWarmup(source))
+        {
+            SkipDictationWarmup();
+            return;
+        }
+
         if (source is PttPressedEvent)
         {
             var started = _ptt.TryStart();
