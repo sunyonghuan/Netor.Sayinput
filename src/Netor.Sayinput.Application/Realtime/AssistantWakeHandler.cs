@@ -38,6 +38,7 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
     private readonly AppOptions _options;
     private readonly IAudioCapture _audioCapture;
     private readonly AiToolRegistry _toolRegistry;
+    private readonly IUserSpeechActivity _speechActivity;
     private readonly ILogger<AssistantWakeHandler> _logger;
 
     private int _disposed;
@@ -54,6 +55,7 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
         AppOptions options,
         IAudioCapture audioCapture,
         AiToolRegistry toolRegistry,
+        IUserSpeechActivity? speechActivity = null,
         ILogger<AssistantWakeHandler>? logger = null)
     {
         _orchestrator = orchestrator;
@@ -63,6 +65,7 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
         _options = options;
         _audioCapture = audioCapture;
         _toolRegistry = toolRegistry;
+        _speechActivity = speechActivity ?? new NullSpeechActivity();
         _logger = logger ?? NullLogger<AssistantWakeHandler>.Instance;
     }
 
@@ -112,6 +115,9 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
 
         // 4. 生成 32 位小写十六进制会话标识。
         var sessionId = Guid.NewGuid().ToString("N");
+
+        // 空闲自动挂断（闭环修正 B）：按本地 VAD 判定用户活动，assistant.idleHangUpSeconds 秒无活动即挂断。
+        _orchestrator.ConfigureIdleHangUp(TimeSpan.FromSeconds(Math.Clamp(_options.Assistant.IdleHangUpSeconds, 5, 600)), _speechActivity);
 
         // 5. 创建实时会话宿主。
         var session = _factory.Create(sessionId, descriptor.Id);
@@ -197,6 +203,19 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
         return true;
     }
 
+    /// <summary>
+    /// 结束当前助理会话（托盘「立即休眠」）；没有活跃会话时不做任何事。
+    /// </summary>
+    public async Task HangUpAsync()
+    {
+        if (!IsActive)
+        {
+            return;
+        }
+
+        await StopCoreAsync().ConfigureAwait(false);
+    }
+
     /// <summary>释放：结束会话并释放上行泵（幂等）。</summary>
     public async ValueTask DisposeAsync()
     {
@@ -224,6 +243,16 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
         _audioCapture.ContinuousUplinkEnabled = false;
         await _pump.Detach().ConfigureAwait(false);
         _currentSession = null;
+    }
+
+    /// <summary>无信号源时的空实现：永不触发活动事件，空闲计时只由模型回复事件重置。</summary>
+    private sealed class NullSpeechActivity : IUserSpeechActivity
+    {
+        public event Action? SpeechDetected
+        {
+            add { }
+            remove { }
+        }
     }
 
     /// <summary>建连失败结果：原因后拼接编排器记录的失败详情或异常消息。</summary>

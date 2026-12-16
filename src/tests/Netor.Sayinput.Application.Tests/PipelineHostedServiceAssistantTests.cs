@@ -192,6 +192,8 @@ public sealed class PipelineHostedServiceAssistantTests
 
         public bool? AllowFallbackReceived { get; private set; }
 
+        public Task HangUpAsync() => Task.CompletedTask;
+
         public Task<AssistantStartResult> TryStartAsync(CancellationToken ct)
         {
             TryStartCalls++;

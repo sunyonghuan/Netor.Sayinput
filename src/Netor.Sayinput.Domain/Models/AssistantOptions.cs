@@ -3,7 +3,7 @@ namespace Netor.Sayinput.Domain.Models;
 /// <summary>
 /// 助理模式（会话编排）的主程序侧行为开关，对应 config.json 的 <c>assistant</c> 节（09-配置与槽位契约 §2）。
 /// 只放行为开关，不放端点、密钥、模型、音色等供应商参数——那些由 <c>speechs/&lt;id&gt;/config.json</c> 承载。
-/// 三个属性均带默认值，旧配置缺整个 <c>assistant</c> 节时取默认，听写相关行为零变化。
+/// 各属性均带默认值，旧配置缺整个 <c>assistant</c> 节时取默认，听写相关行为零变化。
 /// </summary>
 public sealed record AssistantOptions
 {
@@ -15,6 +15,9 @@ public sealed record AssistantOptions
     /// 与 <c>AssistantSessionOrchestrator</c> 的 <c>hangUpTimeout</c> 默认值对齐。
     /// </summary>
     public int HangUpTimeoutMs { get; init; } = 6000;
+
+    /// <summary>JSON 键 <c>assistant.idleHangUpSeconds</c>：会话建立后既无用户语音活动、模型也未回复的连续空闲秒数，达到即按 hang_up 同一路径挂断。范围 5–600，缺省 30；旧配置缺此键取默认。与 <see cref="HangUpTimeoutMs"/>（挂断后收尾等待上限）语义不同，不得混用。</summary>
+    public int IdleHangUpSeconds { get; init; } = 30;
 
     /// <summary>
     /// JSON 键 <c>assistant.allowDictationFallback</c>。<see cref="Enabled"/> 为 <see langword="true"/>

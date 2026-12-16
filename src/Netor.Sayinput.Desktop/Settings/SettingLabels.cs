@@ -21,6 +21,14 @@ public static class SettingLabels
     public const string SaveFailedGeneric = "保存失败，请重试。";
     public const string DefaultDevice = "默认设备";
 
+    // ── 助理模式（设置页「模式」卡片） ────────────────────────────────
+
+    /// <summary>助理会话空闲自动挂断输入行的标题。</summary>
+    public const string AssistantIdleHangUpTitle = "空闲自动挂断（秒）";
+
+    /// <summary>助理会话空闲自动挂断输入行的说明。</summary>
+    public const string AssistantIdleHangUpHint = "会话中连续这么久没有说话也没有回复就自动挂断（5–600 秒）";
+
     // ── 试听（设置页「播报」卡片） ────────────────────────────────
 
     /// <summary>试听输入框的默认文字。要有停顿和高低变化，否则听不出语速与音色差异。</summary>

@@ -21,7 +21,7 @@ public sealed partial class AssistantSessionOrchestratorTests
         TimeSpan? hangUpTimeout = null)
     {
         var machine = new AssistantCallStateMachine();
-        var dispatcher = new AiToolDispatcher(new AiToolRegistry(Array.Empty<IAiTool>()));
+        var dispatcher = new AiToolDispatcher(new AiToolRegistry(Array.Empty<IAiToolProvider>()));
         AssistantSessionOrchestrator? o = null;
         var tool = new HangUpTool(s => o!.HandleHangUpRequested(s));
         var session = new FakeRealtimeSession();

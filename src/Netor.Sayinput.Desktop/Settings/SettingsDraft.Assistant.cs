@@ -9,6 +9,7 @@ public sealed partial class SettingsDraft
 {
     private bool _assistantEnabled;
     private int _assistantHangUpTimeoutMs = 6000;
+    private int _assistantIdleHangUpSeconds = 30;
     private bool _assistantAllowDictationFallback = true;
     private int _workModeIndex;
     private string _toAssistantWordsText = "";
@@ -89,6 +90,16 @@ public sealed partial class SettingsDraft
     }
 
     /// <summary>
+    /// 空闲自动挂断（秒）：助理会话中既没有用户语音、模型也未回复的连续秒数，达到即自动挂断。默认 30。
+    /// <para>对应 JSON 键：<c>assistant.idleHangUpSeconds</c>。写回配置时经 <see cref="ClampIdleHangUpSeconds"/> 夹在 5–600。</para>
+    /// </summary>
+    public int AssistantIdleHangUpSeconds
+    {
+        get => _assistantIdleHangUpSeconds;
+        set => SetField(ref _assistantIdleHangUpSeconds, value);
+    }
+
+    /// <summary>
     /// 助理模式不可用时是否回落到普通听写。默认开启。
     /// <para>对应 JSON 键：<c>assistant.allowDictationFallback</c>。</para>
     /// </summary>
@@ -104,4 +115,9 @@ public sealed partial class SettingsDraft
     /// <param name="value">待限制的挂断收尾超时值（毫秒）。</param>
     /// <returns>限制后的挂断收尾超时值（毫秒）。</returns>
     internal static int ClampHangUpTimeoutMs(int value) => value < 1000 ? 1000 : (value > 60000 ? 60000 : value);
+
+    /// <summary>把空闲自动挂断秒数限制在 5–600：小于 5 取 5，大于 600 取 600，其余原样返回。</summary>
+    /// <param name="value">待限制的空闲秒数。</param>
+    /// <returns>限制后的空闲秒数。</returns>
+    internal static int ClampIdleHangUpSeconds(int value) => value < 5 ? 5 : (value > 600 ? 600 : value);
 }

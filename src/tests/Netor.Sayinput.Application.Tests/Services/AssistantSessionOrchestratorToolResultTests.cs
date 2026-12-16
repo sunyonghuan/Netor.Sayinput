@@ -33,7 +33,7 @@ public sealed class AssistantSessionOrchestratorToolResultTests
         Func<AssistantToolResult, Task>? onToolResult)
     {
         var machine = new AssistantCallStateMachine();
-        var registry = new AiToolRegistry(new IAiTool[] { new FakeEchoTool() });
+        var registry = new AiToolRegistry(new IAiToolProvider[] { new Netor.Sayinput.Application.Tests.Tools.StaticToolProvider(new FakeEchoTool()) });
         var dispatcher = new AiToolDispatcher(registry);
         AssistantSessionOrchestrator? o = null;
         var hangUpTool = new HangUpTool(s => o!.HandleHangUpRequested(s));

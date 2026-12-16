@@ -161,6 +161,7 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
 
         var token = _cts.Token;
         _readLoop = Task.Run(() => ReadLoopAsync(session, sessionId, token));
+        StartIdleTimer();
         _logger.LogInformation("[AssistantSession] 会话 {SessionId} 已启动。", sessionId);
         return true;
     }
@@ -186,6 +187,8 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
                     new OutputInterrupted(interrupted.SessionId, interrupted.ResponseId)).ConfigureAwait(false);
                 break;
             case RealtimeResponseDoneEvent done:
+                // 模型回复结束：用户可能随后开口，空闲计时从头算。
+                ResetIdleTimer();
                 // 仅 Interrupting 态把 ResponseDone 视为打断收尾完成；其余状态不改状态。
                 if (_machine.Current == AssistantCallState.Interrupting)
                 {
@@ -218,7 +221,8 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
                     break;
                 }
 
-                // 未作废：走既有媒体计数路径；字幕展示接缝仍留步骤 9。
+                // 模型正在回复：字幕到达即重置空闲计时；未作废走既有媒体计数路径，字幕展示接缝仍留步骤 9。
+                ResetIdleTimer();
                 goto default;
             default:
                 // 媒体事件：下行音频归 Provider（步骤 7/8），主程序无播放实体；字幕展示接缝留待步骤 6/9，本轮只计数可观测。

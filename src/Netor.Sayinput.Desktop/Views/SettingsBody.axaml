@@ -146,6 +146,11 @@
               <controls:NumberBox Number="{Binding Settings.Draft.SleepAfterSeconds, Mode=TwoWay}" />
             </controls:SettingRow.Accessory>
           </controls:SettingRow>
+          <controls:SettingRow Title="{x:Static settings:SettingLabels.AssistantIdleHangUpTitle}" Hint="{x:Static settings:SettingLabels.AssistantIdleHangUpHint}" Key="assistant.idleHangUpSeconds">
+            <controls:SettingRow.Accessory>
+              <controls:NumberBox Number="{Binding Settings.Draft.AssistantIdleHangUpSeconds, Mode=TwoWay}" />
+            </controls:SettingRow.Accessory>
+          </controls:SettingRow>
           <controls:SettingRow Title="挂断收尾等待" Hint="挂断后等待会话关闭的上限（1000–60000 毫秒）" Key="assistant.hangUpTimeoutMs">
             <controls:SettingRow.Accessory>
               <controls:NumberBox Number="{Binding Settings.Draft.AssistantHangUpTimeoutMs, Mode=TwoWay}" />

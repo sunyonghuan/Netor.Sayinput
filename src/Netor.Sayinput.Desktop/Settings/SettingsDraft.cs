@@ -295,7 +295,7 @@ public sealed partial class SettingsDraft : Bindable
             _assistantEnabled = options.Assistant.Enabled,
             _workModeIndex = options.Assistant.Enabled ? 1 : 0,
             _toAssistantWordsText = string.Join(", ", options.Commands.ToAssistant),
-            _assistantHangUpTimeoutMs = options.Assistant.HangUpTimeoutMs,
+            _assistantHangUpTimeoutMs = options.Assistant.HangUpTimeoutMs, _assistantIdleHangUpSeconds = options.Assistant.IdleHangUpSeconds,
             _assistantAllowDictationFallback = options.Assistant.AllowDictationFallback,
         };
     }
@@ -384,7 +384,7 @@ public sealed partial class SettingsDraft : Bindable
                 ReduceMotion = _reduceMotion is "Reduce" or "Off" ? _reduceMotion : "System",
             },
             Asr = ApplyAsrDraft(baseline.Asr),
-            Assistant = baseline.Assistant with { Enabled = _assistantEnabled, HangUpTimeoutMs = ClampHangUpTimeoutMs(_assistantHangUpTimeoutMs), AllowDictationFallback = _assistantAllowDictationFallback },
+            Assistant = baseline.Assistant with { Enabled = _assistantEnabled, HangUpTimeoutMs = ClampHangUpTimeoutMs(_assistantHangUpTimeoutMs), IdleHangUpSeconds = ClampIdleHangUpSeconds(_assistantIdleHangUpSeconds), AllowDictationFallback = _assistantAllowDictationFallback },
         };
     }
 

@@ -24,4 +24,9 @@ public interface IAssistantWakeHandler
     /// <paramref name="allowFallback"/> 对应 <c>assistant.allowDictationFallback</c>：为 false 时不结束会话，返回 false 表示忽略本次 PTT。
     /// </summary>
     Task<bool> PreemptForPttAsync(bool allowFallback, CancellationToken ct);
+
+    /// <summary>
+    /// 结束当前助理会话（托盘「立即休眠」等用户主动收尾）。幂等：没有活跃会话时直接返回。
+    /// </summary>
+    Task HangUpAsync();
 }

@@ -14,6 +14,7 @@ using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Logic;
 using Netor.Sayinput.Domain.Models;
 using Netor.Sayinput.Domain.Providers;
+using Netor.Sayinput.Infrastructure.Audio;
 using Netor.Sayinput.Infrastructure.Composition;
 using Netor.Sayinput.Infrastructure.Logging;
 using Netor.Sayinput.Infrastructure.Platform.Config;
@@ -104,7 +105,16 @@ public static class CompositionRoot
         [
             (IStreamingAudioTap)sp.GetRequiredService<IStreamingTranscriptionCoordinator>(),
             sp.GetRequiredService<AssistantUplinkPump>(),
+            // 空闲自动挂断（闭环修正 B）：同一份上行音频顺带做本地 Silero VAD，判定用户是否在说话。
+            sp.GetRequiredService<VadSpeechActivity>(),
         ]));
+        // 助理空闲计时用的用户语音活动源：只在助理会话期间有样本流经旁路，平时不耗算力。
+        services.AddSingleton<VadSpeechActivity>(sp => new VadSpeechActivity(
+            new PathResolver(installDirectory, userDataDirectory).ResolveInstall(Path.Combine("models", "silero_vad.onnx")),
+            options.Audio,
+            sp.GetRequiredService<ILogger<VadSpeechActivity>>()));
+        // 同一实例以接口暴露：编排器与唤醒入口按 IUserSpeechActivity 解析，不能只注册具体类型。
+        services.AddSingleton<IUserSpeechActivity>(sp => sp.GetRequiredService<VadSpeechActivity>());
         services.AddSingleton<WarmupCoordinator>();
         services.AddSingleton<DeferredSegmentQueue>();
         services.AddSingleton<IPttSessionOrchestrator, PttSessionOrchestrator>();
@@ -136,12 +146,13 @@ public static class CompositionRoot
         // 助理模式（9c 主程序接线）：上行泵、编排器、工具与唤醒入口。
         // 音频旁路：听写流式协调器与助理上行泵经 CompositeStreamingTap 同时收音频（见上方注册）。
         services.AddSingleton<AssistantUplinkPump>();
-        services.AddSingleton<AiToolRegistry>(sp => new AiToolRegistry(sp.GetServices<IAiTool>()));
-        services.AddSingleton<AiToolDispatcher>();
-        // HangUpTool 的回调需要编排器，编排器又依赖 HangUpTool：回调内延迟解析打破循环，不走 AddHangUpAiTool。
+        // 工具按来源汇总（IAiToolProvider）：注册表从全部来源取工具，当前只有内置来源 BuiltinToolProvider（仅 hang_up）。
+        // HangUpTool 的回调需要编排器，编排器又依赖注册表 → 来源 → HangUpTool：回调内延迟解析打破循环，不走 AddHangUpAiTool。
         services.AddSingleton<HangUpTool>(sp => new HangUpTool(
             signal => sp.GetRequiredService<AssistantSessionOrchestrator>().HandleHangUpRequested(signal)));
-        services.AddSingleton<IAiTool>(sp => sp.GetRequiredService<HangUpTool>());
+        services.AddSingleton<IAiToolProvider, BuiltinToolProvider>();
+        services.AddSingleton<AiToolRegistry>(sp => new AiToolRegistry(sp.GetServices<IAiToolProvider>()));
+        services.AddSingleton<AiToolDispatcher>();
         services.AddSingleton<AssistantSessionOrchestrator>(sp => new AssistantSessionOrchestrator(
             sp.GetRequiredService<AssistantCallStateMachine>(),
             sp.GetRequiredService<AiToolDispatcher>(),
@@ -158,6 +169,7 @@ public static class CompositionRoot
             options,
             sp.GetRequiredService<IAudioCapture>(),
             sp.GetRequiredService<AiToolRegistry>(),
+            sp.GetRequiredService<IUserSpeechActivity>(),
             sp.GetRequiredService<ILogger<AssistantWakeHandler>>()));
         services.AddSingleton<PipelineHostedService>(sp => new PipelineHostedService(
             sp.GetRequiredService<PipelineChannel>(),
@@ -209,7 +221,9 @@ public static class CompositionRoot
             sp.GetRequiredService<IClipboardService>(),
             sp.GetRequiredService<IAppSettings>(),
             sp.GetRequiredService<SettingsViewModel>(),
-            new PathResolver(installDirectory, userDataDirectory).ResolveUserData(options.Paths.HistoryDir)));
+            new PathResolver(installDirectory, userDataDirectory).ResolveUserData(options.Paths.HistoryDir),
+            assistant: sp.GetRequiredService<IAssistantWakeHandler>(),
+            logger: sp.GetRequiredService<ILogger<ShellViewModel>>()));
         return BuildAndSyncProviders(services, options);
     }
 

@@ -97,6 +97,8 @@ public sealed class CommandDispatchTests
 
         public Task<bool> PreemptForPttAsync(bool allowFallback, CancellationToken cancellationToken) =>
             Task.FromResult(true);
+
+        public Task HangUpAsync() => Task.CompletedTask;
     }
 
     private sealed class FakeReminders : IReminderService
