@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -13,6 +12,7 @@ namespace Netor.Sayinput.Infrastructure.Tests.Realtime;
 /// <para>前置条件：已构建 <c>Netor.Sayinput.Providers.QwenRealtime</c>（Debug / net10.0）。</para>
 /// </summary>
 [TestClass]
+[DoNotParallelize]
 public sealed class RealtimeProviderProcessHostTests
 {
     private const string SessionId = "0123456789abcdef0123456789abcdef";
@@ -206,190 +206,93 @@ public sealed class RealtimeProviderProcessHostTests
         }
     }
 
-    /// <summary>
-    /// 用例6（故障注入·写入中断）：强杀 Provider 子进程使 stdin 管道断开，写循环下一次写入抛
-    /// IOException 退出；此时挂断必须立刻返回且不抛未处理异常，不得空等。
-    /// </summary>
+    /// <summary>用例6：在写帧与排队帧都必须在写失败时返回，不能等待读端关闭。</summary>
     [TestMethod]
     public async Task HangUpAsync_写循环失败后快速返回且不抛异常()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = cts.Token;
-        DateTime startedAt = DateTime.Now;
-        var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
-        try
-        {
-            var host = CreateHost(fixture);
-            await using var _ = host;
-            await host.StartAsync(CreateOptions(fixture), ct).ConfigureAwait(false);
-            await HandshakeAsync(fixture, ct).ConfigureAwait(false);
+        await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
+        await using var host = CreateHost(fixture);
+        await host.StartAsync(CreateOptions(fixture), ct).ConfigureAwait(false);
+        await HandshakeAsync(fixture, ct).ConfigureAwait(false);
 
-            // 故障注入：强杀子进程，stdin 管道随之断开（后续写抛 IOException 或 ObjectDisposedException）。
-            int killed = KillProviderChildren(startedAt);
-            Assert.IsTrue(killed > 0, "未能定位并终止本次用例的 Provider 子进程，故障注入无效");
+        using var gate = new FrameWriteGate();
+        host.FrameWriteOverride = gate.WriteAsync;
+        Task writing = host.HangUpAsync(ct);
+        await gate.AssertCloseEnteredAsync(ct).ConfigureAwait(false);
+        // HangUpCoreAsync 在首次 await 前同步入队；唯一写循环仍被第一帧占用。
+        Task queued = host.HangUpAsync(ct);
+        Task last = host.HangUpAsync(ct);
+        Assert.IsFalse(writing.IsCompleted, "取走控制帧不代表已经写出");
+        Assert.IsFalse(queued.IsCompleted, "排队帧必须等待写确认");
+        Assert.IsFalse(last.IsCompleted, "队尾也必须等待写确认");
 
-            // 推几帧音频，让写循环先撞上断开的管道并退出。
-            var samples = new float[320];
-            Array.Fill(samples, 0.1f);
-            for (var i = 0; i < 10; i++)
-            {
-                host.PushInput(samples, 16000);
-                host.PushInput(samples, 16000);
-            }
+        gate.Fail();
+        await Task.WhenAll(writing, queued, last).WaitAsync(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+        Assert.AreEqual(1, gate.Attempts, "写失败后须排空并唤醒队列，不得继续尝试写出");
+        Assert.AreEqual(1L, host.WriteFailureCount, "仅实际写失败计一次，排队帧不重复计数");
+        await host.HangUpAsync(ct).WaitAsync(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
 
-            // 子进程已死：stdout EOF 使读循环结束；再等写循环退出。
-            await ReadAllEventsAsync(host, ct).ConfigureAwait(false);
-            await Task.Delay(100, ct).ConfigureAwait(false);
-
-            using var hangUpCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            hangUpCts.CancelAfter(TimeSpan.FromSeconds(3));
-            Exception? hangUpError = null;
-            var stopwatch = Stopwatch.StartNew();
-            try
-            {
-                await host.HangUpAsync(hangUpCts.Token).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                hangUpError = ex;
-            }
-
-            stopwatch.Stop();
-            Assert.IsNull(hangUpError, $"写循环已退出时挂断不得抛未处理异常，实际：{hangUpError}");
-            Assert.IsTrue(
-                stopwatch.Elapsed < TimeSpan.FromSeconds(1),
-                $"写循环已退出时挂断应立刻返回，不得空等，实际用时 {stopwatch.Elapsed}");
-        }
-        finally
-        {
-            await fixture.DisposeAsync().ConfigureAwait(false);
-        }
+        // 返回后才发送探针，排除因 stdout EOF 提前结束读循环而误通过。
+        await fixture.Upstream.SendTextAsync(
+            """{"type":"response.audio_transcript.delta","response_id":"resp-1","item_id":"item-1","delta":"alive"}""",
+            ct).ConfigureAwait(false);
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        probe.CancelAfter(StepTimeout);
+        var evt = await ReadNextEventAsync(host, probe.Token).ConfigureAwait(false);
+        Assert.IsInstanceOfType<RealtimeCaptionEvent>(evt, "写失败后读端仍须收到新字幕");
+        Assert.AreEqual("alive", ((RealtimeCaptionEvent)evt).Caption.Text);
     }
 
-    /// <summary>
-    /// 用例7（故障注入·对端停读）：假上游 4 秒后才回 session.created 且永不下发 session.updated，
-    /// 使 Provider 在握手期间约 9 秒不读 stdin；写满 stdin 管道后写循环阻塞在 WriteFrameAsync。
-    /// 此时挂断须受 6 秒上限约束：写确认等不到就结束，绝不无限空等，也不抛未处理异常。
-    /// </summary>
+    /// <summary>用例7：写确认始终未到，不能提前返回，也不能另起一轮读等待预算。</summary>
     [TestMethod]
     public async Task HangUpAsync_对端停读写阻塞_有界返回且不抛异常()
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = cts.Token;
-        var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
-        try
-        {
-            var host = CreateHost(fixture);
-            await using var _ = host;
+        await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
+        await using var host = CreateHost(fixture);
+        await host.StartAsync(CreateOptions(fixture), ct).ConfigureAwait(false);
+        await HandshakeAsync(fixture, ct).ConfigureAwait(false);
 
-            // 故障注入：延迟发送 session.created，使 Provider 的握手停在第二段等待（session.updated）上。
-            Task delayedCreated = Task.Run(
-                async () =>
-                {
-                    try
-                    {
-                        await fixture.Upstream.AcceptAsync(ct).ConfigureAwait(false);
-                        await Task.Delay(TimeSpan.FromSeconds(4), ct).ConfigureAwait(false);
-                        await fixture.Upstream.SendTextAsync(
-                            "{\"type\":\"session.created\",\"session\":{\"id\":\"up-sess-1\"}}", ct)
-                            .ConfigureAwait(false);
-                    }
-                    catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or IOException)
-                    {
-                        // 用例收尾：延迟发送被取消，忽略。
-                    }
-                },
-                CancellationToken.None);
-
-            await host.StartAsync(CreateOptions(fixture), ct).ConfigureAwait(false);
-
-            // 写满 stdin 管道：Provider 握手期间不消费 stdin，写循环随之阻塞在 WriteFrameAsync。
-            var samples = new float[320];
-            Array.Fill(samples, 0.1f);
-            for (var i = 0; i < 120; i++)
-            {
-                host.PushInput(samples, 16000);
-            }
-
-            await Task.Delay(200, ct).ConfigureAwait(false);
-
-            Exception? hangUpError = null;
-            var stopwatch = Stopwatch.StartNew();
-            try
-            {
-                await host.HangUpAsync(ct).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                hangUpError = ex;
-            }
-
-            stopwatch.Stop();
-            KillProviderChildren(DateTime.Now.AddMinutes(-1));
-            await delayedCreated.ConfigureAwait(false);
-            Assert.IsNull(hangUpError, $"对端停读时挂断不得抛未处理异常，实际：{hangUpError}");
-            Assert.IsTrue(
-                stopwatch.Elapsed < TimeSpan.FromSeconds(7),
-                $"写确认须受 6 秒上限约束，对端停读时挂断不得超出预算空等，实际用时 {stopwatch.Elapsed}");
-        }
-        finally
-        {
-            await fixture.DisposeAsync().ConfigureAwait(false);
-        }
+        using var gate = new FrameWriteGate();
+        host.FrameWriteOverride = gate.WriteAsync;
+        var stopwatch = Stopwatch.StartNew();
+        Task hanging = host.HangUpAsync(ct);
+        await gate.AssertCloseEnteredAsync(ct).ConfigureAwait(false);
+        Assert.IsFalse(hanging.IsCompleted, "控制帧尚未写出");
+        await hanging.WaitAsync(TimeSpan.FromSeconds(7), ct).ConfigureAwait(false);
+        stopwatch.Stop();
+        Assert.IsTrue(
+            stopwatch.Elapsed >= TimeSpan.FromMilliseconds(5500) && stopwatch.Elapsed < TimeSpan.FromSeconds(7),
+            $"写确认和读循环应共享 6 秒预算，实际 {stopwatch.Elapsed}");
+        Assert.IsTrue(gate.IsBlocked, "挂断应由预算耗尽结束，而不是由写操作结束");
     }
 
-    /// 用例8：挂断等待写确认期间调用方取消，须立即以取消结束（保留取消语义，不吞取消也不延长阻塞）。
-    /// </summary>
+    /// <summary>用例8：确认已进入写操作后再取消调用方，写循环本身仍阻塞。</summary>
     [TestMethod]
     public async Task HangUpAsync_等待写确认期间取消_立即抛出取消异常()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var ct = cts.Token;
-        var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
-        try
-        {
-            var host = CreateHost(fixture);
-            await using var _ = host;
-            await host.StartAsync(CreateOptions(fixture), ct).ConfigureAwait(false);
+        await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
+        await using var host = CreateHost(fixture);
+        await host.StartAsync(CreateOptions(fixture), ct).ConfigureAwait(false);
+        await HandshakeAsync(fixture, ct).ConfigureAwait(false);
 
-            var samples = new float[320];
-            Array.Fill(samples, 0.1f);
-            for (var i = 0; i < 60; i++)
-            {
-                host.PushInput(samples, 16000);
-                host.PushInput(samples, 16000);
-            }
-
-            await Task.Delay(200, ct).ConfigureAwait(false);
-
-            using var hangUpCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            hangUpCts.CancelAfter(TimeSpan.FromMilliseconds(300));
-            var stopwatch = Stopwatch.StartNew();
-            Exception? hangUpError = null;
-            try
-            {
-                await host.HangUpAsync(hangUpCts.Token).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                hangUpError = ex;
-            }
-
-            stopwatch.Stop();
-            KillProviderChildren(DateTime.Now.AddMinutes(-1));
-            Assert.IsInstanceOfType<OperationCanceledException>(
-                hangUpError,
-                $"等待写确认期间取消应抛取消异常，实际：{hangUpError}");
-            Assert.IsTrue(
-                stopwatch.Elapsed < TimeSpan.FromSeconds(1),
-                $"取消后挂断须立即结束，实际用时 {stopwatch.Elapsed}");
-        }
-        finally
-        {
-            await fixture.DisposeAsync().ConfigureAwait(false);
-        }
+        using var gate = new FrameWriteGate();
+        host.FrameWriteOverride = gate.WriteAsync;
+        using var caller = new CancellationTokenSource();
+        Task hanging = host.HangUpAsync(caller.Token);
+        await gate.AssertCloseEnteredAsync(ct).ConfigureAwait(false);
+        Assert.IsFalse(hanging.IsCompleted, "取消前须仍在等待写确认");
+        caller.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            () => hanging.WaitAsync(TimeSpan.FromSeconds(1))).ConfigureAwait(false);
+        Assert.IsTrue(hanging.IsCanceled, "挂断任务必须以取消状态结束");
+        Assert.IsTrue(gate.IsBlocked, "调用方取消不得取消宿主写循环");
     }
-
 
     /// <summary>
     /// 用例9（故障注入·写循环未启动）：未调用 StartAsync 时写循环不存在，控制帧不会被写出；
@@ -472,9 +375,7 @@ public sealed class RealtimeProviderProcessHostTests
         await upstream.SendTextAsync("{\"type\":\"session.updated\",\"session\":{}}", ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// </summary>
-    /// </�summary>
+    /// <summary>读取下一条事件，观察窗口内无事件时返回 null。</summary>
     private static async Task<RealtimeEvent?> ReadNextEventAsync(
         RealtimeProviderProcessHost host,
         CancellationToken ct)
@@ -530,32 +431,34 @@ public sealed class RealtimeProviderProcessHostTests
         return [.. events];
     }
 
-    /// <summary>
-    /// 故障注入用：终止本机所有 <c>QwenRealtime</c> 子进程（限 <paramref name="since"/> 之后启动者），
-    /// 用于模拟 Provider 崩溃使 stdin 管道断开。只用本机进程，不访问网络。
-    /// </summary>
-    private static int KillProviderChildren(DateTime since)
+    /// <summary>仅替代当前宿主的写入；即使断言失败，退出作用域也会放行写循环。</summary>
+    private sealed class FrameWriteGate : IDisposable
     {
-        var killed = 0;
-        foreach (Process child in Process.GetProcessesByName("QwenRealtime"))
-        {
-            try
-            {
-                if (child.StartTime < since)
-                {
-                    continue;
-                }
+        private readonly TaskCompletionSource<byte> entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int attempts;
+        private Task? pending;
 
-                child.Kill(entireProcessTree: true);
-                child.WaitForExit(3000);
-                killed++;
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
-            {
-                // 进程已退出或无法终止：跳过。
-            }
+        public int Attempts => Volatile.Read(ref attempts);
+        public bool IsBlocked => pending is { IsCompleted: false };
+
+        public Task WriteAsync(byte[] frame, CancellationToken ct)
+        {
+            Interlocked.Increment(ref attempts);
+            pending = release.Task.WaitAsync(ct);
+            entered.TrySetResult(frame[0]);
+            return pending;
         }
 
-        return killed;
+        public async Task AssertCloseEnteredAsync(CancellationToken ct)
+        {
+            byte type = await entered.Task.WaitAsync(StepTimeout, ct).ConfigureAwait(false);
+            Assert.AreEqual(RealtimeFrameType.SessionClose, type);
+            Assert.IsTrue(IsBlocked, "必须实际阻塞在 SessionClose 写入中");
+        }
+
+        public void Fail() => release.SetException(new IOException("模拟控制帧写入失败"));
+
+        public void Dispose() => release.TrySetResult();
     }
 }
