@@ -215,16 +215,24 @@ public static class CompositionRoot
             // 本地推理运行时是启动时就定下的事实：线上卷没有 runtimes/，
             // 设置页要提前提醒用户别选「进程内」。
             LocalRuntimeCatalog.HasLocalInference(installDirectory)));
-        services.AddSingleton(sp => new ShellViewModel(
-            sp.GetRequiredService<AppStateMachine>(),
-            sp.GetRequiredService<ITextBufferService>(),
-            sp.GetRequiredService<IPipelineEventIngress>(),
-            sp.GetRequiredService<IClipboardService>(),
-            sp.GetRequiredService<IAppSettings>(),
-            sp.GetRequiredService<SettingsViewModel>(),
-            new PathResolver(installDirectory, userDataDirectory).ResolveUserData(options.Paths.HistoryDir),
-            assistant: sp.GetRequiredService<IAssistantWakeHandler>(),
-            logger: sp.GetRequiredService<ILogger<ShellViewModel>>()));
+        // 字幕出口：编排器的 OnCaption 接到面板 ViewModel（「助手对话时玻璃面板不显示 AI 回复文字」缺陷）。
+        // 编排器是单例且先于本工厂注册，这里直接解析并挂回调；回调只写快照，通知由 Tick 按帧同步。
+        services.AddSingleton(sp =>
+        {
+            var orchestrator = sp.GetRequiredService<AssistantSessionOrchestrator>();
+            var shell = new ShellViewModel(
+                sp.GetRequiredService<AppStateMachine>(),
+                sp.GetRequiredService<ITextBufferService>(),
+                sp.GetRequiredService<IPipelineEventIngress>(),
+                sp.GetRequiredService<IClipboardService>(),
+                sp.GetRequiredService<IAppSettings>(),
+                sp.GetRequiredService<SettingsViewModel>(),
+                new PathResolver(installDirectory, userDataDirectory).ResolveUserData(options.Paths.HistoryDir),
+                assistant: sp.GetRequiredService<IAssistantWakeHandler>(),
+                logger: sp.GetRequiredService<ILogger<ShellViewModel>>());
+            orchestrator.OnCaption = shell.OnAssistantCaption;
+            return shell;
+        });
         return BuildAndSyncProviders(services, options);
     }
 

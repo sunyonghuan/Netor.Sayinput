@@ -13,7 +13,7 @@ namespace Netor.Sayinput.Application.Services;
 /// 助理会话编排器骨架（4c 裁定 1）：组合 <see cref="AssistantCallStateMachine"/>、
 /// <see cref="AiToolDispatcher"/> 与 <see cref="HangUpTool"/>，把 Domain 实时事件映射为
 /// 助理会话事件并逐条执行转移副作用；不直接改听写主循环（PipelineHostedService / TransitionTable）。
-/// 下行播放归 Provider（步骤 7/8），主程序无播放实体；字幕展示与工具结果回送的实体接缝留待步骤 6/9，本轮只留接缝与日志。
+/// 下行播放归 Provider（步骤 7/8），主程序无播放实体；字幕经 <see cref="OnCaption"/> 送 UI，工具结果经 <see cref="OnToolResult"/> 回送。
 /// </summary>
 /// <remarks>
 /// 线程模型：<see cref="HandleRealtimeEventAsync"/> 由事件读取循环串行调用；
@@ -77,6 +77,13 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
 
     /// <summary>会话结束通知：每次资源释放完成回到 Idle 后调用一次，供外层复位采集开关等状态；可为 null。</summary>
     public Func<Task>? OnStopped { get; set; }
+
+    /// <summary>
+    /// 字幕出口：每条通过校验（SessionId 匹配当前凭据、回复未作废）的 <see cref="RealtimeCaptionEvent"/>
+    /// 调用一次，参数为事件内的 <see cref="AssistantCaption"/>（非终稿为聚合快照，终稿为完整文本）。
+    /// 为 null 时只计数不转发；回调抛异常只记日志，不影响会话与状态机。
+    /// </summary>
+    public Func<AssistantCaption, Task>? OnCaption { get; set; }
 
     /// <summary>工具结果回送回调；为 null 时丢弃结果并记日志。可在会话建立后替换。</summary>
     public Func<AssistantToolResult, Task>? OnToolResult
@@ -168,7 +175,7 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
 
     /// <summary>
     /// 处理一条 Domain 实时事件（由读取循环串行调用）：按类型映射为助理会话事件交状态机，
-    /// SessionId 不匹配当前凭据由状态机 Ignored 兜底丢弃；音频事件不改状态只计数，跨会话/已作废回复的迟到字幕丢弃。
+    /// SessionId 不匹配当前凭据由状态机 Ignored 兜底丢弃；音频事件不改状态只计数，跨会话/已作废回复的迟到字幕丢弃，通过校验的字幕经 <see cref="OnCaption"/> 转发。
     /// </summary>
     public async Task HandleRealtimeEventAsync(RealtimeEvent evt, CancellationToken ct)
     {
@@ -227,11 +234,15 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
                     break;
                 }
 
-                // 模型正在回复：字幕到达即重置空闲计时；未作废走既有媒体计数路径，字幕展示接缝仍留步骤 9。
+                // 模型正在回复：字幕到达即重置空闲计时，随后经 OnCaption 送 UI 展示。
                 ResetIdleTimer();
-                goto default;
+                var mediaCount = Interlocked.Increment(ref _mediaEventCount);
+                _logger.LogTrace("[AssistantSession] 字幕 {ResponseId}/{TurnId}（终稿={IsFinal}，累计 {Count}）。",
+                    caption.Caption.ResponseId, caption.Caption.TurnId, caption.Caption.IsFinal, mediaCount);
+                await DispatchCaptionAsync(caption.Caption).ConfigureAwait(false);
+                break;
             default:
-                // 媒体事件：下行音频归 Provider（步骤 7/8），主程序无播放实体；字幕展示接缝留待步骤 6/9，本轮只计数可观测。
+                // 下行音频等其他媒体事件：归 Provider（步骤 7/8），主程序无播放实体，本轮只计数可观测。
                 var count = Interlocked.Increment(ref _mediaEventCount);
                 _logger.LogTrace("[AssistantSession] 媒体事件 {EventType}（累计 {Count}），本轮不转发。",
                     evt.GetType().Name, count);

@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 using Netor.Sayinput.Infrastructure.Realtime;
 
@@ -202,6 +202,9 @@ internal sealed partial class RealtimeSession
     /// <summary>关闭并释放上游连接（SessionClose / EOF / 建连失败收尾共用）；异常吞掉，幂等。</summary>
     private async Task CloseUpstreamAsync()
     {
+        // 收尾先清上行合块缓冲：未满块残余不得在关闭时补发，也不得跨会话残留。
+        ClearUplinkBuffer();
+
         if (_client is null)
         {
             return;

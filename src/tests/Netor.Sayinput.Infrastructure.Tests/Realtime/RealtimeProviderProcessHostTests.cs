@@ -16,6 +16,10 @@ public sealed class RealtimeProviderProcessHostTests
     private const string SessionId = "0123456789abcdef0123456789abcdef";
     private static readonly TimeSpan StepTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>Provider 子进程上行合块参数：5 × 640 B 帧 = 3200 B，即 100 ms 音频一块。</summary>
+    private const int UplinkChunkFrames = 5;
+    private const int UplinkChunkBytes = 3200;
+
     /// <summary>用例1：假上游握手后宿主已启动，读流不产出 Failed。</summary>
     [TestMethod]
     public async Task StartAsync_假上游握手后收到Ready()
@@ -62,11 +66,16 @@ public sealed class RealtimeProviderProcessHostTests
             await host.StartAsync(CreateOptions(fixture), ct);
             await HandshakeAsync(fixture, ct).ConfigureAwait(false);
 
-            // 两次 320 样本 = 640 样本 = 640 字节 PCM16，恰好一帧 InputAudio。
+            // 每两次 320 样本 = 640 样本 = 640 字节 PCM16，恰好一帧 InputAudio（640 B / 20 ms）。
+            // Provider 子进程上行按 100 ms 合块（3200 B = 5 帧）再整块上送，故发送次数为帧数的 1/5；
+            // 推 10 帧 = 2 个满块，确保至少一条 append 上送（不满 3200 B 的残余不会触发上送）。
             var samples = new float[320];
             Array.Fill(samples, 0.1f);
-            host.PushInput(samples, 16000);
-            host.PushInput(samples, 16000);
+            for (var i = 0; i < UplinkChunkFrames * 2; i++)
+            {
+                host.PushInput(samples, 16000);
+                host.PushInput(samples, 16000);
+            }
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(StepTimeout);
@@ -78,10 +87,14 @@ public sealed class RealtimeProviderProcessHostTests
             Assert.AreEqual(
                 "input_audio_buffer.append",
                 doc.RootElement.GetProperty("type").GetString());
+
+            // 合块后单条 append 为 3200 B（5 × 640 B）。本用例恰好推满 2 块、无残余，
+            // 故首条 append 必为整 3200 字节；不满 3200 B 的末条属正常情况，由其他用例覆盖。
+            int pcmBytes = Convert.FromBase64String(doc.RootElement.GetProperty("audio").GetString()!).Length;
             Assert.AreEqual(
-                640,
-                Convert.FromBase64String(doc.RootElement.GetProperty("audio").GetString()!).Length,
-                "上送 PCM 应为 640 字节");
+                UplinkChunkBytes,
+                pcmBytes,
+                "合块上送的 PCM 应为 3200 字节（5 × 640 B）");
         }
         finally
         {

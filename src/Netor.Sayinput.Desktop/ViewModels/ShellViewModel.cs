@@ -326,6 +326,9 @@ public sealed partial class ShellViewModel : Bindable
         }
 
         SyncTranscriptionHint(snapshot);
+        // 字幕快照必须先于 SyncPreview 落到属性上：草稿层在同一个 Tick 里就要读到本帧的字幕，
+        // 否则面板文字会比 AssistantCaptionText 晚一帧。
+        SyncAssistantCaption();
         SyncPreview(panel);
         SyncAssistantCall();
         SyncVoiceAwake();

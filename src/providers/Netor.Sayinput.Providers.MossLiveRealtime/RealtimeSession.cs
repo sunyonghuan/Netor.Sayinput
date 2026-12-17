@@ -37,6 +37,15 @@ internal sealed partial class RealtimeSession
     private long _inputDropped;
     private long _outputDropped;
 
+    /// <summary>上行合块大小：5 × 640 B = 3200 B，即 16 kHz PCM16 单声道 100 ms，与官方建议的上行片长一致。</summary>
+    private const int UplinkChunkBytes = 3200;
+
+    /// <summary>上行合块缓冲：IPC 仍是 640 B/20 ms 帧，这里累积到 3200 B 再整块上送，避免每 20 ms 一个 WebSocket 消息拉长上游 VAD 端点判定。</summary>
+    private byte[] _uplinkBuffer = new byte[UplinkChunkBytes];
+
+    /// <summary>合块缓冲已填字节数。</summary>
+    private int _uplinkFilled;
+
     /// <summary>当前会话上游客户端；SessionOpen 建连成功后非 null。</summary>
     private MossUpstreamClient? _client;
 
@@ -232,6 +241,16 @@ internal sealed partial class RealtimeSession
     /// 0x11 InputAudio（05 §4）：二进制帧，TryParseAudioFrame 校验失败即协议错误退 3。
     /// Open 态且上游已建连：异步转发 PCM 上行；未建连计数丢弃；非 Open 态直接丢弃。
     /// </summary>
+    /// <summary>
+    /// 清空上行合块缓冲（残余不补发）：会话关闭、打断与上游断连时调用。
+    /// 未满 3200 B 的残余若在收尾时补发，上游会收到一块不完整的音频。
+    /// </summary>
+    private void ClearUplinkBuffer()
+    {
+        _uplinkFilled = 0;
+        Array.Clear(_uplinkBuffer);
+    }
+
     private async Task<int> OnInputAudioAsync(byte[] payload)
     {
         var result = RealtimeFrameCodec.TryParseAudioFrame(
@@ -245,8 +264,17 @@ internal sealed partial class RealtimeSession
         {
             if (_client is not null)
             {
-                // 异步转发 PCM 上行；SafeSendAsync 在 partial 分部文件实现。
-                _ = SafeSendAsync(_client.SendAudioAsync(payload.AsMemory(frame.PcmOffset, frame.PcmLength), CancellationToken.None));
+                // IPC 帧仍是 640 B/20 ms；子进程内累积到 3200 B（100 ms）再整块上送。
+                // 累积块交给异步发送后不再复用，所以满块时换新数组（每 100 ms 一次分配，开销可忽略）。
+                payload.AsSpan(frame.PcmOffset, frame.PcmLength).CopyTo(_uplinkBuffer.AsSpan(_uplinkFilled));
+                _uplinkFilled += frame.PcmLength;
+                if (_uplinkFilled >= UplinkChunkBytes)
+                {
+                    var chunk = _uplinkBuffer;
+                    _uplinkBuffer = new byte[UplinkChunkBytes];
+                    _uplinkFilled = 0;
+                    _ = SafeSendAsync(_client.SendAudioAsync(chunk, CancellationToken.None));
+                }
             }
             else
             {
@@ -271,6 +299,7 @@ internal sealed partial class RealtimeSession
         if (_state == SessionState.Open)
         {
             // MOSS 上游无显式取消 API，打断由持续上行语音自然触发。
+            ClearUplinkBuffer(); // 打断后残余上行音频不再补发。
             InterruptPlayback("explicitCancel"); // 8b-ack：清队+代次失效+tracker 结算 stopped+设备缓冲清空。
             await _writer.WriteJsonAsync(RealtimeFrameType.OutputInterrupted, new OutputInterruptedPayload
             {

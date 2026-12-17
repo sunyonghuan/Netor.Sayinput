@@ -197,7 +197,16 @@ public sealed partial class ShellViewModel
     /// </summary>
     private void SyncAssistantCall()
     {
-        SetIf(ref _assistantCallActive, IsAssistantCallActive, nameof(IsAssistantCallActive));
+        if (!SetIf(ref _assistantCallActive, IsAssistantCallActive, nameof(IsAssistantCallActive)))
+        {
+            return;
+        }
+
+        // 下降沿（挂断 / 收尾）：上一轮回复不能继续挂在玻璃里。
+        if (!_assistantCallActive)
+        {
+            SyncAssistantCaptionExit();
+        }
     }
 
     private void SyncTranscriptionHint(AppStateSnapshot snapshot)
@@ -232,6 +241,14 @@ public sealed partial class ShellViewModel
     /// </summary>
     private void SyncPreview(PanelSnapshot panel)
     {
+        // 助手通话期间草稿层让给 AI 回复字幕：它同样是「覆盖式、不可编辑、不进缓冲」的快照，
+        // 语义与听写草稿一致，复用同一控件不必给面板再加一层文字。
+        // 听写与助手通话不会同时进行（PTT 会先抢占结束通话），所以这里只需二选一。
+        if (SyncAssistantCaptionPreview())
+        {
+            return;
+        }
+
         if (!_previewing && !panel.IsPreviewing)
         {
             return;
@@ -273,5 +290,36 @@ public sealed partial class ShellViewModel
             // 预览也会撑高面板，尺寸变了定位得重算。
             OnPropertyChanged(nameof(IsPanelVisible));
         }
+    }
+
+    /// <summary>
+    /// 助手字幕上屏到草稿层；返回 true 表示本帧由助手通话接管草稿层（即使暂时还没有字幕）。
+    /// 与听写草稿同样裁尾：回复可能很长，面板正文有高度上限且草稿不可滚动回读。
+    /// </summary>
+    private bool SyncAssistantCaptionPreview()
+    {
+        if (!IsAssistantCallActive)
+        {
+            return false;
+        }
+
+        var captioning = IsAssistantCaptionVisible;
+        var text = captioning ? PanelPreviewText.Tail(AssistantCaptionText) : string.Empty;
+        var textChanged = SetField(ref _previewText, text, nameof(PreviewText));
+        var wasPreviewing = _previewing;
+        _previewing = captioning;
+        _previewAt = Environment.TickCount64;
+        if (wasPreviewing != captioning)
+        {
+            OnPropertyChanged(nameof(IsPreviewing));
+            OnPropertyChanged(nameof(IsPanelVisible));
+        }
+        else if (textChanged)
+        {
+            // 字幕变长也会撑高面板，尺寸变了定位得重算。
+            OnPropertyChanged(nameof(IsPanelVisible));
+        }
+
+        return true;
     }
 }

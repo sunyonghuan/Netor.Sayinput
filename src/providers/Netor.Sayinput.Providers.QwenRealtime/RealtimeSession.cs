@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Netor.Sayinput.Infrastructure.Realtime;
 
 namespace Netor.Sayinput.Providers.QwenRealtime;
@@ -27,6 +27,15 @@ internal sealed partial class RealtimeSession
     private SessionState _state = SessionState.Ready;
     private long _inputDropped;
     private long _outputDropped;
+
+    /// <summary>上行合块大小：5 × 640 B = 3200 B，即 16 kHz PCM16 单声道 100 ms，与官方建议的上行片长一致。</summary>
+    private const int UplinkChunkBytes = 3200;
+
+    /// <summary>上行合块缓冲：IPC 仍是 640 B/20 ms 帧，这里累积到 3200 B 再整块上送，避免每 20 ms 一个 WebSocket 消息拉长上游 VAD 端点判定。</summary>
+    private byte[] _uplinkBuffer = new byte[UplinkChunkBytes];
+
+    /// <summary>合块缓冲已填字节数。</summary>
+    private int _uplinkFilled;
     private QwenUpstreamClient? _client;
     /// <summary>当前会话标识：SessionOpen 合法路径赋值，供上游异步回调组下行帧使用。</summary>
     private string _sessionId = "";
@@ -257,6 +266,16 @@ internal sealed partial class RealtimeSession
     /// 0x11 InputAudio（05 §4）：二进制帧，TryParseAudioFrame 校验失败即协议错误退 3。
     /// Open 态有上游时即发即弃上送 PCM（背压与失败计数留 b 批）；无上游计数丢弃；非 Open 态直接丢弃。
     /// </summary>
+    /// <summary>
+    /// 清空上行合块缓冲（残余不补发）：会话关闭、打断与上游断连时调用。
+    /// 未满 3200 B 的残余若在收尾时补发，上游会收到一块不完整的音频。
+    /// </summary>
+    private void ClearUplinkBuffer()
+    {
+        _uplinkFilled = 0;
+        Array.Clear(_uplinkBuffer);
+    }
+
     private async Task<int> OnInputAudioAsync(byte[] payload)
     {
         var result = RealtimeFrameCodec.TryParseAudioFrame(
@@ -270,8 +289,16 @@ internal sealed partial class RealtimeSession
         {
             if (_client is not null)
             {
-                _ = SafeSendAsync(_client.SendAudioAsync(
-                    payload.AsMemory(frame.PcmOffset, frame.PcmLength), CancellationToken.None));
+                // IPC 帧仍是 640 B/20 ms；子进程内累积到 3200 B（100 ms）再整块上送。
+                payload.AsSpan(frame.PcmOffset, frame.PcmLength).CopyTo(_uplinkBuffer.AsSpan(_uplinkFilled));
+                _uplinkFilled += frame.PcmLength;
+                if (_uplinkFilled >= UplinkChunkBytes)
+                {
+                    var chunk = _uplinkBuffer;
+                    _uplinkBuffer = new byte[UplinkChunkBytes];
+                    _uplinkFilled = 0;
+                    _ = SafeSendAsync(_client.SendAudioAsync(chunk, CancellationToken.None));
+                }
             }
             else
             {

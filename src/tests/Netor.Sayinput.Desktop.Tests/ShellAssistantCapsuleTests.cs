@@ -19,7 +19,7 @@ namespace Netor.Sayinput.Desktop.Tests;
 /// </para>
 /// </summary>
 [TestClass]
-public sealed class ShellAssistantCapsuleTests
+public sealed partial class ShellAssistantCapsuleTests
 {
     [TestMethod]
     public void 助手通话开始_主状态休眠时胶囊唤醒并发出通知()

@@ -15,6 +15,9 @@ public sealed class AudioFileUplinkTests
 {
     private const string SessionId = "0123456789abcdef0123456789abcdef";
     private const int BlockSamples = 320;
+
+    /// <summary>Provider 子进程上行合块所含 640 B 帧数：3200 B / 640 B = 5，即 100 ms 音频一块。</summary>
+    private const int UplinkChunkFrames = 5;
     private const int SampleRate = 16000;
     private const int MaxRootSearchLevels = 6;
     private const string RelativeWavPath = ".tmp/e2e/sample-zh.wav";
@@ -22,7 +25,7 @@ public sealed class AudioFileUplinkTests
 
     /// <summary>
     /// 用 WAV 文件模拟麦克风采集回调：320 样本（20 ms）一块推入宿主，
-    /// 假上游收到的 input_audio_buffer.append 数量应大致等于 floor(总样本 / 320)。
+    /// 假上游收到的 input_audio_buffer.append 数量应大致等于 floor(总帧数 / 5)（上行按 100 ms 合块）。
     /// </summary>
     [TestMethod]
     public async Task WavFile_经上行泵与宿主送达假上游()
@@ -57,14 +60,17 @@ public sealed class AudioFileUplinkTests
                 await Task.Delay(20, ct).ConfigureAwait(false);
             }
 
-            int expected = total;
+            // Provider 子进程上行按 100 ms 合块（3200 B = 5 × 640 B 帧）再整块上送，
+            // 故 append 条数为帧数的 1/5：floor(total / 5) 个满块；末尾不满 3200 B 的残余不补发。
+            // 容差 ±2：覆盖收集器 20 s 超时窗口的边界抖动与可能的残余块。
+            int expected = total / UplinkChunkFrames;
             int received = await collector.ConfigureAwait(false);
 
-            Console.WriteLine($"[WavUplink] expected={expected} received={received} droppedInput={host.DroppedInputCount}");
+            Console.WriteLine($"[WavUplink] frames={total} expectedChunks={expected} received={received} droppedInput={host.DroppedInputCount}");
             Assert.IsTrue(received >= 1, "假上游应至少收到 1 条 input_audio_buffer.append");
             Assert.IsTrue(
                 Math.Abs(received - expected) <= 2,
-                $"append 数量应大致等于 {expected}（±2），实际 {received}");
+                $"append 数量应大致等于 {expected}（帧数 {total} 的 1/5，±2），实际 {received}");
         }
         finally
         {

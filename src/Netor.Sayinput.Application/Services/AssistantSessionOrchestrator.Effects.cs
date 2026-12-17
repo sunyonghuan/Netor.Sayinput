@@ -129,6 +129,29 @@ public sealed partial class AssistantSessionOrchestrator
     }
 
     /// <summary>
+    /// 字幕转发（门闩外，读取循环线程）：无回调只记日志；回调异常只记错误，
+    /// 字幕展示失败不得使会话失败或中断事件读取循环。
+    /// </summary>
+    private async Task DispatchCaptionAsync(AssistantCaption caption)
+    {
+        var onCaption = OnCaption;
+        if (onCaption is null)
+        {
+            _logger.LogDebug("[AssistantSession] 字幕 {ResponseId}/{TurnId} 无展示接缝，丢弃。", caption.ResponseId, caption.TurnId);
+            return;
+        }
+
+        try
+        {
+            await onCaption(caption).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[AssistantSession] 字幕 {ResponseId}/{TurnId} 展示回调异常，已忽略。", caption.ResponseId, caption.TurnId);
+        }
+    }
+
+    /// <summary>
     /// 工具调用路径（门闩外）：交调度器执行（门控 / 去重 / 超时），结果映射回
     /// <see cref="AssistantToolResult"/> 绑定原 SessionId/CallId 后经回调回送；无回调则丢弃并记日志。
     /// </summary>
