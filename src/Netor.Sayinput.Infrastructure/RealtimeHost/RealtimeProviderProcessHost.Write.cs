@@ -20,7 +20,29 @@ public sealed partial class RealtimeProviderProcessHost
     private const int InputPcmSamples = RealtimeFrameType.InputPcmBytes / 2;
 
     private readonly Channel<byte[]> audioQueue = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(100) { FullMode = BoundedChannelFullMode.DropOldest });
-    private readonly Channel<byte[]> controlQueue = Channel.CreateUnbounded<byte[]>();
+    private readonly Channel<OutboundControlFrame> controlQueue = Channel.CreateUnbounded<OutboundControlFrame>();
+
+    /// <summary>
+    /// 控制队列中的一帧：已编码整帧 + 写出完成信号（true 表示 WriteAsync 与 FlushAsync 均已完成）。
+    /// 「被写循环取走」不等于「已写出」，挂断必须据此判定写出结果而不是轮询队列是否为空。
+    /// </summary>
+    private sealed class OutboundControlFrame
+    {
+        /// <summary>按已编码整帧构造待写控制帧。</summary>
+        /// <param name="bytes">含 5 字节帧头的完整帧。</param>
+        public OutboundControlFrame(byte[] bytes) => Bytes = bytes;
+
+        /// <summary>含 5 字节帧头的完整帧。</summary>
+        public byte[] Bytes { get; }
+
+        /// <summary>写出完成信号：写成功后置 true；写失败或写循环退出时置 false。</summary>
+        public TaskCompletionSource<bool> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    /// <summary>写循环退出信号：完成前写循环已排空队列并结束所有挂起控制帧的完成信号。</summary>
+    private readonly TaskCompletionSource writeLoopExited =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object pcmBufferLock = new object();
     private readonly byte[] pcmBuffer = new byte[RealtimeFrameType.InputPcmBytes];
     private int pcmBufferLength;
@@ -105,30 +127,39 @@ public sealed partial class RealtimeProviderProcessHost
     }
 
     /// <summary>
-    /// 发送 SessionClose（0x15，reason=hangUp），等写循环把它写出，再等读循环结束（Provider 回 Closed）。
+    /// 发送 SessionClose（0x15，reason=hangUp）：等写循环给出「确实写出 / 写失败 / 已退出」的明确结果，
+    /// 再等读循环收到 Provider 的 Closed；写确认与读循环共用 6 秒总预算，不无限阻塞。
     /// </summary>
     private partial async Task HangUpCoreAsync(CancellationToken ct)
     {
+        // 1. 挂断总预算 6 秒：写确认与读循环等待共用同一上限。
+        //    对端停读导致写阻塞时最多耗尽预算即返回，不会空等。
+        using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadlineCts.CancelAfter(TimeSpan.FromSeconds(6));
+
         var payload = new SessionClosePayload
         {
             SessionId = sessionId,
             Reason = "hangUp",
         };
         var json = JsonSerializer.SerializeToUtf8Bytes(payload, RealtimeJsonContext.Default.SessionClosePayload);
-        await controlQueue.Writer.WriteAsync(RealtimeFrameCodec.Encode(RealtimeFrameType.SessionClose, json), ct).ConfigureAwait(false);
+        var pending = new OutboundControlFrame(RealtimeFrameCodec.Encode(RealtimeFrameType.SessionClose, json));
+        await controlQueue.Writer.WriteAsync(pending, ct).ConfigureAwait(false);
 
-        // 1. 写循环只在生命周期取消时退出；此处轮询到 SessionClose 已被写循环取走。
-        while (controlQueue.Reader.TryPeek(out _))
-        {
-            await Task.Delay(10, ct).ConfigureAwait(false);
-        }
-
-        // 2. 读循环最多等 6 秒：Provider 未按时关闭时不无限阻塞。
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(TimeSpan.FromSeconds(6));
+        // 2. 等写循环的完成信号：写出成功、写失败或写循环已退出都立即结束等待。
         try
         {
-            await readLoop.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+            _ = await WaitWriteConfirmationAsync(pending, deadlineCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // 预算耗尽（对端停读导致写阻塞）：控制帧未被确认写出，按剩余预算收尾读循环。
+        }
+
+        // 3. 读循环最多等剩余预算：Provider 未按时关闭时不无限阻塞。
+        try
+        {
+            await readLoop.WaitAsync(deadlineCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -137,8 +168,30 @@ public sealed partial class RealtimeProviderProcessHost
     }
 
     /// <summary>
+    /// 等待控制帧写出完成信号：写出成功返回 true，写失败或写循环已退出返回 false；
+    /// <paramref name="token"/> 取消时抛 <see cref="OperationCanceledException"/>。
+    /// </summary>
+    /// <param name="pending">已入队的控制帧。</param>
+    /// <param name="token">预算/取消令牌。</param>
+    private async Task<bool> WaitWriteConfirmationAsync(OutboundControlFrame pending, CancellationToken token)
+    {
+        Task completed = await Task.WhenAny(pending.Completion.Task, writeLoopExited.Task, writeLoop)
+            .WaitAsync(token)
+            .ConfigureAwait(false);
+
+        if (completed == pending.Completion.Task)
+        {
+            return await pending.Completion.Task.ConfigureAwait(false);
+        }
+
+        // 写循环已结束（或从未启动）：仍未完成信号的帧不会再被写出。
+        return pending.Completion.Task.IsCompleted
+            && await pending.Completion.Task.ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// 上行写循环：控制帧优先，其次音频帧；两者都空时等待任一队列有数据。
-    /// 令牌取消或 stdin 不可写时退出。
+    /// 令牌取消或 stdin 不可写时退出；退出前排空控制队列并把全部未写出的帧标记为失败。
     /// </summary>
     private async Task WriteLoopAsync(CancellationToken ct)
     {
@@ -146,7 +199,13 @@ public sealed partial class RealtimeProviderProcessHost
         {
             while (!ct.IsCancellationRequested)
             {
-                if (controlQueue.Reader.TryRead(out var frame) || audioQueue.Reader.TryRead(out frame))
+                if (controlQueue.Reader.TryRead(out var pending))
+                {
+                    await WriteControlFrameAsync(pending, ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (audioQueue.Reader.TryRead(out var frame))
                 {
                     await WriteFrameAsync(frame, ct).ConfigureAwait(false);
                     continue;
@@ -164,6 +223,42 @@ public sealed partial class RealtimeProviderProcessHost
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
             // stdin 已不可写（Provider 已退出或管道已关闭）：由读循环 / 释放流程收尾。
+        }
+        catch (Exception)
+        {
+            // 其它上行失败（如释放流程已清空进程引用）：同样视为上行终止，写循环不得故障退出。
+        }
+        finally
+        {
+            // 先结束未写出控制帧的完成信号，再置退出信号：
+            // 等信号的挂断不会漏结果（被取走但未写出的帧也会得到 false），也不会空等。
+            while (controlQueue.Reader.TryRead(out var unwritten))
+            {
+                unwritten.Completion.TrySetResult(false);
+            }
+
+            writeLoopExited.TrySetResult();
+        }
+    }
+
+    /// <summary>
+    /// 写出一帧控制帧并把结果写入它的完成信号：写出成功置 true，
+    /// stdin 不可写置 false 并继续向外抛出，由写循环统一收尾。
+    /// </summary>
+    /// <param name="pending">待写控制帧。</param>
+    /// <param name="ct">生命周期令牌。</param>
+    private async Task WriteControlFrameAsync(OutboundControlFrame pending, CancellationToken ct)
+    {
+        try
+        {
+            await WriteFrameAsync(pending.Bytes, ct).ConfigureAwait(false);
+            pending.Completion.TrySetResult(true);
+        }
+        catch (Exception)
+        {
+            // 任何失败都结束完成信号，挂断据此判定「未写出」，不依赖异常类型。
+            pending.Completion.TrySetResult(false);
+            throw;
         }
     }
 
@@ -206,6 +301,7 @@ public sealed partial class RealtimeProviderProcessHost
             Error = result.Success ? null : new RealtimeToolErrorPayload { Code = 2009, Message = result.Error ?? "工具执行失败" },
         };
         var json = JsonSerializer.SerializeToUtf8Bytes(payload, RealtimeJsonContext.Default.ToolResultPayload);
-        await controlQueue.Writer.WriteAsync(RealtimeFrameCodec.Encode(RealtimeFrameType.ToolResult, json), ct).ConfigureAwait(false);
+        var frame = new OutboundControlFrame(RealtimeFrameCodec.Encode(RealtimeFrameType.ToolResult, json));
+        await controlQueue.Writer.WriteAsync(frame, ct).ConfigureAwait(false);
     }
 }
