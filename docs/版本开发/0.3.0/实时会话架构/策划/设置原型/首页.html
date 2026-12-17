@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sayinput · 设置（离线原型）</title>
+<style>
+:root{
+  --brand-50:#ecfdf9; --brand-100:#d1faf0; --brand-200:#a7f3e3;
+  --brand-300:#6ee7d4; --brand-400:#34d3bf; --brand-500:#14b8a6;
+  --brand-600:#0d9488; --brand-700:#0f766e; --brand-800:#115e59;
+
+  --ink-0:#ffffff; --ink-50:#f7f9fb; --ink-100:#eef1f5;
+  --ink-200:#e2e6ec; --ink-300:#c9d0da; --ink-400:#9aa4b2;
+  --ink-500:#6b7684; --ink-600:#4b5563; --ink-700:#313a46;
+  --ink-800:#1f2733; --ink-900:#111827;
+
+  --ok:#228b22;
+  --ok-soft:#e7f4e7;
+  --raw:#111827;
+  --hint:#a0a0a0;
+  --warn:#dc3535;
+  --warn-soft:#fdecec;
+
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:24px; --sp-6:32px; --sp-7:48px;
+  --fs-xs:11px; --fs-sm:13px; --fs-md:14px; --fs-lg:18px; --fs-xl:20px;
+  --r-sm:6px; --r-md:10px; --r-lg:16px; --r-xl:20px; --r-full:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.06);
+  --shadow-sm:0 2px 8px rgba(16,24,40,.08);
+  --shadow-md:0 8px 24px rgba(16,24,40,.12);
+  --shadow-panel:0 4px 24px rgba(16,24,40,.18);
+}
+
+ :root{
+   --c-brand:var(--brand-500); --c-brand-strong:var(--brand-600);
+   --c-brand-500:var(--brand-500); --c-brand-600:var(--brand-600);
+  --c-brand-glow:rgba(20,184,166,.35);
+  --c-bg-page:#f4f6f9;
+  --c-surface:#ffffff;
+  --c-surface-2:var(--ink-50);
+  --c-border:var(--ink-200);
+  --c-border-strong:var(--ink-300);
+  --c-text:var(--ink-800);
+  --c-text-2:var(--ink-500);
+  --c-text-3:var(--ink-400);
+  --c-ok:var(--ok); --c-ok-soft:var(--ok-soft);
+  --c-warn:var(--warn); --c-warn-soft:var(--warn-soft);
+  --c-hint:var(--hint);
+}
+
+body[data-theme="dark"]{
+  --c-bg-page:#0e1420;
+  --c-surface:#161d2c;
+  --c-surface-2:#1a2233;
+  --c-border:#2a3346;
+  --c-border-strong:#3a4559;
+  --c-text:#e2e8f2;
+  --c-text-2:#a7b1c2;
+  --c-text-3:#6d7890;
+  --raw:#e2e8f2;
+  --hint:#8a95a8;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  font-family:"Segoe UI","Microsoft YaHei","PingFang SC",system-ui,-apple-system,sans-serif;
+  font-size:var(--fs-md); color:var(--c-text); background:var(--c-bg-page);
+  line-height:1.6; -webkit-font-smoothing:antialiased;
+}
+a{color:var(--c-brand-strong);text-decoration:none}
+code,var,kbd{font-family:"Cascadia Code",Consolas,"Courier New",monospace;font-size:.92em}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-xs);font-weight:600;
+  padding:2px 8px;border-radius:var(--r-full);border:1px solid var(--c-border);color:var(--c-text-2)}
+.tag.ok{color:var(--ok);border-color:#bfe0bf;background:var(--ok-soft)}
+.tag.warn{color:var(--warn);border-color:#f2c6c6;background:var(--warn-soft)}
+.tag.brand{color:var(--c-brand-strong);border-color:var(--brand-200);background:var(--brand-50)}
+.tag.dim{color:var(--c-text-3)}
+
+.btn{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);font-weight:600;
+  padding:8px 16px;border-radius:var(--r-md);border:1px solid var(--c-border-strong);
+  background:var(--c-surface);color:var(--c-text);cursor:pointer;transition:.15s}
+.btn:hover{border-color:var(--brand-400);color:var(--c-brand-strong);background:var(--brand-50)}
+.svg-ico{width:18px;height:18px;display:block;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+.btn.iconly,.icon-btn,.ring,.tm-item,.tb-icon{outline-offset:2px}
+.btn.iconly:focus-visible,.icon-btn:focus-visible,.ring:focus-visible{outline:2px solid var(--c-brand-500);outline-offset:2px}
+.btn.primary:hover{background:var(--c-brand-strong)}
+.btn.danger{background:var(--warn);border-color:var(--warn);color:#fff}
+.btn.danger:hover{opacity:.88}
+.btn.on{background:var(--brand-50);border-color:var(--brand-500);color:var(--c-brand-500)}
+.btn.sm{padding:5px 12px;font-size:12px}
+.btn.iconly{width:32px;height:32px;padding:0;justify-content:center}
+.btn.sm.iconly{width:28px;height:28px}
+.btn.iconly .svg-ico{width:16px;height:16px}
+.tag .svg-ico{width:12px;height:12px}
+.appwindow{
+  display:flex;border-radius:var(--r-lg);overflow:hidden;border:1px solid var(--c-border);
+  background:var(--c-surface);box-shadow:var(--shadow-md);height:560px;
+}
+.appnav{
+  width:196px;flex:none;background:var(--c-surface-2);border-right:1px solid var(--c-border);
+  padding:var(--sp-4) 8px;display:flex;flex-direction:column;gap:2px;overflow:auto;
+}
+.appnav .nav-title{padding:0 12px 10px;font-size:var(--fs-xs);font-weight:700;color:var(--c-text-3);
+  text-transform:uppercase;letter-spacing:.06em}
+.nav-item{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:var(--r-md);
+  font-size:var(--fs-sm);color:var(--c-text-2);cursor:pointer;border:1px solid transparent}
+.nav-item:hover{background:var(--ink-100);color:var(--c-text)}
+.nav-item.active{background:var(--c-surface);color:var(--c-brand-500);font-weight:650;
+  border-color:var(--c-border);box-shadow:var(--shadow-xs)}
+.nav-item .ico{width:18px;height:18px;display:grid;place-items:center;flex:none}.nav-item .ico .svg-ico{width:16px;height:16px}
+
+.appcontent{flex:1;overflow:auto;padding:var(--sp-5)}
+.appcontent{flex:1;overflow:auto;padding:var(--sp-5);padding-bottom:64px}
+.appcontent .page-title{font-size:var(--fs-xl);font-weight:700;color:var(--ink-900);margin-bottom:2px}
+.appcontent .page-sub{font-size:var(--fs-sm);color:var(--c-text-2);margin-bottom:var(--sp-5)}
+
+.form-card{background:var(--c-surface);border:1px solid var(--c-border);border-radius:var(--r-md);
+  padding:var(--sp-4);margin-bottom:var(--sp-4)}
+.form-card .fc-title{font-size:var(--fs-md);font-weight:650;color:var(--ink-900);margin-bottom:var(--sp-3);
+  display:flex;align-items:center;gap:8px}
+body[data-theme="dark"] .form-card .fc-title{color:#e2e8f2}
+.form-row{display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:10px 0;border-bottom:1px solid var(--c-border)}
+.form-row:last-child{border-bottom:none}
+.form-row .fr-label{font-size:var(--fs-sm);color:var(--c-text)}
+.form-row .fr-label small{display:block;color:var(--c-text-3);font-size:var(--fs-xs);margin-top:2px}
+.form-row .fr-label .fr-key{font-family:monospace;font-size:.85em;color:var(--c-brand-500);margin-top:2px}
+.form-row .fr-label b{color:var(--c-text)}
+
+.ctl-switch{position:relative;width:40px;height:22px;border-radius:var(--r-full);background:var(--ink-300);
+  flex:none;cursor:pointer;transition:.2s}
+.ctl-switch::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;
+  background:#fff;transition:.2s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.ctl-switch.on{background:var(--c-brand)}
+.ctl-switch.on::after{left:21px}
+.ctl-select{min-width:150px;padding:6px 10px;border:1px solid var(--c-border-strong);border-radius:var(--r-sm);
+  background:#fff;font-size:var(--fs-sm);color:var(--c-text);cursor:pointer}
+.ctl-slider{width:150px;accent-color:var(--c-brand)}
+.ctl-number{width:88px;padding:6px 8px;border:1px solid var(--c-border-strong);border-radius:var(--r-sm);
+  font-size:var(--fs-sm);color:var(--c-text);font-family:monospace}
+.ctl-file{display:flex;align-items:center;gap:8px}
+.ctl-file .path{padding:6px 10px;border:1px solid var(--c-border-strong);border-radius:var(--r-sm);
+  font-size:var(--fs-sm);color:var(--c-text);font-family:monospace;min-width:140px;background:var(--c-surface-2)}
+.ctl-key{display:inline-flex;gap:4px;align-items:center;font-size:var(--fs-sm)}
+.ctl-key kbd{background:var(--ink-50);border:1px solid var(--c-border-strong);border-bottom-width:2px;
+  border-radius:5px;padding:3px 8px;font-size:11px;color:var(--c-text)}
+.taginput{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.taginput .tk{padding:4px 10px;border-radius:var(--r-full);background:var(--brand-50);border:1px solid var(--brand-200);
+  color:var(--c-brand-500);font-size:12px;display:inline-flex;align-items:center;gap:6px}
+.taginput .tk .x{cursor:pointer;opacity:.6}
+.taginput .tk .x:hover{opacity:1}
+
+.hint{font-size:var(--fs-xs);color:var(--c-text-3);margin-top:8px}
+.chipgroup{display:flex;gap:8px;flex-wrap:wrap}
+.chip{padding:6px 12px;border-radius:var(--r-full);border:1px solid var(--c-border-strong);
+  font-size:var(--fs-sm);cursor:pointer;color:var(--c-text-2);background:#fff}
+.chip.active{border-color:var(--brand-500);color:var(--c-brand-500);background:var(--brand-50);font-weight:600}
+
+.hist-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+.hist-toolbar input{flex:1;padding:7px 12px;border:1px solid var(--c-border-strong);border-radius:var(--r-sm);
+  font-size:var(--fs-sm);color:var(--c-text);background:var(--c-surface)}
+.hist-group{font-size:var(--fs-xs);font-weight:700;color:var(--c-text-3);padding:8px 2px 4px;
+  text-transform:uppercase;letter-spacing:.04em}
+.hist-item{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:var(--r-sm);
+  border:1px solid transparent;font-size:var(--fs-sm)}
+.hist-item:hover{background:var(--c-surface-2);border-color:var(--c-border)}
+.hist-item .t{font-family:monospace;font-size:12px;color:var(--c-text-3);width:48px;flex:none}
+.hist-item .txt{flex:1;color:var(--c-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist-item .meta{display:flex;gap:6px;align-items:center;flex:none;font-size:11px;color:var(--c-text-3)}
+.hist-item .meta .conf{color:var(--ok);font-family:monospace}
+
+/* U4 设置窗口：沿用参考页控件，增量只在卡片内部。 */
+body{padding:var(--sp-4)}
+.appwindow{height:calc(100vh - 32px);max-width:1080px;margin:auto;min-width:640px}
+.appwindow{height:calc(100vh - 32px);max-width:1080px;margin:auto;min-width:640px}
+[hidden]{display:none!important}
+.fr-label{overflow-wrap:anywhere}
+.form-row,.hist-toolbar{flex-wrap:wrap}
+summary,[role=button]{cursor:pointer}
+summary{font-size:var(--fs-sm);color:var(--c-brand-strong);padding:6px 0}
+:focus-visible{outline:2px solid var(--c-brand-500);outline-offset:2px}
+.btn.primary{background:var(--c-brand);border-color:var(--c-brand);color:white}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+#result{color:var(--c-brand-strong)}
+output{font-size:var(--fs-xs);color:var(--c-text-2)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.appwindow{position:relative}
+.savebar{position:absolute;left:196px;right:0;bottom:0;display:flex;justify-content:flex-end;gap:8px;padding:10px 20px;background:var(--c-surface);border-top:1px solid var(--c-border)}
+</style></head><body>
+<svg id="icoSprite" width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-beaker" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5h6"/><path d="M10 3.5v5.2L5.6 17.2A2.2 2.2 0 0 0 7.5 20.5h9a2.2 2.2 0 0 0 1.9-3.3L14 8.7V3.5"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 9.2 16.7 19 7"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 2"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="M8 10.5 12 14.5l4-4"/><path d="M5 19h14"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.2h5.6l1.7 2H20.5V18a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3.5 18V7.2z"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3.2v2.1M12 18.7v2.1M3.2 12h2.1M18.7 12h2.1M5.7 5.7l1.5 1.5M16.8 16.8l1.5 1.5M18.3 5.7l-1.5 1.5M7.2 16.8 5.7 18.3"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.2V8h3.8"/><path d="M12 8.2V12l2.6 1.6"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 11v5"/><path d="M12 8h.01" stroke-width="2.6"/></symbol>
+<symbol id="i-keyboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M12 10h.01M17 10h.01M7 14h10"/></symbol>
+<symbol id="i-layout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 9v11"/></symbol>
+<symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16v11H4z"/><path d="M4 8l8 6 8-6"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.2-4.2L15.6 5.4a1.7 1.7 0 0 1 2.4 0l.6.6a1.7 1.7 0 0 1 0 2.4L8.2 18.8 4 20z"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 13.5 9 19.2 10.5 13.5 12 12 17.8 10.5 12 4.8 10.5 10.5 9 12 3.2z"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><path d="M12 2.8V6M12 18v3.2M2.8 12H6M18 12h3.2"/></symbol>
+<symbol id="i-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h3.2L11 6.2v11.6L7.2 14H4z"/><path d="M15 9.2a3.6 3.6 0 0 1 0 5.6"/><path d="M17.3 7a6.4 6.4 0 0 1 0 10"/></symbol>
+<symbol id="i-wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h2M7.5 8v8M12 5v14M16.5 8v8M21 12h-2"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+</svg>
+    <div class="appwindow">
+      <aside class="appnav">
+        <div class="nav-title">输入与模型</div>
+        <div class="nav-item active" data-page="input"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-keyboard"/></svg></span>输入</div>
+        <div class="nav-item" data-page="audio"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-wave"/></svg></span>音频</div>
+        <div class="nav-item" data-page="polish"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-spark"/></svg></span>整理</div>
+        <div class="nav-item" data-page="output"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-out"/></svg></span>输出</div>
+        <div class="nav-title" style="padding-top:12px">反馈与增强</div>
+        <div class="nav-item" data-page="speech"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-volume"/></svg></span>播报</div>
+        <div class="nav-item" data-page="hotwords"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-target"/></svg></span>热词</div>
+        <div class="nav-item" data-page="reminder"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-clock"/></svg></span>提醒</div>
+        <div class="nav-title" style="padding-top:12px">外观与系统</div>
+        <div class="nav-item" data-page="ui"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-layout"/></svg></span>界面</div>
+        <div class="nav-item" data-page="system"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-gear"/></svg></span>系统</div>
+        <div class="nav-title" style="padding-top:12px">其他</div>
+        <div class="nav-item" data-page="env"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-beaker"/></svg></span>运行环境</div>
+        <div class="nav-item" data-page="history"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-history"/></svg></span>历史</div>
+        <div class="nav-item" data-page="about"><span class="ico"><svg class="svg-ico" aria-hidden="true"><use href="#i-info"/></svg></span>关于</div>
+      </aside>
+
+      <div class="appcontent" id="appcontent">
+        <div class="page-title" id="pageTitle">输入</div>
+        <div class="page-sub" id="pageSub">按住说话（PTT）与语音唤醒（Voice Wake）的输入设置</div>
+
+        <div class="form-card" data-pane="input"><div class="fc-title">工作模式</div><div class="chipgroup" id="task"><span class="chip active">听写</span><span class="chip">语音助理</span></div><p class="hint">模式描述任务；选择不授权上传，不切换另一推理槽。</p><div class="form-row"><div class="fr-label">处理拓扑<small>按实际使用的推理位置判定</small></div><span class="tag brand" id="topology"></span></div><p class="hint" id="route" role="status"></p></div>
+<div class="form-card" data-pane="input"><div class="fc-title">听写 ASR</div><div class="form-row"><div class="fr-label">识别提供方<small id="asrState"></small><span class="fr-key">provider.active.asr</span></div><select class="ctl-select" id="asr"><option value="">进程内模型（默认）</option><option>qianwen-asr</option><option>mosslive</option></select></div></div>
+<div class="form-card" data-pane="input"><div class="fc-title">语音助理 Realtime</div><div class="form-row"><div class="fr-label">实时提供方<small id="rtState">与 ASR 独立保存；未选择不代表本地实时。</small><span class="fr-key">provider.active.realtime</span></div><select class="ctl-select" id="rt"><option value="">未选择（无本地实时能力）</option><option>qwen-realtime</option><option>moss-live-realtime</option></select></div><div class="form-row" id="voiceRow" hidden><div class="fr-label">回复音色<small>按提供方模拟保存</small><span class="fr-key">voiceId</span></div><input id="voice" class="ctl-number" style="width:180px" placeholder="音色 ID" autocomplete="off"></div><div class="actions"><button class="btn sm" id="validate">验证组合</button></div><p class="hint">离线模拟 · 仅本页保存；下一会话生效，当前会话值冻结。保存不代表验证、授权或实际就绪。</p><p class="hint" role="status" id="result"></p></div>
+<div class="form-card" data-pane="input"><div class="fc-title">本次验证授权</div><div id="permission" hidden><p class="hint" id="scope"></p><div class="actions"><button class="btn sm" id="agree">同意验证</button><button class="btn sm" id="deny">拒绝外发</button><button class="btn sm" id="revoke">撤回授权</button></div></div><p class="hint" id="permissionHint">选择在线提供方后先显示接收方、数据范围与费用风险；验证同意不授权正式会话。</p><details><summary>高级：隐私与降级</summary><label id="fallbackRow" hidden><input type="checkbox" id="fallback"> 本次模拟失败后回本地（不适用于实时助理）</label><div class="actions"><label><input type="checkbox" id="localMissing"> 模拟本地 ASR 缺失</label><label><input type="checkbox" id="mic" checked> 模拟麦克风权限</label></div><div class="actions"><button class="btn sm" id="timeout">模拟超时</button><button class="btn sm" id="disconnect">模拟断线</button></div><p class="hint">撤回即停、不补传；失败默认停止，不自动切换或修改槽位。本原型不联网。</p></details><details><summary>高级：实时助理就绪模拟</summary><label><input type="checkbox" id="missing"> 模拟提供方缺失</label><p class="hint">缺少音色或提供方时阻止启动；本机播放不改变拓扑，ASR 不替代双工。</p></details></div>
+<div class="form-card" data-pane="input"><div class="fc-title">输入模式</div><div class="chipgroup" id="inputModeChips"><span class="chip active" data-mode="PushToTalk">按住说话 PushToTalk</span><span class="chip" data-mode="VoiceWake">语音唤醒 VoiceWake</span></div><p class="hint">PTT 与 Voice Wake 是互斥的激活方式，不改变任务模式或拓扑。</p></div>
+        <div class="form-card" data-pane="input"><div class="fc-title">按住说话（PTT）</div>
+          <div class="form-row">
+            <div class="fr-label">按键组合<small>支持最多 5 键组合，默认 Win+Alt</small><span class="fr-key">ptt.keys</span></div>
+            <div class="ctl-key"><kbd>Win</kbd><kbd>Alt</kbd><button class="btn sm iconly" title="修改热键" aria-label="修改热键"><svg class="svg-ico" aria-hidden="true"><use href="#i-pencil"/></svg></button></div>
+          </div>
+          <details><summary>录音与高级选项</summary>
+          <div class="form-row">
+            <div class="fr-label">预录时长<small>按住后回补的前置音频</small><span class="fr-key">ptt.prerollMs</span></div>
+            <input class="ctl-slider" type="range" min="0" max="800" value="300"> <span style="font-size:12px;color:var(--c-text-2);width:52px;text-align:right">300ms</span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">松键宽限<small>松键后补录的尾音</small><span class="fr-key">ptt.releaseGraceMs</span></div>
+            <input class="ctl-slider" type="range" min="0" max="500" value="150"> <span style="font-size:12px;color:var(--c-text-2);width:52px;text-align:right">150ms</span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">最短录音<small>短于此值视为误触丢弃（0.1–2.0s）</small><span class="fr-key">ptt.minSeconds</span></div>
+            <input class="ctl-number" value="0.35">
+          </div>
+          <div class="form-row">
+            <div class="fr-label">自动回车<small>发送后自动按下 Enter</small><span class="fr-key">ptt.autoEnter</span></div>
+            <span class="ctl-switch on"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">常驻模型<small>空闲不卸载，降低首字延迟</small><span class="fr-key">ptt.keepModel</span></div>
+            <span class="ctl-switch on"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">常驻音频流<small>保持采集流不关闭，缩短起音延迟</small><span class="fr-key">ptt.keepStream</span></div>
+            <span class="ctl-switch on"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">抑制 Win 键<small>高级：吞掉 Win 键事件应对系统冲突</small><span class="fr-key">ptt.suppressWindowsKey</span></div>
+            <span class="ctl-switch"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">输入设备<small>枚举设备 + 默认跟随系统</small><span class="fr-key">audio.inputDevice</span></div>
+            <select class="ctl-select"><option>默认设备</option><option>麦克风（Realtek）</option><option>麦克风阵列（USB）</option></select>
+          </div>
+          </details>
+        </div>
+
+        <div class="form-card" data-pane="input">
+          <div class="fc-title">语音唤醒（Voice Wake）</div>
+          <div class="form-row">
+            <div class="fr-label">唤醒词<small>多词，默认「小月」</small><span class="fr-key">wake.words</span></div>
+            <div class="taginput"><span class="tk">小月 <span class="x" title="移除" aria-label="移除"><svg class="svg-ico" aria-hidden="true"><use href="#i-x"/></svg></span></span><span class="tag dim">+ 添加</span></div>
+          </div>
+          <details><summary>唤醒参数</summary>
+          <div class="form-row">
+            <div class="fr-label">唤醒阈值<small>KWS 置信阈值 0.05–0.5</small><span class="fr-key">wake.threshold</span></div>
+            <input class="ctl-slider" type="range" min="0.05" max="0.5" step="0.01" value="0.12">
+          </div>
+          <div class="form-row">
+            <div class="fr-label">聆听超时<small>进入聆听后多少秒无语音退回（30–3600s）</small><span class="fr-key">wake.sleepAfterSeconds</span></div>
+            <input class="ctl-number" value="300">
+          </div>
+          </details>
+        </div>
+
+        <div class="form-card" data-pane="audio" style="display:none">
+          <div class="fc-title">音频采集与 VAD <span class="tag">audio</span></div>
+          <div class="form-row">
+            <div class="fr-label">VAD 阈值<small>人声检测灵敏度 0.1–0.9</small><span class="fr-key">audio.vadThreshold</span></div>
+            <input class="ctl-slider" type="range" min="0.1" max="0.9" step="0.01" value="0.25">
+          </div>
+          <div class="form-row">
+            <div class="fr-label">静音切句<small>静音多少秒切一句 0.2–2.0</small><span class="fr-key">audio.silenceSeconds</span></div>
+            <input class="ctl-slider" type="range" min="0.2" max="2.0" step="0.1" value="0.5">
+          </div>
+          <div class="form-row">
+            <div class="fr-label">单句最长<small>最长录音切分 3–30s</small><span class="fr-key">audio.maxSegmentSeconds</span></div>
+            <input class="ctl-slider" type="range" min="3" max="30" value="15">
+          </div>
+        </div>
+
+        <div class="form-card" data-pane="polish" style="display:none">
+          <div class="fc-title">文本整理 <span class="tag">polish</span></div>
+          <div class="form-row">
+            <div class="fr-label">启用整理<small>关闭则原文直接输出</small><span class="fr-key">polish.enabled</span></div>
+            <span class="ctl-switch on"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">人格<small>四人格靠 system 提示词切换</small><span class="fr-key">polish.mode</span></div>
+            <div class="chipgroup">
+              <span class="chip active">小范围 Light</span>
+              <span class="chip">深度 Deep</span>
+              <span class="chip">邮件 Mail</span>
+              <span class="chip">00后 GenZ</span>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">最低置信<small>低于此值标红警示 0.3–0.9</small><span class="fr-key">polish.minConfidence</span></div>
+            <input class="ctl-slider" type="range" min="0.3" max="0.9" step="0.05" value="0.6">
+          </div>
+        </div>
+
+        <div class="form-card" data-pane="output" style="display:none">
+          <div class="fc-title">输出 <span class="tag">output</span></div>
+          <div class="form-row">
+            <div class="fr-label">粘贴回填<small>否则仅复制到剪贴板</small><span class="fr-key">output.paste</span></div>
+            <span class="ctl-switch on"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">自动回车<small>回填后自动 Enter</small><span class="fr-key">output.autoEnter</span></div>
+            <span class="ctl-switch"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">繁转简<small>输出前转为简体</small><span class="fr-key">output.simplified</span></div>
+            <span class="ctl-switch on"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">恢复剪贴板<small>成功回填后还原用户剪贴板内容</small><span class="fr-key">output.restoreClipboardAfterSuccessfulInjection</span></div>
+            <span class="ctl-switch on"></span>
+          </div>
+          <details><summary>目标限制</summary>
+          <div class="form-row">
+            <div class="fr-label">目标窗口标题<small>高级：仅注入匹配标题的窗口</small><span class="fr-key">output.targetWindowTitle</span></div>
+            <input class="ctl-number" style="width:150px" value="" placeholder="空=任意">
+          </div>
+          <div class="form-row">
+            <div class="fr-label">目标输入框名<small>高级：仅注入匹配输入框</small><span class="fr-key">output.targetInputName</span></div>
+            <input class="ctl-number" style="width:150px" value="" placeholder="空=任意">
+          </div>
+          </details>
+          <details><summary>模拟回填</summary><label><input id="inject" type="checkbox" checked> 模拟回填权限</label>
+            <div class="actions"><input class="ctl-select" readonly aria-label="焦点输入框" id="preview" placeholder="焦点输入框"><button class="btn sm" id="paste">模拟回填</button><output id="pasteStatus"></output></div>
+          </details>
+        </div>
+
+        <div class="form-card" data-pane="speech" style="display:none">
+          <div class="fc-title">语音播报 <span class="tag">speech</span></div>
+          <div class="form-row">
+            <div class="fr-label">启用播报<small>本页采用首批听写样例，关闭独立 TTS，不改变产品默认值。</small><span class="fr-key">ttsEnabled</span></div>
+            <span class="ctl-switch"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">合成后端<small>自动 / md-tts / SAPI 降级</small><span class="fr-key">speech.backend</span></div>
+            <select class="ctl-select"><option>自动 Auto</option><option>md-tts</option><option>SAPI</option></select>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">语速<small>0.5–2.0</small><span class="fr-key">speech.rate</span></div>
+            <input class="ctl-slider" type="range" min="0.5" max="2.0" step="0.1" value="1.0">
+          </div>
+        </div>
+
+        <div class="form-card" data-pane="hotwords" style="display:none">
+          <div class="fc-title">热词偏置 <span class="tag">hotwords</span></div>
+          <div class="form-row">
+            <div class="fr-label">静态术语表<small>安装目录默认 terms.txt</small><span class="fr-key">hotwords.staticFile</span></div>
+            <div class="ctl-file"><span class="path">terms.txt</span><button class="btn sm iconly" title="浏览" aria-label="浏览"><svg class="svg-ico" aria-hidden="true"><use href="#i-folder"/></svg></button></div>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">屏幕提词<small>UIA 抓前台窗口上下文，只读不落盘</small><span class="fr-key">hotwords.screenEnabled</span></div>
+            <span class="ctl-switch on"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">历史学习<small>休眠时从已发送文本学习热词</small><span class="fr-key">hotwords.historyEnabled</span></div>
+            <span class="ctl-switch on"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">偏置词上限<small>每轮注入最大热词数 20–500</small><span class="fr-key">hotwords.biasMaxTerms</span></div>
+            <input class="ctl-number" value="150">
+          </div>
+          <div class="form-row">
+            <div class="fr-label">份额上限<small>屏幕 / 静态各自配额（FR-HOT-06）</small><span class="fr-key">screenMaxTerms · staticMaxTerms</span></div>
+            <div class="ctl-key"><label>屏幕 <input class="ctl-number" type="number" value="20"></label><label>静态 <input class="ctl-number" type="number" value="15"></label></div>
+          </div>
+          <p class="hint">优先级：命令词 &gt; 屏幕热词 &gt; 静态术语 &gt; 历史热词（FR-HOT-05）。</p>
+        </div>
+
+        <div class="form-card" data-pane="reminder" style="display:none">
+          <div class="fc-title">提醒与催办 <span class="tag">reminder</span></div>
+          <div class="form-row">
+            <div class="fr-label">空闲提醒间隔<small>模型空闲多久后进入提醒监听（30–3600s）</small><span class="fr-key">reminder.idleSeconds</span></div>
+            <input class="ctl-number" value="60">
+          </div>
+          <div class="form-row">
+            <div class="fr-label">催办间隔<small>到点后循环播报，直到应答「知道了」</small><span class="fr-key">nagIntervalSeconds</span></div>
+            <input class="ctl-number" value="60">
+          </div>
+        </div>
+        <div class="form-card" data-pane="reminder" style="display:none">
+          <div class="fc-title">提醒列表（示例）</div>
+          <div class="form-row"><div class="fr-label"><b>开会</b><small>15:00 · 未应答 · 已催办 2 次</small></div><span class="tag warn">催办中</span></div>
+          <div class="form-row"><div class="fr-label"><b>喝水</b><small>16:00 · 已应答「知道了」</small></div><span class="tag ok">已应答</span></div>
+          <div class="form-row"><div class="fr-label"><b>提交周报</b><small>17:30 · 待触发</small></div><span class="tag">待触发</span></div>
+          <p class="hint">产品存储示例： <code>reminders.json</code> + 流水 <code>reminders_log.jsonl</code>（07 §4.3）。</p>
+        </div>
+
+        <div class="form-card" data-pane="ui" style="display:none">
+          <div class="fc-title">悬浮界面 <span class="tag">ui</span></div>
+          <div class="form-row">
+            <div class="fr-label">悬浮胶囊<span class="fr-key">ui.overlayEnabled</span></div>
+            <span class="ctl-switch on"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">胶囊尺寸<small>32–96 逻辑像素</small><span class="fr-key">ui.overlaySizePx</span></div>
+            <input class="ctl-slider" type="range" min="32" max="96" value="48">
+          </div>
+          <div class="form-row">
+            <div class="fr-label">玻璃面板<span class="fr-key">ui.panelEnabled</span></div>
+            <span class="ctl-switch on"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">面板最大高度<small>120–480</small><span class="fr-key">ui.panelMaxHeight</span></div>
+            <input class="ctl-slider" type="range" min="120" max="480" value="240">
+          </div>
+          <div class="form-row">
+            <div class="fr-label">面板字号<small>空 = 跟随系统字体</small><span class="fr-key">ui.panelFontPx</span></div>
+            <input class="ctl-number" value="" placeholder="空=跟随系统">
+          </div>
+          <div class="form-row">
+            <div class="fr-label">减少动画<small>跟随系统 / 强制减少 / 关闭</small><span class="fr-key">ui.reduceMotion</span></div>
+            <select class="ctl-select"><option>跟随系统 System</option><option>减少 Reduce</option><option>关闭 Off</option></select>
+          </div>
+        </div>
+
+        <div class="form-card" data-pane="system" style="display:none">
+          <div class="fc-title">系统 <span class="tag">autostart · asr</span></div>
+          <div class="form-row">
+            <div class="fr-label">开机自启<small>任务计划程序</small><span class="fr-key">autostart</span></div>
+            <span class="ctl-switch"></span>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">推理后端<small>自动探测 CPU / Vulkan / CUDA</small><span class="fr-key">asr.backend</span></div>
+            <select class="ctl-select"><option>自动 Auto</option><option>CPU</option><option>Vulkan</option><option>CUDA</option></select>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">推理引擎<small>进程内 / HTTP 降级 / Provider</small><span class="fr-key">asr.engine</span></div>
+            <select class="ctl-select"><option>进程内 InProcess</option><option>HTTP 降级</option><option>Provider</option></select>
+          </div>
+          <div class="form-row">
+            <div class="fr-label">启动预热<small>启动即加载模型，缩短首字延迟</small><span class="fr-key">asr.warmupOnStart</span></div>
+            <span class="ctl-switch on"></span>
+          </div>
+        </div>
+
+        <div class="form-card" data-pane="env" style="display:none">
+          <div class="fc-title">运行环境自检</div>
+          <div class="form-row"><div class="fr-label">ASR 模型 GGUF</div><span class="tag ok"><svg class="svg-ico" aria-hidden="true"><use href="#i-check"/></svg>已就绪</span></div>
+          <div class="form-row"><div class="fr-label">多模态投影 mmproj</div><span class="tag ok"><svg class="svg-ico" aria-hidden="true"><use href="#i-check"/></svg>已就绪</span></div>
+          <div class="form-row"><div class="fr-label">整理 LoRA</div><span class="tag ok"><svg class="svg-ico" aria-hidden="true"><use href="#i-check"/></svg>已就绪</span></div>
+          <div class="form-row"><div class="fr-label">Silero VAD</div><span class="tag ok"><svg class="svg-ico" aria-hidden="true"><use href="#i-check"/></svg>已就绪</span></div>
+          <div class="form-row"><div class="fr-label">sherpa-onnx KWS</div><span class="tag warn">未下载</span></div>
+          <p class="hint">模拟状态 · 任一 P0 组件缺件时显示红色警告并锁定输入，引导补齐。</p>
+        </div>
+
+        <div class="form-card" data-pane="history" style="display:none">
+          <div class="fc-title">历史记录（虚拟化列表，按天分组）</div>
+          <div class="hist-toolbar">
+            <input id="histSearch" placeholder="检索文本…（FR-UI-08 可检索）">
+            <button class="btn sm iconly" title="导出" aria-label="导出"><svg class="svg-ico" aria-hidden="true"><use href="#i-download"/></svg></button>
+          </div>
+          <div id="histList"></div>
+          <p class="hint">数据源 <code>history/typed-YYYY-MM-DD.jsonl</code>，字段 t / text / mode / chars / conf / durMs（07 §4.1）。仅渲染可视区，滚动虚拟化。</p>
+        </div>
+
+        <div class="form-card" data-pane="about" style="display:none">
+          <div class="fc-title">关于 Sayinput</div>
+          <div class="form-row"><div class="fr-label">版本</div><span>0.1.0</span></div>
+          <div class="form-row"><div class="fr-label">技术栈</div><span>C# / .NET 10 · Avalonia 12.1.6 · TKCode.Arc 1.3.x</span></div>
+          <div class="form-row"><div class="fr-label">说明</div><span>输入法级桌面语音输入工具</span></div>
+      <div class="savebar"><button class="btn" id="restore">还原</button><button class="btn primary" id="save">保存</button></div>
+        </div>
+      </div>
+    </div>
+<script>
+const PAGES = {
+  input:{t:'输入',s:'按住说话（PTT）与语音唤醒（Voice Wake）的输入设置'},
+  audio:{t:'音频',s:'VAD 阈值与静音切句、单句最长'},
+  polish:{t:'整理',s:'四人格文本整理与置信度过滤'},
+  output:{t:'输出',s:'粘贴回填、自动回车与繁简转换'},
+  speech:{t:'播报',s:'语音反馈与 TTS 降级'},
+  hotwords:{t:'热词',s:'术语表、屏幕提词与偏置上限'},
+  reminder:{t:'提醒',s:'空闲提醒间隔与催办循环'},
+  ui:{t:'界面',s:'悬浮胶囊与玻璃面板外观'},
+  system:{t:'系统',s:'开机自启与推理后端'},
+  env:{t:'运行环境',s:'模型与组件自检'},
+  history:{t:'历史',s:'按天分组的输入历史'},
+  about:{t:'关于',s:'版本与说明'}
+};
+const HIST = [
+  {d:'2026-11-22', t:'14:10', text:'已经把今天的会议纪要整理好，稍后发到群里。', mode:'Light', chars:24, conf:0.87, durMs:1240},
+  {d:'2026-11-22', t:'13:42', text:'下午三点提醒我开会。', mode:'Mail', chars:11, conf:0.92, durMs:980},
+  {d:'2026-11-22', t:'11:05', text:'Kubernetes 集群的 pod 需要重启一下。', mode:'Deep', chars:19, conf:0.76, durMs:1520},
+  {d:'2026-11-22', t:'09:30', text:'帮我写一封给客户的回信。', mode:'GenZ', chars:13, conf:0.81, durMs:1100},
+  {d:'2026-11-21', t:'18:22', text:'明天上午的评审会记得带电脑。', mode:'Light', chars:15, conf:0.9, durMs:1050},
+  {d:'2026-11-21', t:'16:47', text:'这段代码需要重构一下变量命名。', mode:'Deep', chars:15, conf:0.68, durMs:1680},
+  {d:'2026-11-21', t:'10:11', text:'给产品经理同步一下进度。', mode:'Mail', chars:12, conf:0.88, durMs:990},
+  {d:'2026-11-20', t:'15:03', text:'下周一出差去上海。', mode:'Light', chars:10, conf:0.94, durMs:890}
+];
+function renderHistory(list){
+  const el = document.getElementById('histList');
+  if(!list.length){ el.innerHTML = '<p class="hint">无匹配记录</p>'; return; }
+  let html = '', lastD = '';
+  list.forEach(it=>{
+    if(it.d !== lastD){ html += '<div class="hist-group">'+it.d+'</div>'; lastD = it.d; }
+    html += '<div class="hist-item"><span class="t">'+it.t+'</span><span class="txt">'+it.text+'</span>'
+      + '<span class="meta"><span class="tag brand">'+it.mode+'</span><span class="conf">'+it.conf+'</span><span>'+it.chars+'字</span><span>'+it.durMs+'ms</span></span></div>';
+  });
+  el.innerHTML = html;
+}
+function filterHistory(){
+  const q = document.getElementById('histSearch').value.trim().toLowerCase();
+  const list = q ? HIST.filter(it=>it.text.toLowerCase().includes(q)) : HIST;
+  renderHistory(list);
+}
+renderHistory(HIST);
+
+const $ = id => document.getElementById(id);
+const all = selector => Array.from(document.querySelectorAll(selector));
+const row = key => all('.fr-key').find(x=>x.textContent===key).closest('.form-row');
+const enabled = key => row(key).querySelector('.ctl-switch').classList.contains('on');
+const engine = Array.from(document.querySelectorAll('[data-pane=system] .fr-key')).find(x=>x.textContent==='asr.engine').closest('.form-row').querySelector('select');
+const asr = $('asr'), rt = $('rt'), voice = $('voice');
+let voices = {}, saved, approved = false;
+function openPage(page){
+  for(const el of all('[data-page]')){
+    el.classList.toggle('active',el.dataset.page===page);
+    el.setAttribute('aria-current',el.dataset.page===page?'page':'false');
+  }
+  $('pageTitle').textContent=PAGES[page].t;
+  $('pageSub').textContent=PAGES[page].s;
+  for(const el of all('[data-pane]')) el.style.display=el.dataset.pane===page?'':'none';
+  $('appcontent').scrollTop=0;
+}
+function clickable(el,action){
+  el.tabIndex=0;
+  el.setAttribute('role','button');
+  el.onclick=action;
+  el.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();el.click()}};
+}
+for(const item of all('[data-page]')) clickable(item,()=>openPage(item.dataset.page));
+for(const item of all('[data-go]')) item.onclick=()=>openPage(item.dataset.go);
+const switches=all('.ctl-switch'), chips=all('.chip');
+for(const item of [...switches,...all('input:not([type=checkbox]),select')]){
+  const label=item.closest('.form-row')?.querySelector('.fr-label');
+  if(label) item.setAttribute('aria-label',label.firstChild.textContent);
+}
+for(const sw of switches) clickable(sw,()=>{sw.classList.toggle('on');reset()});
+for(const chip of chips) clickable(chip,()=>{
+  chip.parentElement.querySelector('.active').classList.remove('active');
+  chip.classList.add('active');reset();
+});
+for(const range of all('.ctl-slider')){
+  if(!range.nextElementSibling)range.after(document.createElement('output'));
+  range.dataset.unit=range.nextElementSibling.textContent.endsWith('ms')?'ms':'';
+}
+function assess(){
+  const assistant=$('task').lastElementChild.classList.contains('active');
+  const remote=!!asr.value;
+  const http=false;
+  const polish=enabled('polish.enabled'),tts=enabled('ttsEnabled');
+  const recipient=assistant?rt.value:remote?asr.value:'';
+  const localFail=$('localMissing').checked;
+  const asrStatus=remote?(asr.value+' · 在线候选'):
+    (localFail?'本地模型缺失':'本地 InProcess');
+  const rtStatus=!rt.value?'未配置':$('missing').checked?'提供方缺失':!voice.value.trim()?'需填写音色 ID':'在线双工候选';
+  $('asrState').textContent=(assistant?'未使用 · ':'')+asrStatus;
+  $('rtState').textContent=(assistant?'':'未使用 · ')+rtStatus;
+  $('voiceRow').hidden=!rt.value;
+  let block='', topology='待核验';
+  let route=assistant?'一体化双工 · 不使用独立播报':asrStatus+(polish?' · 本地整理':' · 原文输出');
+  if(assistant){
+    if(!rt.value)block='请选择实时提供方；不支持本地或混合助理';
+    else if($('missing').checked||!voice.value.trim())block=rtStatus;
+    else topology='全在线';
+  }else if(!remote&&localFail)block='本地模型缺失，不自动上云';
+  else if(tts)block='独立播报的实际合成位置待核验，请检查「播报」';
+  else topology=!remote?'全本地':polish?'混合':'全在线';
+  if(!$('mic').checked)block='麦克风权限关闭，无法采集';
+  $('topology').textContent=topology;
+  $('route').textContent=block||route+' · 候选未实测';
+  $('permission').hidden=!recipient||!!block;
+  $('scope').textContent=`${assistant?'实时助理':'听写识别'} → ${recipient}（模拟接收方）：音频及必要${assistant?'会话':'识别'}参数，涉及语音隐私，可能计费。仅本次验证，不授权正式会话。`;
+  $('fallbackRow').hidden=assistant||!recipient||!!block;
+  $('agree').disabled=approved;
+  $('revoke').disabled=!approved;
+  return {block,recipient,assistant,polish};
+}
+function reset(message=''){
+  approved=false;
+  $('fallback').checked=false;
+  $('result').textContent=message;
+  for(const sw of switches)sw.setAttribute('aria-pressed',sw.classList.contains('on'));
+  for(const chip of chips)chip.setAttribute('aria-pressed',chip.classList.contains('active'));
+  for(const range of all('.ctl-slider'))range.nextElementSibling.textContent=range.value+range.dataset.unit;
+  assess();
+}
+$('agree').onclick=()=>{approved=true;assess();$('result').textContent='已同意本次模拟验证，请点击验证组合。'};
+$('deny').onclick=()=>reset('已拒绝，未外发。');
+$('revoke').onclick=()=>reset('已撤回，立即停止，不补传。');
+function check(failure){
+  const {block,recipient,assistant,polish}=assess();
+  if(block)return reset(block);
+  if(!recipient)return reset(failure?'未使用网络。':'本地组合匹配，模型未实测。');
+  if(!approved)return reset('请先明确同意本次验证。');
+  if(!failure)return reset('模拟验证结束，未联网。再次验证需重新授权。');
+  if(!assistant&&$('fallback').checked&&!$('localMissing').checked){
+    reset(`${failure}，本次模拟回本地识别${polish?'及整理':''}，实际拓扑：全本地。槽位未变。`);
+  }else reset(`${failure}，已停止。重试需重新授权。`);
+}
+$('validate').onclick=()=>check('');
+$('timeout').onclick=()=>check('超时');
+$('disconnect').onclick=()=>check('断线');
+
+document.addEventListener('input',({target})=>{
+  if(target===$('fallback')||target===$('histSearch'))return;
+
+  if(target===rt)voice.value=voices[rt.value]||'';
+  if(target===voice)voices[rt.value]=voice.value;
+  reset();
+});
+const keys=document.querySelector('.ctl-key');
+const path=document.querySelector('.path');
+const tags=document.querySelector('.taginput');
+const sample=tags.querySelector('.tk').cloneNode(true);
+let words=['小月'];
+function showWords(){
+  tags.querySelectorAll('.tk').forEach(el=>el.remove());
+  words.forEach((word,index)=>{
+    const el=sample.cloneNode(true);
+    el.firstChild.textContent=word+' ';
+    clickable(el.querySelector('.x'),()=>{words.splice(index,1);showWords();reset()});
+    tags.lastElementChild.before(el);
+  });
+}
+clickable(tags.lastElementChild,()=>{
+  const word=prompt('添加模拟唤醒词')?.trim();
+  if(word&&!words.includes(word)){words.push(word);showWords();reset()}
+});
+function showKeys(list){
+  keys.querySelectorAll('kbd').forEach(k=>k.remove());
+  for(const text of list){
+    const k=document.createElement('kbd');k.textContent=text;keys.lastElementChild.before(k);
+  }
+}
+keys.querySelector('button').onclick=()=>{
+  const list=prompt('修改模拟热键，用 + 分隔，最多 5 键')?.split('+').map(k=>k.trim());
+  if(!list)return;
+  if(list.length>5||list.includes(''))return alert('请输入 1–5 个键名');
+  showKeys(list);reset();
+};
+path.nextElementSibling.onclick=()=>{
+  const name=prompt('模拟浏览：仅填写示例文件名，不读文件',path.textContent)?.trim();
+  if(name){path.textContent=name;reset()}
+};
+$('paste').onclick=()=>{
+  const ok=enabled('output.paste')&&$('inject').checked;
+  $('preview').value=ok?'这是听写示例。':'';
+  $('pasteStatus').textContent=ok?'模拟回填完成':'模拟复制，请手动粘贴（未访问剪贴板）';
+};
+$('histSearch').setAttribute('aria-label','检索文本');
+$('histSearch').nextElementSibling.onclick=()=>alert(`模拟导出 ${all('.hist-item').length} 条示例，不写文件。`);
+// 快照仅存在于当前文档内，不保存授权、故障与权限模拟状态。
+const fields=all('.form-row input:not([readonly]),.form-row select');
+function snapshot(){
+  return {values:fields.map(x=>x.value),switches:switches.map(x=>x.classList.contains('on')),
+    chips:chips.map(x=>x.classList.contains('active')),voices:{...voices},words:[...words],
+    path:path.textContent,keys:all('.ctl-key kbd').map(x=>x.textContent)};
+}
+$('save').onclick=()=>{
+  saved=snapshot();reset('已保存，下次会话生效。保存不代表验证或授权。');
+};
+$('restore').onclick=()=>{
+  fields.forEach((x,i)=>x.value=saved.values[i]);
+  switches.forEach((x,i)=>x.classList.toggle('on',saved.switches[i]));
+  chips.forEach((x,i)=>x.classList.toggle('active',saved.chips[i]));
+  voices={...saved.voices};words=[...saved.words];path.textContent=saved.path;
+  showKeys(saved.keys);showWords();reset('已恢复本页上次保存的设置。');
+};
+showWords();saved=snapshot();openPage('input');reset();
+</script>
+</body></html>
