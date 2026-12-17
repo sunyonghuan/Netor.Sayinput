@@ -110,6 +110,8 @@ internal sealed partial class RealtimeSession
                 return await FailAsync($"帧头截断：期望 {header.Length} 字节，实际 {headerRead}").ConfigureAwait(false);
             }
 
+            // 诊断：把前 5 字节按十六进制写到 stderr，协议错误时能直接看到收到的原始字节。
+            await Console.Error.WriteLineAsync("RX header=" + Convert.ToHexString(header)).ConfigureAwait(false);
             var headerResult = RealtimeFrameCodec.TryReadHeader(header, out var type, out var payloadLength, out var headerError);
             if (headerResult != RealtimeFrameParseResult.Success)
             {

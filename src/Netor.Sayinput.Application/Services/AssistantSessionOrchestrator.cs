@@ -176,9 +176,15 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
         switch (evt)
         {
             case RealtimeClosedEvent closed:
+                _logger.LogInformation(
+                    "[AssistantSession] 收到会话关闭：SessionId={SessionId}, Reason={Reason}。",
+                    closed.SessionId, closed.Reason);
                 await TransitionAndExecuteAsync(new CallClosed(closed.SessionId)).ConfigureAwait(false);
                 break;
             case RealtimeFailedEvent failed:
+                _logger.LogWarning(
+                    "[AssistantSession] 收到会话失败：SessionId={SessionId}, Code={Code}, Message={Message}。",
+                    failed.SessionId, failed.Code, failed.Message);
                 await TransitionAndExecuteAsync(
                     new CallFailed(failed.SessionId, $"{failed.Code}: {failed.Message}")).ConfigureAwait(false);
                 break;

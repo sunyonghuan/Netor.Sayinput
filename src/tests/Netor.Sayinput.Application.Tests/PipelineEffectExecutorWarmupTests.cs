@@ -98,7 +98,9 @@ public sealed class PipelineEffectExecutorWarmupTests
 
         Assert.IsTrue(result.Accepted);
         Assert.AreEqual(AppState.Sleeping, result.Next);
-        Assert.AreEqual(0, result.Effects.Count);
+        // 跳过听写预热仍要播报就绪提示（用户靠它判断可以喊唤醒词了）。
+        Assert.AreEqual(1, result.Effects.Count);
+        Assert.IsInstanceOfType(result.Effects[0], typeof(SpeakEffect));
         Assert.IsFalse(machine.Current.IsModelLoaded);
     }
 

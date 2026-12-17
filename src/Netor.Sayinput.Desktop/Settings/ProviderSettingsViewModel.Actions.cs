@@ -216,6 +216,13 @@ public sealed partial class ProviderSettingsViewModel
             return;
         }
 
+        // 这里的子进程流是听写供应商（asr 槽位）的。选的是实时供应商时它由助理会话按需启动，
+        // 不能拿实时供应商的描述符去启动听写流：那样要等听写子进程就绪才返回，保存会莫名卡住数秒。
+        if (choice.Registered.Descriptor.Slot != ProviderSlot.Asr)
+        {
+            return;
+        }
+
         try
         {
             await _stream.StopAsync(CancellationToken.None).ConfigureAwait(true);

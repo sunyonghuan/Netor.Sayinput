@@ -35,6 +35,9 @@ internal sealed class TransitionRule
 /// <summary>03 §3.3 的显式转移表。未登记组合由状态机返回 Ignored。</summary>
 internal static class TransitionTable
 {
+
+    /// <summary>助理模式启动就绪提示：唤醒由实时会话接管，不走听写预热。</summary>
+    public const string AssistantReadyCue = "助理模式已就绪，可以说唤醒词了。";
     private static readonly PipelineEffect[] None = [];
 
     public static FrozenDictionary<TransitionKey, TransitionRule> Map { get; } = Build();
@@ -135,8 +138,10 @@ internal static class TransitionTable
                 WarmupSource.Startup => new PipelineEffect[] { new SpeakEffect("模型加载完成，可以开始说话了。", CuePriority.Normal) },
                 _ => Array.Empty<PipelineEffect>(),
             }));
-        // Assistant mode: dictation warmup is skipped at startup; back to Sleeping with no cue, snapshot unchanged.
-        Add(AppState.Warming, typeof(WarmupSkippedEvent), TransitionRule.To(AppState.Sleeping));
+        // 助理模式启动：跳过听写预热，但就绪提示音不能省——用户靠它判断「可以喊唤醒词了」。
+        // 文案按助理模式说明，不宣称本地模型已加载。
+        Add(AppState.Warming, typeof(WarmupSkippedEvent), TransitionRule.To(AppState.Sleeping,
+            static (_, _, _) => [new SpeakEffect(AssistantReadyCue, CuePriority.Normal)]));
 
         Add(AppState.Warming, typeof(WarmupFailedEvent), TransitionRule.To(
             AppState.Sleeping,

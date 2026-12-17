@@ -360,6 +360,12 @@ internal sealed partial class MossUpstreamClient : IAsyncDisposable
                 case "voice_changed": _voiceChanged.TrySetResult(); break;
                 case "conversation.item.created": _toolAck.TrySetResult(); break;
                 case "session.closed": _closed.TrySetResult(); break;
+                case "error":
+                    // 上游拒绝会话时只回 error 事件；不处理会让调用方等满 5 秒超时且看不到原因。
+                    var detail = data.ValueKind == JsonValueKind.Object ? data.GetRawText() : data.ToString();
+                    _ = Console.Error.WriteLineAsync("上游 error 事件: " + TruncateForLog(detail));
+                    FailPending("上游返回 error: " + TruncateForLog(detail));
+                    break;
             }
             MapEvent(eventType, root);
             OnEvent?.Invoke(eventType, root);
@@ -368,6 +374,13 @@ internal sealed partial class MossUpstreamClient : IAsyncDisposable
 
     /// <summary>详细事件映射接缝：Events 批提供实现；本批仅声明（partial 无实现时调用被编译器移除）。</summary>
     partial void MapEvent(string eventType, JsonElement payload);
+
+    /// <summary>日志用：截断到 300 字符并去掉换行，避免刷屏；不在此处脱敏，调用方按需处理。</summary>
+    private static string TruncateForLog(string s)
+    {
+        s = (s ?? string.Empty).Replace("\r", " ").Replace("\n", " ");
+        return s.Length <= 300 ? s : s[..300];
+    }
 
     /// <summary>断连 / 收尾时唤醒仍在等确认的调用方，避免等满超时。</summary>
     private void FailPending(string reason)

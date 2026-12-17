@@ -51,7 +51,22 @@ internal sealed partial class RealtimeSession
                 new MossConfig(_config!.Endpoint, _config.ApiKey, _config.Model, _config.VoiceId, _config.Instructions),
                 ct).ConfigureAwait(false);
             var tools = JsonSerializer.SerializeToElement(open.Tools, RealtimeJsonContext.Default.ListRealtimeToolPayload);
-            await _client.SendSessionUpdateAsync(open.VoiceId ?? _config.VoiceId, tools, _config.Instructions, ct).ConfigureAwait(false);
+            // session.update 不能带 voice：上游对带 voice 的 session.update 回 invalid_public_request（实测 2026-12-17）。
+            // 音色用独立的 change_voice 设置（voice_name），失败不影响会话建立。
+            await _client.SendSessionUpdateAsync(voiceId: null, tools, _config.Instructions, ct).ConfigureAwait(false);
+            var voice = open.VoiceId ?? _config.VoiceId;
+            if (!string.IsNullOrWhiteSpace(voice))
+            {
+                try
+                {
+                    await _client.ChangeVoiceAsync(voice, ct).ConfigureAwait(false);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    await Console.Error.WriteLineAsync("设置音色失败（继续用默认音色）: " + ex.Message).ConfigureAwait(false);
+                }
+            }
+
             await _client.EnableMicAsync(ct).ConfigureAwait(false);
             // 建连成功后才接断连回调：建连期间断开由 catch 统一发 Failed(2001)，避免重复终帧。
             _client.OnDisconnected = reason => _ = SafeSendAsync(OnUpstreamDisconnectedAsync(reason));

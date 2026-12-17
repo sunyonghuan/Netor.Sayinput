@@ -32,6 +32,11 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
     private CancellationTokenSource? lifetimeCts;
     private int _started;
 
+    // 子进程 stderr 尾部：协议错误时它直接退出码 3 且不发 Failed/Closed，真实原因只在这里。
+    private readonly System.Text.StringBuilder _stderrTail = new();
+    private readonly object _stderrGate = new();
+    private const int StderrTailMax = 512;
+
     /// <summary>内部构造：由 <see cref="Factory"/> 解析入口与配置路径后调用。</summary>
     internal RealtimeProviderProcessHost(
         string sessionId,
@@ -109,6 +114,7 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
 
             process = started;
             lifetimeCts = new CancellationTokenSource();
+            _ = Task.Run(() => DrainStderrAsync(started), CancellationToken.None);
             readLoop = ReadLoopAsync(lifetimeCts.Token);
             writeLoop = WriteLoopAsync(lifetimeCts.Token);
 
@@ -230,11 +236,14 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
     public sealed class Factory : IRealtimeConversationSessionFactory
     {
         private readonly IProviderRegistry registry;
+        private readonly IProviderConfigStore configStore;
 
         /// <param name="registry">供应商注册表。</param>
-        public Factory(IProviderRegistry registry)
+        /// <param name="configStore">供应商配置存储；配置文件位于用户数据目录，不在 manifest 所在目录。</param>
+        public Factory(IProviderRegistry registry, IProviderConfigStore configStore)
         {
             this.registry = registry;
+            this.configStore = configStore;
         }
 
         /// <inheritdoc />
@@ -254,7 +263,9 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
             var entry = descriptor.ResolveEntryPath(rid)
                 ?? throw new InvalidOperationException($"供应商「{providerId}」未提供 {rid} 的入口可执行文件");
 
-            var config = Path.Combine(descriptor.DirectoryPath, "config.json");
+            // 配置文件在用户数据目录的 providers/<id>/ 下（与 CLI 命令、设置页读写同一路径），
+            // 不在 manifest 所在的 speechs/<id>/ 目录——此前按后者拼接会找不到配置，子进程以退出码 3 终止。
+            var config = configStore.GetConfigPath(descriptor);
             return new RealtimeProviderProcessHost(sessionId, providerId, entry, config);
         }
     }

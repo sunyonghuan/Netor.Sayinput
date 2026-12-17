@@ -159,7 +159,7 @@ public sealed partial class RealtimeProviderProcessHost
             // 未收到 Closed（EOF / 异常 / 协议错误 / 取消）时补发 eof，保证上层总能收尾。
             if (!closedEmitted)
             {
-                eventChannel.Writer.TryWrite(new RealtimeClosedEvent(sessionId, "eof"));
+                eventChannel.Writer.TryWrite(new RealtimeClosedEvent(sessionId, DescribeEof()));
             }
 
             eventChannel.Writer.TryComplete();
@@ -294,10 +294,13 @@ public sealed partial class RealtimeProviderProcessHost
     private void OnFailedFrame(byte[] payload)
     {
         var p = Deserialize(payload, RealtimeJsonContext.Default.FailedPayload);
+        // Failed 后子进程多半随即退出，stderr 往往还带着真正的失败原因；短暂等待后把它并入消息。
+        var detail = WaitStderrTail();
+        var message = detail.Length > 0 ? p.Message + "｜stderr: " + detail : p.Message;
         eventChannel.Writer.TryWrite(new RealtimeFailedEvent(
             p.SessionId ?? sessionId,
             p.Code.ToString(CultureInfo.InvariantCulture),
-            p.Message,
+            message,
             !p.Recoverable));
     }
 
@@ -307,6 +310,82 @@ public sealed partial class RealtimeProviderProcessHost
     {
         var p = Deserialize(payload, RealtimeJsonContext.Default.ClosedPayload);
         eventChannel.Writer.TryWrite(new RealtimeClosedEvent(p.SessionId, p.Reason));
+    }
+
+    /// <summary>持续读取子进程 stderr，只保留末尾若干字符供关闭原因诊断；不写日志、不抛异常。</summary>
+    private async Task DrainStderrAsync(Process target)
+    {
+        try
+        {
+            var buf = new byte[1024];
+            while (true)
+            {
+                var read = await target.StandardError.BaseStream.ReadAsync(buf).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                var text = System.Text.Encoding.UTF8.GetString(buf, 0, read);
+                lock (_stderrGate)
+                {
+                    _stderrTail.Append(text);
+                    if (_stderrTail.Length > StderrTailMax)
+                    {
+                        _stderrTail.Remove(0, _stderrTail.Length - StderrTailMax);
+                    }
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // 诊断通道失败不影响会话。
+        }
+    }
+
+    /// <summary>等待 stderr 短暂刷新并返回尾部（最多约 300ms），用于 Failed 帧带上子进程的诊断原因。</summary>
+    private string WaitStderrTail()
+    {
+        // 子进程先写「上游建连失败: …」再发 Failed 帧，但 stderr 是另一条管道，到达可能晚于 stdout 帧；
+        // 固定等一小段时间，取最终尾部，避免只拿到更早的「就绪」行而漏掉真正原因。
+        Thread.Sleep(400);
+        return StderrTail();
+    }
+
+    private string StderrTail()
+    {
+        lock (_stderrGate)
+        {
+            return _stderrTail.ToString().Trim();
+        }
+    }
+
+    /// <summary>把「stdout 提前结束」翻译成带退出码与 stderr 尾部的关闭原因，便于上层日志定位。</summary>
+    private string DescribeEof()
+    {
+        string tail;
+        lock (_stderrGate)
+        {
+            tail = _stderrTail.ToString().Trim();
+        }
+
+        var code = -1;
+        try
+        {
+            code = process?.HasExited == true ? process.ExitCode : -1;
+        }
+        catch (Exception)
+        {
+            // 进程句柄已释放：按未知退出码处理。
+        }
+
+        if (code == 0 && tail.Length == 0)
+        {
+            return "eof";
+        }
+
+        var summary = "eof(exit=" + code + (tail.Length > 0 ? ", stderr=" + tail : string.Empty) + ")";
+        return summary.Length > 600 ? summary[..600] : summary;
     }
 
     /// <summary>

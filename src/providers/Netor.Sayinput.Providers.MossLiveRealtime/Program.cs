@@ -54,7 +54,9 @@ internal static class Program
             // serve 已接线真实会话：stdin 上行帧 → RealtimeSession → RealtimeFrameWriter 写 stdout。
             try
             {
-                using var stdin = Console.OpenStandardInput();
+                using var rawStdin = Console.OpenStandardInput();
+                // 主程序 StandardInput 首写可能带 UTF-8 BOM，先剥掉再进读循环（否则帧头被污染，协议错误退出）。
+                using var stdin = Netor.Sayinput.Infrastructure.Realtime.StdinBomStripper.Strip(rawStdin);
                 await using var writer = new RealtimeFrameWriter(stdout);
                 return await RealtimeSession.RunAsync(
                     stdin, writer, ReadConfigPath(args), CancellationToken.None).ConfigureAwait(false);

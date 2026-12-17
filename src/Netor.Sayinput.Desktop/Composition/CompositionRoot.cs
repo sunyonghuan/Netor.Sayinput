@@ -158,7 +158,8 @@ public static class CompositionRoot
             sp.GetRequiredService<AiToolDispatcher>(),
             sp.GetRequiredService<HangUpTool>(),
             onToolResult: null,
-            hangUpTimeout: TimeSpan.FromMilliseconds(options.Assistant.HangUpTimeoutMs)));
+            hangUpTimeout: TimeSpan.FromMilliseconds(options.Assistant.HangUpTimeoutMs),
+            logger: sp.GetRequiredService<ILogger<AssistantSessionOrchestrator>>()));
         services.AddSingleton<AssistantCallStateMachine>();
         services.AddSingleton<IRealtimeConversationSessionFactory, RealtimeProviderProcessHost.Factory>();
         services.AddSingleton<IAssistantWakeHandler>(sp => new AssistantWakeHandler(
