@@ -1,4 +1,4 @@
-using System.Buffers;
+﻿using System.Buffers;
 using System.Net.WebSockets;
 using System.Text.Json;
 
@@ -36,7 +36,9 @@ internal sealed record MossConfig(
 internal sealed partial class MossUpstreamClient : IAsyncDisposable
 {
     /// <summary>建连与各确认（session_attached / updated / voice_changed / closed）各限时 5 s。</summary>
-    private static readonly TimeSpan AckTimeout = TimeSpan.FromSeconds(5);
+    // WebSocket 握手 + attach_session + session.updated 在网络波动下可能超过 5 秒；
+    // 实测同一配置连续两次 serve，第二次 5 秒内未完成握手而失败，故放宽到 15 秒。
+    private static readonly TimeSpan AckTimeout = TimeSpan.FromSeconds(15);
 
     /// <summary>工具结果 ACK（conversation.item.created）限时 500 ms：超时只记警告不抛。</summary>
     private static readonly TimeSpan ToolAckTimeout = TimeSpan.FromMilliseconds(500);
@@ -94,6 +96,13 @@ internal sealed partial class MossUpstreamClient : IAsyncDisposable
             || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             throw new InvalidOperationException("连接上游实时服务失败或超时");
+        }
+
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // 外部取消（如主程序关闭管道）：同样转成建连失败，确保调用方能发 Failed+Closed 收尾，
+            // 否则异常会穿出 OpenUpstreamAsync 的 catch，会话既无 Failed 也无 Ready，悬空到超时。
+            throw new InvalidOperationException("连接上游实时服务失败或超时（已取消）");
         }
 
         _receiveLoop = Task.Run(() => ReceiveLoopAsync(_lifetime.Token), CancellationToken.None);
