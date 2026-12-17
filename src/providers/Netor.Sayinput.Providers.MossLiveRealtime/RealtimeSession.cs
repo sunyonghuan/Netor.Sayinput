@@ -241,11 +241,8 @@ internal sealed partial class RealtimeSession
     }
 
     /// <summary>
-    /// 0x11 InputAudio（05 §4）：二进制帧，TryParseAudioFrame 校验失败即协议错误退 3。
-    /// Open 态且上游已建连：异步转发 PCM 上行；未建连计数丢弃；非 Open 态直接丢弃。
-    /// </summary>
-    /// <summary>
-    /// 清空上行合块缓冲（残余不补发）：会话关闭、打断与上游断连时调用。
+    /// 清空上行合块缓冲（残余不补发）：仅在会话关闭与上游断连收尾时调用。
+    /// 打断（0x14 InterruptOutput）只撤销目标输出，录音与上行推送不中断，故不在此调用（05 L118）。
     /// 未满 3200 B 的残余若在收尾时补发，上游会收到一块不完整的音频。
     /// </summary>
     private void ClearUplinkBuffer()
@@ -254,6 +251,10 @@ internal sealed partial class RealtimeSession
         Array.Clear(_uplinkBuffer);
     }
 
+    /// <summary>
+    /// 0x11 InputAudio（05 §4）：二进制帧，TryParseAudioFrame 校验失败即协议错误退 3。
+    /// Open 态且上游已建连：异步转发 PCM 上行；未建连计数丢弃；非 Open 态直接丢弃。
+    /// </summary>
     private async Task<int> OnInputAudioAsync(byte[] payload)
     {
         var result = RealtimeFrameCodec.TryParseAudioFrame(
@@ -302,7 +303,8 @@ internal sealed partial class RealtimeSession
         if (_state == SessionState.Open)
         {
             // MOSS 上游无显式取消 API，打断由持续上行语音自然触发。
-            ClearUplinkBuffer(); // 打断后残余上行音频不再补发。
+            // 05 L118：插话只撤销目标输出，录音与上行推送不中断，因此不清上行合块缓冲；
+            // 残余（不超过 100 ms）随下一次满块整块上送。
             InterruptPlayback("explicitCancel"); // 8b-ack：清队+代次失效+tracker 结算 stopped+设备缓冲清空。
             await _writer.WriteJsonAsync(RealtimeFrameType.OutputInterrupted, new OutputInterruptedPayload
             {

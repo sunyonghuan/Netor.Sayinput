@@ -263,11 +263,8 @@ internal sealed partial class RealtimeSession
     }
 
     /// <summary>
-    /// 0x11 InputAudio（05 §4）：二进制帧，TryParseAudioFrame 校验失败即协议错误退 3。
-    /// Open 态有上游时即发即弃上送 PCM（背压与失败计数留 b 批）；无上游计数丢弃；非 Open 态直接丢弃。
-    /// </summary>
-    /// <summary>
-    /// 清空上行合块缓冲（残余不补发）：会话关闭、打断与上游断连时调用。
+    /// 清空上行合块缓冲（残余不补发）：仅在会话关闭与上游断连收尾时调用。
+    /// 打断（0x14 InterruptOutput）只撤销目标输出，录音与上行推送不中断，故不在此调用（05 L118）。
     /// 未满 3200 B 的残余若在收尾时补发，上游会收到一块不完整的音频。
     /// </summary>
     private void ClearUplinkBuffer()
@@ -276,6 +273,10 @@ internal sealed partial class RealtimeSession
         Array.Clear(_uplinkBuffer);
     }
 
+    /// <summary>
+    /// 0x11 InputAudio（05 §4）：二进制帧，TryParseAudioFrame 校验失败即协议错误退 3。
+    /// Open 态有上游时即发即弃上送 PCM（背压与失败计数留 b 批）；无上游计数丢弃；非 Open 态直接丢弃。
+    /// </summary>
     private async Task<int> OnInputAudioAsync(byte[] payload)
     {
         var result = RealtimeFrameCodec.TryParseAudioFrame(

@@ -141,4 +141,107 @@ public sealed partial class RealtimeSessionFrameTests
             DeleteConfig(config);
         }
     }
+
+    /// <summary>上行 InterruptOutput（05 §4）。</summary>
+    private const byte FrameInterruptOutput = 0x14;
+
+    /// <summary>下行 OutputInterrupted（05 §4）。</summary>
+    private const byte FrameOutputInterrupted = 0x94;
+
+    /// <summary>
+    /// 用例 4（F-3）：0x14 InterruptOutput 只撤销目标输出，不得清空上行合块缓冲。
+    /// 先送 3 帧（1920 B）留在合块缓冲，打断后再送 2 帧凑满 3200 B，
+    /// 上游应收到一整块 3200 B，内容按到达顺序为打断前 3 帧 + 打断后 2 帧。
+    /// </summary>
+    [TestMethod]
+    public async Task InterruptOutput_DoesNotClearUplinkBuffer()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var server = await FakeUpstreamServer.StartAsync(cts.Token);
+        var config = WriteConfig(server.Endpoint);
+        try
+        {
+            using var probe = new ServeProbe(config);
+            await HandshakeAsync(probe, server, cts.Token);
+
+            byte[][] frames = BuildInputAudioFrames(SessionId, 5);
+            for (int i = 0; i < 3; i++)
+            {
+                await probe.WriteFrameAsync(FrameInputAudio, frames[i]);
+            }
+
+            var interruptJson = "{\"sessionId\":\"" + SessionId + "\",\"responseId\":\"r00000001\"}";
+            await probe.WriteFrameAsync(FrameInterruptOutput, Encoding.UTF8.GetBytes(interruptJson));
+
+            var (interruptedType, _) = await probe.ReadFrameAsync(cts.Token);
+            Assert.AreEqual(FrameOutputInterrupted, interruptedType, "打断应先回 0x94 OutputInterrupted");
+
+            for (int i = 3; i < 5; i++)
+            {
+                await probe.WriteFrameAsync(FrameInputAudio, frames[i]);
+            }
+
+            var chunk = await ReceiveBinaryAsync(server, cts.Token);
+            Assert.AreEqual(3200, chunk.Length, "打断不清上行缓冲：残余 1920 B 应随下一满块整块上送");
+
+            var expected = new byte[3200];
+            for (int i = 0; i < 5; i++)
+            {
+                frames[i].AsSpan(frames[i].Length - 640, 640).CopyTo(expected.AsSpan(i * 640));
+            }
+
+            CollectionAssert.AreEqual(expected, chunk, "上送内容应保持到达顺序，不丢打断前的 1920 B");
+        }
+        finally
+        {
+            DeleteConfig(config);
+        }
+    }
+
+    /// <summary>构造 count 个 0x11 InputAudio 帧：48 字节头 + 640 字节 PCM，PCM 逐帧填不同字节便于校验顺序。</summary>
+    private static byte[][] BuildInputAudioFrames(string sessionId, int count)
+    {
+        var frames = new byte[count][];
+        for (int i = 0; i < count; i++)
+        {
+            var frame = InputAudioFrame(sessionId);
+            frame.AsSpan(frame.Length - 640, 640).Fill((byte)(0xA0 + i));
+            frames[i] = frame;
+        }
+
+        return frames;
+    }
+
+    /// <summary>从服务端 socket 读一条完整二进制消息（跳过其间的文本消息）。</summary>
+    private static async Task<byte[]> ReceiveBinaryAsync(FakeUpstreamServer server, CancellationToken ct)
+    {
+        var socket = await server.AcceptAsync(ct);
+        var buffer = new byte[16 * 1024];
+        using var message = new MemoryStream();
+        while (true)
+        {
+            var result = await socket.ReceiveAsync(buffer.AsMemory(), ct);
+            if (result.MessageType == System.Net.WebSockets.WebSocketMessageType.Close)
+            {
+                throw new EndOfStreamException("上游连接已关闭。");
+            }
+
+            if (result.Count > 0)
+            {
+                message.Write(buffer, 0, result.Count);
+            }
+
+            if (!result.EndOfMessage)
+            {
+                continue;
+            }
+
+            if (result.MessageType == System.Net.WebSockets.WebSocketMessageType.Binary)
+            {
+                return message.ToArray();
+            }
+
+            message.SetLength(0);
+        }
+    }
 }

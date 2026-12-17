@@ -156,4 +156,87 @@ public sealed partial class RealtimeSessionFrameTests
             DeleteConfig(config);
         }
     }
+    /// <summary>上行 InterruptOutput（05 §4）。</summary>
+    private const byte FrameInterruptOutput = 0x14;
+
+    /// <summary>下行 OutputInterrupted（05 §4）。</summary>
+    private const byte FrameOutputInterrupted = 0x94;
+
+    /// <summary>
+    /// 用例 4（F-3）：0x14 InterruptOutput 只撤销目标输出，不得清空上行合块缓冲。
+    /// 先送 3 帧（1920 B）留在合块缓冲，打断后再送 2 帧凑满 3200 B，
+    /// 上游应收到一条 input_audio_buffer.append，其 PCM 恰为 3200 B 且顺序为打断前 3 帧 + 打断后 2 帧。
+    /// </summary>
+    [TestMethod]
+    public async Task InterruptOutput_DoesNotClearUplinkBuffer()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var server = await FakeUpstreamServer.StartAsync(cts.Token);
+        var config = WriteConfig(server.Endpoint);
+        try
+        {
+            using var probe = new ServeProbe(config);
+            await HandshakeAsync(probe, server, cts.Token);
+
+            var frames = BuildInputAudioFrames(SessionId, 5);
+            for (int i = 0; i < 3; i++)
+            {
+                await probe.WriteFrameAsync(FrameInputAudio, frames[i]);
+            }
+
+            var interruptJson = "{\"sessionId\":\"" + SessionId + "\",\"responseId\":\"r00000001\"}";
+            await probe.WriteFrameAsync(FrameInterruptOutput, Encoding.UTF8.GetBytes(interruptJson));
+
+            var (interruptedType, _) = await probe.ReadFrameAsync(cts.Token);
+            Assert.AreEqual(FrameOutputInterrupted, interruptedType, "打断应先回 0x94 OutputInterrupted");
+
+            for (int i = 3; i < 5; i++)
+            {
+                await probe.WriteFrameAsync(FrameInputAudio, frames[i]);
+            }
+
+            string? audioJson = null;
+            for (int attempt = 0; attempt < 4 && audioJson is null; attempt++)
+            {
+                var message = await server.ReceiveTextAsync(cts.Token);
+                if (GetTypeOf(message) == "input_audio_buffer.append")
+                {
+                    audioJson = message;
+                }
+            }
+
+            Assert.IsNotNull(audioJson, "打断后累计满 3200 B 应产生一条 input_audio_buffer.append");
+            using (var doc = JsonDocument.Parse(audioJson))
+            {
+                var pcm = Convert.FromBase64String(doc.RootElement.GetProperty("audio").GetString()!);
+                Assert.AreEqual(3200, pcm.Length, "打断不清上行缓冲：残余 1920 B 应随下一满块整体上送");
+
+                var expected = new byte[3200];
+                for (int i = 0; i < 5; i++)
+                {
+                    frames[i].AsSpan(frames[i].Length - 640, 640).CopyTo(expected.AsSpan(i * 640));
+                }
+
+                CollectionAssert.AreEqual(expected, pcm, "上送内容应保持到达顺序，不丢打断前的 1920 B");
+            }
+        }
+        finally
+        {
+            DeleteConfig(config);
+        }
+    }
+
+    /// <summary>构造 count 个 0x11 InputAudio 帧：48 字节头 + 640 字节 PCM，PCM 逐帧填不同字节便于校验顺序。</summary>
+    private static byte[][] BuildInputAudioFrames(string sessionId, int count)
+    {
+        var frames = new byte[count][];
+        for (int i = 0; i < count; i++)
+        {
+            var frame = InputAudioFrame(sessionId);
+            frame.AsSpan(frame.Length - 640, 640).Fill((byte)(0xA0 + i));
+            frames[i] = frame;
+        }
+
+        return frames;
+    }
 }
