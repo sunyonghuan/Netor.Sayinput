@@ -10,76 +10,98 @@ namespace Netor.Sayinput.Infrastructure.Realtime;
 /// </remarks>
 public static class StdinBomStripper
 {
-    /// <summary>若流开头恰好是 UTF-8 BOM 则消费掉，否则把已读字节放回流头。</summary>
-    /// <param name="stdin">子进程的标准输入。</param>
-    /// <returns>去掉 BOM 后的流；无 BOM 时返回带前缀的包装流。</returns>
-    public static System.IO.Stream Strip(System.IO.Stream stdin)
+    /// <summary>仅包装，不读取 stdin。首次非空读取时才探测 BOM；原流仍由调用方释放。</summary>
+    public static Stream Strip(Stream stdin)
     {
-        System.ArgumentNullException.ThrowIfNull(stdin);
-        var probe = new byte[3];
-        var read = 0;
-        while (read < 3)
-        {
-            var n = stdin.Read(probe, read, 3 - read);
-            if (n <= 0)
-            {
-                break;
-            }
-
-            read += n;
-        }
-
-        if (read == 3 && probe[0] == 0xEF && probe[1] == 0xBB && probe[2] == 0xBF)
-        {
-            return stdin;
-        }
-
-        return new PrefixedStream(stdin, probe, read);
+        ArgumentNullException.ThrowIfNull(stdin);
+        return new BomStream(stdin);
     }
 
-    /// <summary>先把预先读出的字节还给调用方，再透传底层流。</summary>
-    private sealed class PrefixedStream(System.IO.Stream inner, byte[] prefix, int count) : System.IO.Stream
+    // 单读者。探测进度跨读取保留，取消后重试也不会丢失已消费的前缀。
+    private sealed class BomStream(Stream inner) : Stream
     {
+        private readonly byte[] _prefix = new byte[3];
+        private int _count;
         private int _pos;
+        private bool _probing = true;
+        private bool _eof;
 
-        public override bool CanRead => true;
-
+        public override bool CanRead => inner.CanRead;
         public override bool CanSeek => false;
-
         public override bool CanWrite => false;
-
         public override long Length => throw new NotSupportedException();
-
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
 
-        public override void Flush()
+        public override int Read(byte[] buffer, int offset, int count)
         {
-        }
-
-        public override int Read(byte[] buffer, int offset, int size)
-        {
-            if (_pos < count)
+            ValidateBufferArguments(buffer, offset, count);
+            if (count == 0)
             {
-                var n = System.Math.Min(size, count - _pos);
-                System.Array.Copy(prefix, _pos, buffer, offset, n);
-                _pos += n;
-                return n;
+                return 0;
             }
 
-            return inner.Read(buffer, offset, size);
-        }
-
-        public override async System.Threading.Tasks.ValueTask<int> ReadAsync(System.Memory<byte> buffer, System.Threading.CancellationToken cancellationToken = default)
-        {
-            if (_pos < count)
+            while (_probing)
             {
-                var n = System.Math.Min(buffer.Length, count - _pos);
-                prefix.AsSpan(_pos, n).CopyTo(buffer.Span);
-                _pos += n;
-                return n;
+                Advance(inner.Read(_prefix, _count, 1));
             }
 
-            return await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            return _pos < _count || _eof
+                ? Replay(buffer.AsSpan(offset, count))
+                : inner.Read(buffer, offset, count);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (buffer.IsEmpty)
+            {
+                return 0;
+            }
+
+            while (_probing)
+            {
+                Advance(await inner.ReadAsync(_prefix.AsMemory(_count, 1), cancellationToken).ConfigureAwait(false));
+            }
+
+            return _pos < _count || _eof
+                ? Replay(buffer.Span)
+                : await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        }
+
+        private void Advance(int read)
+        {
+            if (read == 0)
+            {
+                _eof = true;
+                _probing = false;
+                return;
+            }
+
+            int index = _count++;
+            if (_prefix[index] != System.Text.Encoding.UTF8.Preamble[index])
+            {
+                _probing = false;
+            }
+            else if (_count == _prefix.Length)
+            {
+                _probing = false;
+                _count = 0; // 只有完整匹配才丢弃。
+            }
+        }
+
+        private int Replay(Span<byte> buffer)
+        {
+            int n = Math.Min(buffer.Length, _count - _pos);
+            _prefix.AsSpan(_pos, n).CopyTo(buffer);
+            _pos += n;
+            return n;
         }
 
         public override long Seek(long offset, System.IO.SeekOrigin origin) => throw new NotSupportedException();

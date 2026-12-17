@@ -1,11 +1,23 @@
 namespace Netor.Sayinput.Providers.MossLiveRealtime;
 
 /// <summary>待播帧负载：960B/20ms 定长 PCM 与上游归属（回执须用上游原始 ID，定稿 06 §6）。</summary>
-/// <param name="Pcm">24kHz S16LE PCM 字节（960B 定长帧）。</param>
-/// <param name="RunId">上游原始 run_id。</param>
-/// <param name="TurnId">上游原始 turn_id。</param>
-/// <param name="ChunkId">上游原始 chunk_id。</param>
-internal readonly record struct PlaybackItem(byte[] Pcm, string RunId, string TurnId, long ChunkId);
+internal sealed class PlaybackItem(string runId, string turnId)
+{
+    public byte[] Pcm { get; } = new byte[960];
+    public string RunId { get; } = runId;
+    public string TurnId { get; } = turnId;
+    public int ValidBytes { get; private set; }
+    public List<(long ChunkId, int Bytes)> Parts { get; } = [];
+
+    public int Append(ReadOnlySpan<byte> pcm, long chunkId)
+    {
+        int count = Math.Min(pcm.Length, Pcm.Length - ValidBytes);
+        pcm[..count].CopyTo(Pcm.AsSpan(ValidBytes));
+        Parts.Add((chunkId, count));
+        ValidBytes += count;
+        return count;
+    }
+}
 
 /// <summary>
 /// RealtimeSession 本地播放分部（7b 批 + 8b-ack-D 接线）：播放 sink 接线、待播队列消费循环、
@@ -20,7 +32,7 @@ internal sealed partial class RealtimeSession
     private readonly PlaybackQueue<PlaybackItem> _playbackQueue = new();
 
     /// <summary>播放回执跟踪器（8b-ack-D）：按上游 chunk 粒度登记 / 累计已播字节，发送回调在 OpenUpstreamAsync 接线。</summary>
-    private readonly PlaybackTracker _playbackTracker = new();
+    private readonly PlaybackTracker _playbackTracker;
 
     /// <summary>本地播放 sink；null 表示尚未启动播放（<see cref="StartPlayback"/> 惰性创建）。</summary>
     private IPlaybackSink? _sink;
@@ -34,14 +46,30 @@ internal sealed partial class RealtimeSession
     /// <summary>输出播放总开关；false 时下行音频计数丢弃（预留静音 / 降级配置用）。</summary>
     private bool _outputEnabled = true;
 
-    /// <summary>不足一帧的残余字节，按 chunk 分段登记归属；入队在上游接收线程，打断清理可能来自读循环线程（沿用 7b 语义）。</summary>
-    private readonly List<(byte[] Bytes, string RunId, string TurnId, long ChunkId)> _residual = [];
+    // 每轮最多暂存一帧，入队后不再修改。打断与补尾串行，避免旧尾进入新代次。
+    private readonly object _tailGate = new();
+    private readonly Dictionary<(string RunId, string TurnId), PlaybackItem> _tails = [];
 
-    /// <summary>首段内已被切帧消费的字节偏移。</summary>
-    private int _residualOffset;
+    private void ResetPlayback()
+    {
+        lock (_tailGate)
+        {
+            _tails.Clear();
+            _playbackQueue.Reset();
+            _playbackTracker.Reset(_playbackQueue.CurrentGeneration);
+        }
+    }
 
-    /// <summary>残余缓冲未消费字节总数（各段长度和减去首段偏移）。</summary>
-    private int _residualCount;
+    private void FlushTail(string runId, string turnId)
+    {
+        lock (_tailGate)
+        {
+            if (_tails.Remove((runId, turnId), out var tail))
+            {
+                _playbackQueue.Enqueue(tail); // 新数组未写入的后缀已为零。
+            }
+        }
+    }
 
     /// <summary>
     /// 启动本地播放：惰性创建 sink（<see cref="LocalPlayback.Create"/>）并拉起消费循环。
@@ -80,14 +108,13 @@ internal sealed partial class RealtimeSession
                     }
 
                     var written = sink.Play(item.Pcm);
-                    if (written > 0)
+                    int remaining = Math.Clamp(written, 0, item.ValidBytes);
+                    if (remaining < item.ValidBytes)
                     {
-                        _playbackTracker.OnBytesPlayed(frame.Generation, item.RunId, item.TurnId, item.ChunkId, written);
+                        _outputDropped++; // 短写的后缀未交付，不用后续帧或补零抵账。
                     }
-                    else
-                    {
-                        _outputDropped++; // 帧已出队但设备未接收：计丢弃，不发回执（未实际播放不得伪造）。
-                    }
+
+                    _playbackTracker.OnFramePlayed(frame.Generation, item.RunId, item.TurnId, item.Parts, remaining);
                 }
                 else
                 {
@@ -105,63 +132,38 @@ internal sealed partial class RealtimeSession
     /// 下行音频入队（上游回调线程调用）：先按上游归属登记 chunk 总字节（pcm 已是 24k 重采样后字节）；
     /// 输出关闭、sink 未启动或不支持时计数丢弃（登记后无播放进度，不会伪造回执）；
     /// 否则按 chunk 分段累积进残余缓冲并切 960B（24kHz S16LE 20ms）定长帧入队（协议 §5），
-    /// 不足一帧的尾部留在 <c>_residual</c> 等待下一块。
+    /// 不足一帧的尾部留在 <c>_tails</c> 等待下一块。
     /// </summary>
     private void EnqueueOutputAudio(ReadOnlyMemory<byte> pcm, string runId, string turnId, long chunkId)
     {
-        _playbackTracker.OnChunkEnqueued(runId, turnId, chunkId, pcm.Length);
-        if (!_outputEnabled || _sink is null || !_sink.IsSupported)
+        lock (_tailGate)
         {
-            _outputDropped++;
-            return;
-        }
-
-        _residual.Add((pcm.ToArray(), runId, turnId, chunkId)); // 上游 delta 块大小不定，先拷贝累积再切定长帧。
-        _residualCount += pcm.Length;
-        while (_residualCount >= 960)
-        {
-            _playbackQueue.Enqueue(TakeFrame());
-        }
-    }
-
-    /// <summary>
-    /// 从残余分段消费 960 字节拼一帧并定归属：按字节多数归属——一帧跨两 chunk 时
-    /// 归入贡献字节较多的 chunk（误差 ≤20ms，定稿 06 §6 裁定可接受）。
-    /// </summary>
-    private PlaybackItem TakeFrame()
-    {
-        var pcm = new byte[960];
-        var filled = 0;
-        var counts = new Dictionary<(string RunId, string TurnId, long ChunkId), int>();
-        while (filled < pcm.Length)
-        {
-            var segment = _residual[0];
-            var take = Math.Min(pcm.Length - filled, segment.Bytes.Length - _residualOffset);
-            segment.Bytes.AsSpan(_residualOffset, take).CopyTo(pcm.AsSpan(filled));
-            filled += take;
-            _residualOffset += take;
-            _residualCount -= take;
-            var key = (segment.RunId, segment.TurnId, segment.ChunkId);
-            counts[key] = counts.TryGetValue(key, out var current) ? current + take : take;
-            if (_residualOffset == segment.Bytes.Length)
+            _playbackTracker.OnChunkEnqueued(runId, turnId, chunkId, pcm.Length);
+            if (!_outputEnabled || _sink is null || !_sink.IsSupported)
             {
-                _residual.RemoveAt(0);
-                _residualOffset = 0;
+                _outputDropped++;
+                return;
+            }
+
+            var key = (runId, turnId);
+            _tails.Remove(key, out var item);
+            while (!pcm.IsEmpty)
+            {
+                item ??= new PlaybackItem(runId, turnId);
+                int copied = item.Append(pcm.Span, chunkId);
+                pcm = pcm[copied..];
+                if (item.ValidBytes == item.Pcm.Length)
+                {
+                    _playbackQueue.Enqueue(item);
+                    item = null;
+                }
+            }
+
+            if (item is not null)
+            {
+                _tails.Add(key, item);
             }
         }
-
-        var best = (RunId: string.Empty, TurnId: string.Empty, ChunkId: 0L);
-        var bestBytes = -1;
-        foreach (var (key, bytes) in counts)
-        {
-            if (bytes > bestBytes)
-            {
-                best = key;
-                bestBytes = bytes;
-            }
-        }
-
-        return new PlaybackItem(pcm, best.RunId, best.TurnId, best.ChunkId);
     }
 
     /// <summary>
@@ -171,16 +173,21 @@ internal sealed partial class RealtimeSession
     /// <param name="reason">打断原因（upstreamInterrupted / explicitCancel），透传 playback.stopped。</param>
     private void InterruptPlayback(string reason)
     {
-        _residual.Clear(); // 打断丢弃不足一帧的残余字节。
-        _residualOffset = 0;
-        _residualCount = 0;
-        var drainedFrames = _playbackQueue.InvalidateAndDrain();
-        _playbackTracker.AdvanceGeneration(); // 旧代次在途 OnBytesPlayed 失效。
+        IReadOnlyList<PlaybackFrame<PlaybackItem>> drainedFrames;
+        lock (_tailGate)
+        {
+            _tails.Clear();
+            drainedFrames = _playbackQueue.InvalidateAndDrain();
+            _playbackTracker.AdvanceGeneration();
+        }
         var drained = new List<(string RunId, string TurnId, long ChunkId, int Bytes)>(drainedFrames.Count);
         foreach (var frame in drainedFrames)
         {
             var item = frame.Payload;
-            drained.Add((item.RunId, item.TurnId, item.ChunkId, item.Pcm.Length));
+            foreach (var (chunkId, bytes) in item.Parts)
+            {
+                drained.Add((item.RunId, item.TurnId, chunkId, bytes));
+            }
         }
 
         _playbackTracker.OnInterrupted(drained, reason);
@@ -214,10 +221,12 @@ internal sealed partial class RealtimeSession
         _playbackCts?.Dispose();
         _playbackCts = null;
         _playbackTask = null;
-        _playbackQueue.Invalidate();
-        _residual.Clear();
-        _residualOffset = 0;
-        _residualCount = 0;
+        lock (_tailGate)
+        {
+            _playbackQueue.Invalidate();
+            _tails.Clear();
+        }
+
         _sink?.Dispose();
         _sink = null;
     }

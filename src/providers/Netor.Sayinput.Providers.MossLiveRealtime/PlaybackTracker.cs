@@ -10,17 +10,21 @@ namespace Netor.Sayinput.Providers.MossLiveRealtime;
 /// 按上游 chunk 粒度跟踪登记字节与实际已播字节，经 Session 接线的发送回调发出
 /// playback.chunk.completed / playback.completed / playback.stopped。
 /// 线程模型：登记在上游接收线程、已播字节在播放消费线程、打断可能在任一线程；
-/// 全部状态由同一把 lock 保护，先在 lock 内算出回执快照，出 lock 后再逐个触发回调，避免死锁。
+/// 全部状态由同一把 lock 保护，锁内按状态变更顺序登记回执，单一分发者在锁外按 FIFO 调用。
 /// 回调返回的 Task 不在此等待；回调异常不吞，发送失败由调用方接线时兜底。
 /// </summary>
 internal sealed class PlaybackTracker
 {
+    internal Action<string, string>? FlushTail { get; init; }
+
     /// <summary>24kHz S16LE 单声道每毫秒字节数：24000 样本/秒 × 2 字节 ÷ 1000 = 48。</summary>
     private const long BytesPerMillisecond = 48;
 
     private readonly object _gate = new();
     private readonly Dictionary<(string RunId, string TurnId), TurnState> _turns = new();
     private readonly List<TurnState> _turnOrder = new(); // 登记顺序，供「队首未完成 chunk」查找。
+    private readonly Queue<Action> _pending = new();
+    private bool _dispatching;
     private long _currentGeneration;
 
     /// <summary>chunk 全部字节播完回执（runId, turnId, chunkId）；null 时跳过。由 Session 接线。</summary>
@@ -90,37 +94,54 @@ internal sealed class PlaybackTracker
     /// <param name="chunkId">上游 chunk_id。</param>
     /// <param name="bytes">本次实际播放的字节数。</param>
     public void OnBytesPlayed(long generation, string runId, string turnId, long chunkId, int bytes)
+        => OnFramePlayed(generation, runId, turnId, [(chunkId, bytes)], bytes);
+
+    /// <summary>一次 Play 的有效前缀共用一次代次判定，全部分段记账后才派发回执。</summary>
+    public void OnFramePlayed(long generation, string runId, string turnId,
+        List<(long ChunkId, int Bytes)> parts, int remaining)
     {
         List<(string RunId, string TurnId, long ChunkId)>? chunkAcks = null;
         List<(string RunId, string TurnId)>? completions = null;
         lock (_gate)
         {
-            if (generation != _currentGeneration)
+            if (generation == _currentGeneration && _turns.TryGetValue((runId, turnId), out var turn))
+            {
+                foreach (var (chunkId, bytes) in parts)
+                {
+                    if (remaining <= 0)
+                    {
+                        break;
+                    }
+
+                    int consumed = Math.Min(remaining, bytes);
+                    remaining -= consumed;
+                    if (!turn.ById.TryGetValue(chunkId, out var chunk))
+                    {
+                        continue; // 未登记部分也占用已写前缀，不能转给后续 chunk。
+                    }
+
+                    chunk.PlayedBytes += consumed;
+                    if (!chunk.Acked && chunk.PlayedBytes >= chunk.TotalBytes)
+                    {
+                        chunk.Acked = true;
+                        (chunkAcks ??= []).Add((runId, turnId, chunkId));
+                    }
+                }
+
+                if (chunkAcks is not null && turn.Done && !turn.CompletedSent && AllAcked(turn))
+                {
+                    turn.CompletedSent = true;
+                    completions = [(runId, turnId)];
+                }
+            }
+
+            if (!QueueReceiptsLocked(chunkAcks, completions, stopped: null))
             {
                 return;
             }
-
-            if (!_turns.TryGetValue((runId, turnId), out var turn) ||
-                !turn.ById.TryGetValue(chunkId, out var chunk))
-            {
-                return; // 未登记的归属（如 Reset 后残帧）：防御性忽略。
-            }
-
-            chunk.PlayedBytes += bytes;
-            if (!chunk.Acked && chunk.PlayedBytes >= chunk.TotalBytes)
-            {
-                chunk.Acked = true;
-                (chunkAcks ??= new List<(string, string, long)>()).Add((runId, turnId, chunkId));
-            }
-
-            if (turn.Done && !turn.CompletedSent && AllAcked(turn))
-            {
-                turn.CompletedSent = true;
-                (completions ??= new List<(string, string)>()).Add((runId, turnId));
-            }
         }
 
-        Dispatch(chunkAcks, completions, stopped: null);
+        DrainReceipts();
     }
 
     /// <summary>
@@ -131,6 +152,7 @@ internal sealed class PlaybackTracker
     /// <param name="turnId">上游原始 turn_id。</param>
     public void OnAudioDone(string runId, string turnId)
     {
+        FlushTail?.Invoke(runId, turnId); // 在跟踪锁外排尾，避免与入队锁倒序。
         List<(string RunId, string TurnId)>? completions = null;
         lock (_gate)
         {
@@ -141,9 +163,14 @@ internal sealed class PlaybackTracker
                 turn.CompletedSent = true;
                 (completions ??= new List<(string, string)>()).Add((runId, turnId));
             }
+
+            if (!QueueReceiptsLocked(chunkAcks: null, completions, stopped: null))
+            {
+                return;
+            }
         }
 
-        Dispatch(chunkAcks: null, completions, stopped: null);
+        DrainReceipts();
     }
 
     /// <summary>
@@ -209,16 +236,22 @@ internal sealed class PlaybackTracker
                     break;
                 }
             }
+
+            if (!QueueReceiptsLocked(chunkAcks, completions, stopped))
+            {
+                return;
+            }
         }
 
-        Dispatch(chunkAcks, completions, stopped);
+        DrainReceipts();
     }
 
     /// <summary>会话重开时清空全部登记与计数；<see cref="CurrentGeneration"/> 不归零（代次单调）。</summary>
-    public void Reset()
+    public void Reset(long? queueGeneration = null)
     {
         lock (_gate)
         {
+            _currentGeneration = queueGeneration ?? _currentGeneration;
             _turns.Clear();
             _turnOrder.Clear();
         }
@@ -252,8 +285,8 @@ internal sealed class PlaybackTracker
         return true;
     }
 
-    /// <summary>在 lock 外按「chunk 回执 → completed → stopped」顺序触发回调；回调为 null 时跳过，异常不吞。</summary>
-    private void Dispatch(
+    /// <summary>在状态锁内登记整批回执；仅空闲时由当前调用者接手分发。</summary>
+    private bool QueueReceiptsLocked(
         List<(string RunId, string TurnId, long ChunkId)>? chunkAcks,
         List<(string RunId, string TurnId)>? completions,
         (string RunId, string TurnId, long Ms, string Reason)? stopped)
@@ -262,7 +295,7 @@ internal sealed class PlaybackTracker
         {
             foreach (var ack in chunkAcks)
             {
-                sendChunk(ack.RunId, ack.TurnId, ack.ChunkId);
+                _pending.Enqueue(() => sendChunk(ack.RunId, ack.TurnId, ack.ChunkId));
             }
         }
 
@@ -270,13 +303,58 @@ internal sealed class PlaybackTracker
         {
             foreach (var completion in completions)
             {
-                sendCompleted(completion.RunId, completion.TurnId);
+                _pending.Enqueue(() => sendCompleted(completion.RunId, completion.TurnId));
             }
         }
 
         if (stopped is { } stop && SendStopped is { } sendStopped)
         {
-            sendStopped(stop.RunId, stop.TurnId, stop.Ms, stop.Reason);
+            _pending.Enqueue(() => sendStopped(stop.RunId, stop.TurnId, stop.Ms, stop.Reason));
+        }
+
+        if (_dispatching || _pending.Count == 0)
+        {
+            return false;
+        }
+
+        _dispatching = true;
+        return true;
+    }
+
+    /// <summary>并发和重入只追加。同步异常延迟到排空后向分发者抛出。</summary>
+    private void DrainReceipts()
+    {
+        List<Exception>? errors = null;
+        while (true)
+        {
+            Action publish;
+            lock (_gate)
+            {
+                // 判空与交还分发权必须原子完成，避免新回执无人处理。
+                if (!_pending.TryDequeue(out publish!))
+                {
+                    _dispatching = false;
+                    break;
+                }
+            }
+
+            try
+            {
+                publish();
+            }
+            catch (Exception ex)
+            {
+                (errors ??= []).Add(ex);
+            }
+        }
+
+        if (errors is [var single])
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(single);
+        }
+        if (errors is not null)
+        {
+            throw new AggregateException(errors);
         }
     }
 

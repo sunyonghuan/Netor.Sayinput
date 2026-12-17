@@ -55,7 +55,7 @@ internal static class Program
             try
             {
                 using var rawStdin = Console.OpenStandardInput();
-                // 主程序 StandardInput 首写可能带 UTF-8 BOM，先剥掉再进读循环（否则帧头被污染，协议错误退出）。
+                // 延迟 BOM 探测到 RealtimeSession 的首次异步上行读取；启动状态帧必须不依赖 stdin 字节。
                 using var stdin = Netor.Sayinput.Infrastructure.Realtime.StdinBomStripper.Strip(rawStdin);
                 await using var writer = new RealtimeFrameWriter(stdout);
                 return await RealtimeSession.RunAsync(

@@ -230,6 +230,19 @@ public sealed partial class RealtimeSessionFrameTests
             }
         }
 
+        public async Task WriteRawAsync(ReadOnlyMemory<byte> bytes, CancellationToken ct)
+        {
+            await _stdin.WriteAsync(bytes, ct);
+            await _stdin.FlushAsync(ct);
+        }
+
+        public async Task<int> FinishAsync(CancellationToken ct)
+        {
+            _stdin.Close();
+            await _process.WaitForExitAsync(ct);
+            return _process.ExitCode;
+        }
+
         /// <summary>整树 Kill + 2 s 限时等待退出；一切异常兜底吞掉，不影响测试结论。</summary>
         public void Dispose()
         {

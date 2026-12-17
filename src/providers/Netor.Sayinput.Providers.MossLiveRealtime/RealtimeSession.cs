@@ -52,7 +52,11 @@ internal sealed partial class RealtimeSession
     /// <summary>当前本地会话 id，供上游异步回调组帧。</summary>
     private string _sessionId = "";
 
-    private RealtimeSession(RealtimeFrameWriter writer) => _writer = writer;
+    private RealtimeSession(RealtimeFrameWriter writer)
+    {
+        _writer = writer;
+        _playbackTracker = new PlaybackTracker { FlushTail = FlushTail };
+    }
 
     /// <summary>
     /// serve 主入口：发 ProcessState(warming) → 加载配置 → ProcessState(ready) → 读循环。
@@ -218,8 +222,7 @@ internal sealed partial class RealtimeSession
         _inputDropped = 0;
         _outputDropped = 0;
         _outputEnabled = open.OutputEnabledEffective;
-        _playbackQueue.Reset(); // 新会话从零计数（旧会话计数已由 Closed 带出）。
-        _playbackTracker.Reset(); // 8b-ack-D2：新会话清空回执登记与计数（代次单调不归零）。
+        ResetPlayback();
 
         // a-2 接缝：经 partial 分部的 OpenUpstreamAsync 建上游连接；
         // 建连失败已发 Failed+Closed，不发 Ready。

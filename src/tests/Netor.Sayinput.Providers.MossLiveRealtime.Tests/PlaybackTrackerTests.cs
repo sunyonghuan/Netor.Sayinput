@@ -14,6 +14,78 @@ public sealed class PlaybackTrackerTests
     private const string Run = "run-1";
     private const string Turn = "turn-1";
 
+    /// <summary>同一帧已记完两个 chunk，在第一条回调内暂停，允许另一线程提交 audio.done。</summary>
+    [TestMethod]
+    public async Task Publish_ConcurrentDone_CannotOvertakeSecondChunk()
+    {
+        var events = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var timeout = TimeSpan.FromSeconds(10);
+        var tracker = new PlaybackTracker();
+        tracker.OnChunkEnqueued(Run, Turn, 1, 480);
+        tracker.OnChunkEnqueued(Run, Turn, 2, 480);
+        tracker.SendChunkCompleted = (_, _, id) =>
+        {
+            events.Enqueue($"chunk:{id}");
+            if (id == 1)
+            {
+                entered.SetResult();
+                Assert.IsTrue(release.Wait(timeout));
+            }
+            return Task.CompletedTask;
+        };
+        tracker.SendCompleted = (_, _) =>
+        {
+            events.Enqueue("completed");
+            return Task.CompletedTask;
+        };
+
+        var play = Task.Run(() => tracker.OnFramePlayed(0, Run, Turn, [(1, 480), (2, 480)], 960));
+        try
+        {
+            await entered.Task.WaitAsync(timeout);
+            await Task.Run(() => tracker.OnAudioDone(Run, Turn)).WaitAsync(timeout);
+        }
+        finally
+        {
+            release.Set();
+            await play.WaitAsync(timeout);
+        }
+
+        Assert.AreEqual("chunk:1,chunk:2,completed", string.Join(",", events));
+    }
+
+    /// <summary>重入登记的 completed 排在本帧之后；异常可见且不阻断本批或下一批。</summary>
+    [TestMethod]
+    public void Publish_ReentrantDoneAndThrow_DrainsAndReleasesDispatcher()
+    {
+        var events = new List<string>();
+        var tracker = CreateTracker(events);
+        tracker.OnChunkEnqueued(Run, Turn, 1, 480);
+        tracker.OnChunkEnqueued(Run, Turn, 2, 480);
+        var callbackError = new InvalidOperationException("callback");
+        var firstAck = true;
+        tracker.SendChunkCompleted = (_, _, id) =>
+        {
+            events.Add($"chunk:{id}");
+            if (firstAck && id == 1)
+            {
+                firstAck = false;
+                tracker.OnAudioDone(Run, Turn);
+                throw callbackError;
+            }
+            return Task.CompletedTask;
+        };
+
+        var thrown = Assert.ThrowsExactly<InvalidOperationException>(() =>
+            tracker.OnFramePlayed(0, Run, Turn, [(1, 480), (2, 480)], 960));
+        Assert.AreSame(callbackError, thrown);
+        Assert.AreEqual($"chunk:1,chunk:2,completed:{Run}:{Turn}", string.Join(",", events));
+        tracker.OnAudioDone(Run, "next");
+        Assert.AreEqual($"chunk:1,chunk:2,completed:{Run}:{Turn},completed:{Run}:next", string.Join(",", events));
+    }
+
     /// <summary>创建跟踪器并把三类回执按触发顺序记入 events（同步完成）。</summary>
     private static PlaybackTracker CreateTracker(List<string> events)
     {

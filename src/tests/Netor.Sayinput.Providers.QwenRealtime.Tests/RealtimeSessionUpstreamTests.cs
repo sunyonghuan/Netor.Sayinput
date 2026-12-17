@@ -107,7 +107,7 @@ public sealed partial class RealtimeSessionFrameTests
         }
     }
 
-    /// <summary>用例3：握手后输入音频帧应以 base64 转发为上游 input_audio_buffer.append；关闭会话后返回 closed（reason=completed、inputDropped=0）。</summary>
+    /// <summary>用例3：握手后 5 个 20 ms 输入帧应按序合成一条 100 ms 的 Base64 input_audio_buffer.append；关闭会话后返回 closed（reason=completed、inputDropped=0）。</summary>
     [TestMethod]
     public async Task InputAudio_ForwardsBase64ToUpstream()
     {
@@ -119,17 +119,32 @@ public sealed partial class RealtimeSessionFrameTests
             using var probe = new ServeProbe(config);
             await HandshakeAsync(probe, server, cts.Token);
 
-            await probe.WriteFrameAsync(FrameInputAudio, InputAudioFrame(SessionId));
+            const int frameBytes = 640;
+            var expected = new byte[3200];
+            for (int i = 0; i < expected.Length; i++)
+            {
+                expected[i] = (byte)((i + 1) % 251);
+            }
+
+            for (int offset = 0; offset < expected.Length; offset += frameBytes)
+            {
+                var frame = InputAudioFrame(SessionId);
+                expected.AsSpan(offset, frameBytes).CopyTo(frame.AsSpan(frame.Length - frameBytes));
+                await probe.WriteFrameAsync(FrameInputAudio, frame);
+            }
+
             var audioJson = await server.ReceiveTextAsync(cts.Token);
             using (var doc = JsonDocument.Parse(audioJson))
             {
                 Assert.AreEqual("input_audio_buffer.append", doc.RootElement.GetProperty("type").GetString());
                 var pcm = Convert.FromBase64String(doc.RootElement.GetProperty("audio").GetString()!);
-                Assert.AreEqual(640, pcm.Length);
-                Assert.IsTrue(Array.TrueForAll(pcm, b => b == 0), "转发 PCM 应为 640 字节全零");
+                Assert.AreEqual(3200, pcm.Length);
+                CollectionAssert.AreEqual(expected, pcm);
             }
 
             await probe.WriteFrameAsync(FrameSessionClose, Encoding.UTF8.GetBytes("{\"sessionId\":\"" + SessionId + "\",\"reason\":\"stopped\"}"));
+            // 唯一的 append 之后应直接收到 WebSocket Close，而非第二条文本消息。
+            await Assert.ThrowsExactlyAsync<EndOfStreamException>(() => server.ReceiveTextAsync(cts.Token));
             var (t, p) = await probe.ReadFrameAsync(cts.Token);
             Assert.AreEqual(FrameClosed, t);
             using var closed = JsonDocument.Parse(p);
