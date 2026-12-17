@@ -152,4 +152,31 @@ public sealed class PanelVisibilityTests
                 $"{status} 不应被当成已唤醒");
         }
     }
+
+    // ---- 助手通话：与语音唤醒并列的独立来源 ----
+
+    [TestMethod]
+    public void 助手通话中主状态机休眠也算已唤醒()
+    {
+        // 通话期间主状态机停在 Sleeping，三条语音唤醒判据永远不成立；
+        // 胶囊与面板必须靠 assistantActive 这条独立输入看到「正在通话」。
+        Assert.IsTrue(PanelVisibility.IsAwake(
+            AppState.Sleeping, speaking: false, InputMode.PushToTalk, assistantActive: true));
+    }
+
+    [TestMethod]
+    public void 助手通话与语音唤醒同时成立结果不变()
+    {
+        Assert.IsTrue(PanelVisibility.IsAwake(
+            AppState.Listening, speaking: false, InputMode.VoiceWake, assistantActive: true));
+    }
+
+    [TestMethod]
+    public void 未传助手通话标志时行为与原先一致()
+    {
+        // 默认值保证老调用方兼容：Sleeping 仍不算已唤醒，不会让面板从开机起常驻。
+        Assert.IsFalse(PanelVisibility.IsAwake(AppState.Sleeping, speaking: false, InputMode.VoiceWake));
+        Assert.IsFalse(PanelVisibility.IsAwake(AppState.Sleeping, speaking: false, InputMode.VoiceWake, assistantActive: false));
+    }
+
 }

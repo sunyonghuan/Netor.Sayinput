@@ -175,6 +175,111 @@ public sealed class PipelineHostedServiceAssistantTests
         Assert.AreEqual(AppState.Sleeping, machine.Current.Status);
     }
 
+    [TestMethod]
+    public async Task RunAsync_AssistantStarted_AnnouncesWakeCueWithNormalPriority()
+    {
+        var pipeline = new PipelineChannel();
+        var machine = StateMachineSamples.Reach(AppState.Sleeping);
+        var sink = new RecordingSink();
+        var speech = new RecordingSpeech();
+        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = AssistantStartResult.Started };
+        var service = CreateService(pipeline, machine, sink, fake, speech);
+
+        await pipeline.WriteAsync(WakeWord());
+        Assert.IsTrue(pipeline.TryComplete());
+        await service.RunAsync(CancellationToken.None);
+
+        // 唤醒成功必须有可听确认：文案取自 HotWakeCues，优先级 Normal（与失败播报的 High 区分）。
+        Assert.HasCount(1, speech.Cues);
+        Assert.IsTrue(AppStateMachine.HotWakeCues.Contains(speech.Cues[0]), $"Actual: {speech.Cues[0]}");
+        Assert.AreEqual(CuePriority.Normal, speech.Priorities[0]);
+        Assert.AreEqual(AppState.Sleeping, machine.Current.Status);
+        Assert.HasCount(0, sink.Accepted);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_AssistantStarted_RepeatedWake_AnnouncesCuesInRotation()
+    {
+        var pipeline = new PipelineChannel();
+        var machine = StateMachineSamples.Reach(AppState.Sleeping);
+        var sink = new RecordingSink();
+        var speech = new RecordingSpeech();
+        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = AssistantStartResult.Started };
+        var service = CreateService(pipeline, machine, sink, fake, speech);
+
+        await pipeline.WriteAsync(WakeWord());
+        await pipeline.WriteAsync(WakeWord());
+        Assert.IsTrue(pipeline.TryComplete());
+        await service.RunAsync(CancellationToken.None);
+
+        // 连续两次唤醒成功应轮换取词，不得重复同一句。
+        Assert.HasCount(2, speech.Cues);
+        Assert.AreNotEqual(speech.Cues[0], speech.Cues[1]);
+        CollectionAssert.AllItemsAreUnique(speech.Cues);
+        Assert.IsTrue(AppStateMachine.HotWakeCues.Contains(speech.Cues[1]));
+        Assert.IsTrue(speech.Priorities.All(p => p == CuePriority.Normal));
+    }
+
+    [TestMethod]
+    public async Task RunAsync_AssistantStarted_SpeechDisabled_NoAnnouncement()
+    {
+        var pipeline = new PipelineChannel();
+        var machine = StateMachineSamples.Reach(AppState.Sleeping);
+        var sink = new RecordingSink();
+        var speech = new RecordingSpeech { IsEnabled = false };
+        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = AssistantStartResult.Started };
+        var service = CreateService(pipeline, machine, sink, fake, speech);
+
+        await pipeline.WriteAsync(WakeWord());
+        Assert.IsTrue(pipeline.TryComplete());
+        await service.RunAsync(CancellationToken.None);
+
+        // 播报总开关关闭时不出声，与 ReportAssistantStartFailure 的门控保持一致。
+        Assert.HasCount(0, speech.Cues);
+        Assert.AreEqual(AppState.Sleeping, machine.Current.Status);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_AssistantStartFailed_DoesNotAnnounceWakeCue()
+    {
+        var pipeline = new PipelineChannel();
+        var machine = StateMachineSamples.Reach(AppState.Sleeping);
+        var sink = new RecordingSink();
+        var speech = new RecordingSpeech();
+        var failed = new AssistantStartResult(
+            AssistantStartOutcome.ConnectFailed, AssistantSpeechText.ConnectFailed);
+        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = failed };
+        var service = CreateService(pipeline, machine, sink, fake, speech);
+
+        await pipeline.WriteAsync(WakeWord());
+        Assert.IsTrue(pipeline.TryComplete());
+        await service.RunAsync(CancellationToken.None);
+
+        // 失败路径行为不变：只有一条失败播报，不得再混入唤醒确认词。
+        Assert.HasCount(1, speech.Cues);
+        Assert.AreEqual(AssistantSpeechText.FailureAnnouncement(failed), speech.Cues[0]);
+        Assert.AreEqual(CuePriority.High, speech.Priorities[0]);
+        Assert.IsFalse(AppStateMachine.HotWakeCues.Contains(speech.Cues[0]));
+    }
+
+    [TestMethod]
+    public async Task RunAsync_AssistantStarted_SpeechAbsent_NoException()
+    {
+        var pipeline = new PipelineChannel();
+        var machine = StateMachineSamples.Reach(AppState.Sleeping);
+        var sink = new RecordingSink();
+        var fake = new FakeAssistantWakeHandler { IsEnabled = true, TryStartResult = AssistantStartResult.Started };
+        var service = CreateService(pipeline, machine, sink, fake);
+
+        await pipeline.WriteAsync(WakeWord());
+        Assert.IsTrue(pipeline.TryComplete());
+        await service.RunAsync(CancellationToken.None);
+
+        // 未注入 ISpeechService（speech=null）时不得抛异常，唤醒仍然成功接管。
+        Assert.AreEqual(1, fake.TryStartCalls);
+        Assert.AreEqual(AppState.Sleeping, machine.Current.Status);
+        Assert.HasCount(0, sink.Accepted);
+    }
     private sealed class FakeAssistantWakeHandler : IAssistantWakeHandler
     {
         public bool IsEnabled { get; init; }

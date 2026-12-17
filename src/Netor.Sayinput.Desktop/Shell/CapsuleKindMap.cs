@@ -39,7 +39,8 @@ public static class CapsuleKindMap
         bool hasWarning,
         bool doneActive,
         bool awake = false,
-        bool hasFinal = false)
+        bool hasFinal = false,
+        bool assistantActive = false)
     {
         if (status == AppState.Faulted)
         {
@@ -71,7 +72,9 @@ public static class CapsuleKindMap
             return CapsuleKind.Transcribing;
         }
 
-        if (speaking || awake)
+        // 助手通话中（主状态机停在 Sleeping）也按聆听表现：接通后用户就在和助手对话，
+        // 胶囊若仍是待机圆环，用户无法判断通话是否真的建立。
+        if (speaking || awake || assistantActive)
         {
             return CapsuleKind.Listening;
         }

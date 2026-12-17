@@ -32,6 +32,7 @@ internal sealed class FakeRealtimeProviderFixture : IAsyncDisposable
         this.tempRoot = tempRoot;
         DirectoryPath = Path.Combine(tempRoot, ProviderId);
         Registry = new StubProviderRegistry(descriptor);
+        ConfigStore = new FakeProviderConfigStore(Path.Combine(DirectoryPath, "config.json"));
     }
 
     /// <summary>夹具模拟的供应商 id，与仓库 <c>speechs/qwen-realtime/manifest.json</c> 一致。</summary>
@@ -39,6 +40,12 @@ internal sealed class FakeRealtimeProviderFixture : IAsyncDisposable
 
     /// <summary>最小假注册表：只含本夹具的描述符，活动槽位恒为 null。</summary>
     public IProviderRegistry Registry { get; }
+
+    /// <summary>
+    /// 最小配置存储替身：<see cref="IProviderConfigStore.GetConfigPath"/> 固定指向本夹具临时目录中已写好的
+    /// <c>config.json</c>，使真实 Provider 子进程按 <c>serve --config</c> 连接到假上游。
+    /// </summary>
+    public IProviderConfigStore ConfigStore { get; }
 
     /// <summary>模拟的 <c>speechs/qwen-realtime/</c> 目录绝对路径（含 manifest、win-x64、config.json）。</summary>
     public string DirectoryPath { get; }

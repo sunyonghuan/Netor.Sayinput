@@ -89,6 +89,9 @@ internal sealed unsafe class WasapiRenderSink : IPlaybackSink
     private long _playedFrames;
     private long _droppedFrames;
 
+    /// <summary>单次 <see cref="Play"/> 内缓冲不足的累计等待计时；每次 Play 重新开始，块间不累计。</summary>
+    private System.Diagnostics.Stopwatch? _starvationWatch;
+
     /// <summary>构造即尝试打开默认 render 端点；失败静默降级。</summary>
     public WasapiRenderSink()
     {
@@ -192,21 +195,33 @@ internal sealed unsafe class WasapiRenderSink : IPlaybackSink
         }
 
         var submittedBytes = 0;
+        _starvationWatch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             var offset = 0;
             while (offset < pcm24.Length)
             {
-                if (PlaybackInterop.AudioClient.GetCurrentPadding(_client, out var padding) < 0 || padding >= _capacity)
+                if (PlaybackInterop.AudioClient.GetCurrentPadding(_client, out var padding) < 0)
                 {
+                    // 查询失败属真实错误，无法判断剩余空间：放弃剩余部分。
                     _droppedFrames++;
                     break;
                 }
 
-                var remainingFrames = (int)(_capacity - padding);
-                var sliceBytes = PlaybackPlan.PlanSlice(pcm24.Length - offset, remainingFrames, FrameBytes(), _rate);
+                // 缓冲剩余空间不足以再写入任何一帧：短等后重试，直到整块提交完毕或超过有界超时。
+                // 原实现在缓冲满时直接 break 并丢弃本块剩余音频，是下行播放丢帧的直接原因。
+                var remainingFrames = padding >= _capacity ? 0 : (int)(_capacity - padding);
+                var sliceBytes = remainingFrames > 0
+                    ? PlaybackPlan.PlanSlice(pcm24.Length - offset, remainingFrames, FrameBytes(), _rate)
+                    : 0;
                 if (sliceBytes <= 0)
                 {
+                    if (WaitForBufferSpace())
+                    {
+                        continue;
+                    }
+
+                    // 超时：设备持续不消费，放弃本块剩余部分并计丢弃。
                     _droppedFrames++;
                     break;
                 }
@@ -246,6 +261,24 @@ internal sealed unsafe class WasapiRenderSink : IPlaybackSink
         }
 
         return submittedBytes;
+    }
+
+    /// <summary>
+    /// 设备缓冲写满时短暂等待后重试，直到整块提交完毕或超过
+    /// <see cref="PlaybackPlan.BufferStarvationTimeoutMs"/>（有界阻塞，不会无限等待）。
+    /// 是否继续等待的判定由 <see cref="PlaybackPlan.ShouldWaitForBufferSpace"/> 承担，便于单元测试。
+    /// </summary>
+    /// <returns>true 表示已等待一段时间，可重试写入；false 表示已达超时上限，应放弃剩余部分。</returns>
+    private bool WaitForBufferSpace()
+    {
+        _starvationWatch ??= System.Diagnostics.Stopwatch.StartNew();
+        if (!PlaybackPlan.ShouldWaitForBufferSpace(_starvationWatch.ElapsedMilliseconds))
+        {
+            return false;
+        }
+
+        Thread.Sleep(PlaybackPlan.BufferStarvationRetryDelayMs);
+        return true;
     }
 
     /// <inheritdoc />

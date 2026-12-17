@@ -132,7 +132,8 @@ public partial class OverlayWindow : Window
                 viewModel.Motion.ShakeToken,
                 reduce,
                 viewModel.IsVoiceAwake,
-                viewModel.HasFinalText);
+                viewModel.HasFinalText,
+                viewModel.IsAssistantCallActive);
             FitSize();
             // 胶囊是设置与退出的唯一可信入口，因此只跟悬浮界面开关走。
             // 面板现在长在它上方，不再抢占它的位置，两者可以同时可见。

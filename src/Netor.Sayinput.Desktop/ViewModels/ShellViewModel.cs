@@ -231,7 +231,20 @@ public sealed partial class ShellViewModel : Bindable
     /// </para>
     /// </summary>
     public bool IsVoiceAwake =>
-        PanelVisibility.IsAwake(_status, _speaking, _settings.Current.InputMode);
+        PanelVisibility.IsAwake(_status, _speaking, _settings.Current.InputMode, IsAssistantCallActive);
+
+    /// <summary>
+    /// 助手通话进行中（连接中 / 通话中 / 打断中）。
+    /// <para>
+    /// 通话由独立的助手状态机管理，主状态机全程停在 <c>Sleeping</c>；<see cref="Tick"/> 若只看主状态机，
+    /// 胶囊就永远等不到通话态。所以单独把它亮成一个可通知属性，变化时沿上升 / 下降沿刷新
+    /// <see cref="IsVoiceAwake"/> 与 <see cref="IsPanelVisible"/>，和语音唤醒走同一套通知节奏。
+    /// </para>
+    /// <para>未注入助理模块时恒为 false，不影响既有语音唤醒与 PTT 路径。</para>
+    /// </summary>
+    public bool IsAssistantCallActive => _assistant?.IsActive == true;
+
+    private bool _assistantCallActive;
 
     public bool IsDegraded => _status is AppState.Degraded or AppState.Faulted;
 
@@ -314,6 +327,7 @@ public sealed partial class ShellViewModel : Bindable
 
         SyncTranscriptionHint(snapshot);
         SyncPreview(panel);
+        SyncAssistantCall();
         SyncVoiceAwake();
         SetIf(ref _deliveryHint, panel.IsEmpty ? string.Empty : ShellPages.OutputHint(snapshot.OutputFailure, snapshot.OutputCopiedToClipboard), nameof(DeliveryHint));
         SyncOverlayCues(snapshot);

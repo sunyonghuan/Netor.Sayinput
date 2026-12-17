@@ -187,6 +187,19 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsPanelVisible));
     }
 
+    /// <summary>
+    /// 跟踪助手通话的进入 / 退出：只在值变化时通知，避免每个 Tick 都广播。
+    /// <para>
+    /// 通话期间主状态机一直是 <c>Sleeping</c>，状态位不会动，所以不能指望状态变化那段来刷新。
+    /// 这里只负责 <see cref="IsAssistantCallActive"/> 自己的沿；<see cref="IsVoiceAwake"/> 已把它算进去，
+    /// 其上升 / 下降沿统一交给紧随其后执行的 <see cref="SyncVoiceAwake"/>，同一个边沿只通知一次。
+    /// </para>
+    /// </summary>
+    private void SyncAssistantCall()
+    {
+        SetIf(ref _assistantCallActive, IsAssistantCallActive, nameof(IsAssistantCallActive));
+    }
+
     private void SyncTranscriptionHint(AppStateSnapshot snapshot)
     {
         var failure = snapshot.TranscriptionFailure ?? string.Empty;

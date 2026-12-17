@@ -56,6 +56,21 @@ internal static class PlaybackPlan
         return (int)bytes;
     }
 
+    /// <summary>设备缓冲写满时的最长等待上限（ms）：超过后放弃本块剩余部分，避免无限阻塞消费线程。</summary>
+    public const int BufferStarvationTimeoutMs = 500;
+
+    /// <summary>设备缓冲写满时的重试间隔（ms）：5ms 量级，兼顾响应速度与 CPU 占用。</summary>
+    public const int BufferStarvationRetryDelayMs = 5;
+
+    /// <summary>
+    /// 判定设备缓冲写满时是否还应继续等待：累计等待未超 <see cref="BufferStarvationTimeoutMs"/> 即继续，
+    /// 达到上限则放弃本块剩余部分（有界阻塞，不会无限等待）。
+    /// </summary>
+    /// <param name="waitedMs">本次 Play 内缓冲不足的累计等待毫秒数（首次等待前传 0）。</param>
+    /// <returns>true 表示仍可等待后重试写入；false 表示已达超时上限，应放弃剩余部分。</returns>
+    public static bool ShouldWaitForBufferSpace(long waitedMs)
+        => waitedMs < BufferStarvationTimeoutMs;
+
     /// <summary>把源字节数折算为设备帧数，用于 IAudioRenderClient.GetBuffer 的请求帧数。</summary>
     /// <param name="sourceBytes">待提交的源 PCM 字节数（24kHz 单声道 S16LE）；&lt;= 0 视为非法。</param>
     /// <param name="rate">设备采样率（Hz）；&lt;= 0 视为非法。</param>

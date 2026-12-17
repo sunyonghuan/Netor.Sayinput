@@ -154,4 +154,52 @@ public sealed class PlaybackPlanTests
 
         Assert.AreEqual(1, frames);
     }
+
+    /// <summary>尚未等待过：应继续等待，不立即丢弃本块剩余音频。</summary>
+    [TestMethod]
+    public void ShouldWaitForBufferSpace_NotYetWaited_ReturnsTrue()
+    {
+        Assert.IsTrue(PlaybackPlan.ShouldWaitForBufferSpace(waitedMs: 0), "首次遇到缓冲不足应等待重试，而不是立即丢弃");
+    }
+
+    /// <summary>等待未达上限：应继续等待（缓冲不足时短暂等待后重试）。</summary>
+    [TestMethod]
+    public void ShouldWaitForBufferSpace_BelowTimeout_ReturnsTrue()
+    {
+        Assert.IsTrue(PlaybackPlan.ShouldWaitForBufferSpace(waitedMs: 250), "未超时不应放弃");
+    }
+
+    /// <summary>恰达超时上限：应放弃，保证不会无限阻塞。</summary>
+    [TestMethod]
+    public void ShouldWaitForBufferSpace_AtTimeout_ReturnsFalse()
+    {
+        Assert.IsFalse(PlaybackPlan.ShouldWaitForBufferSpace(waitedMs: PlaybackPlan.BufferStarvationTimeoutMs), "达到超时上限必须放弃");
+    }
+
+    /// <summary>超过超时上限：应放弃剩余部分。</summary>
+    [TestMethod]
+    public void ShouldWaitForBufferSpace_AboveTimeout_ReturnsFalse()
+    {
+        Assert.IsFalse(PlaybackPlan.ShouldWaitForBufferSpace(waitedMs: PlaybackPlan.BufferStarvationTimeoutMs + 1));
+    }
+
+    /// <summary>
+    /// 逐次重试累积到超时：模拟每轮等待一个重试间隔，断言在达到上限前始终可等待、
+    /// 达到上限后停止，验证等待次数有界（不会无界阻塞）。
+    /// </summary>
+    [TestMethod]
+    public void ShouldWaitForBufferSpace_AccumulatedRetries_TerminateAtTimeout()
+    {
+        var waitedMs = 0L;
+        var retries = 0;
+        while (PlaybackPlan.ShouldWaitForBufferSpace(waitedMs))
+        {
+            retries++;
+            waitedMs += PlaybackPlan.BufferStarvationRetryDelayMs;
+            Assert.IsTrue(retries <= PlaybackPlan.BufferStarvationTimeoutMs / PlaybackPlan.BufferStarvationRetryDelayMs + 1,
+                "等待次数必须有界");
+        }
+
+        Assert.IsTrue(waitedMs >= PlaybackPlan.BufferStarvationTimeoutMs, "应累积到超时上限才停止");
+    }
 }

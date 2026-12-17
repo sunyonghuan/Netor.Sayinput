@@ -84,6 +84,10 @@ public sealed partial class CapsuleControl
     /// <paramref name="hasFinal"/> 表示「本轮整理已产出终稿、文字仍在缓冲里」，
     /// 它把待发送（<see cref="CapsuleKind.Ready"/>）从常驻聆听里分出来。
     /// </para>
+    /// <para>
+    /// <paramref name="assistantActive"/> 表示助手通话进行中：此时主状态机停在 <c>Sleeping</c>，
+    /// 不传进来胶囊就一直停在待机。与 <paramref name="awake"/> 同层，都归到聆听形态。
+    /// </para>
     /// </summary>
     public void Apply(
         double seconds,
@@ -96,7 +100,8 @@ public sealed partial class CapsuleControl
         int shakeToken,
         bool reduceMotion,
         bool awake = false,
-        bool hasFinal = false)
+        bool hasFinal = false,
+        bool assistantActive = false)
     {
         _now = seconds;
         _reduceMotion = reduceMotion;
@@ -104,7 +109,7 @@ public sealed partial class CapsuleControl
         _warning = warning;
         _metrics = CapsuleMetrics.For(overlaySizePx);
 
-        var kind = CapsuleKindMap.Resolve(status, speaking, _copied, _warning, _now < _doneUntil, awake, hasFinal);
+        var kind = CapsuleKindMap.Resolve(status, speaking, _copied, _warning, _now < _doneUntil, awake, hasFinal, assistantActive);
 
         // 成功闪一下：回填完成回到聆听、或缓冲被清空时 NodToken +1。
         // 用它当「刚发生了一件成功的事」的信号，不给状态机新增一个只活 0.9 秒的状态。

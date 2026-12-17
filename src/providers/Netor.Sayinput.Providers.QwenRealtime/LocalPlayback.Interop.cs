@@ -17,7 +17,11 @@ internal static unsafe class PlaybackInterop
     public const int DataFlowRender = 0;
     public const int RoleConsole = 0;
     public const int ShareModeShared = 0;
-    public const long BufferDurationHns = 200_000;
+    /// <summary>
+    /// 设备缓冲时长（100ns 单位）。取 200ms：上游下行块按 100ms 粒度到达，缓冲必须能整块吸收，
+    /// 否则 <c>Play</c> 会在缓冲剩余空间不足时反复等待。原值 20ms 远小于单块，是播放丢帧的直接原因。
+    /// </summary>
+    public const long BufferDurationHns = 2_000_000;
 
     /// <summary>AUDCLNT_E_UNSUPPORTED_FORMAT：设备共享模式不接受请求格式，需改用混合格式重试。</summary>
     public const int AudclntEUnsupportedFormat = unchecked((int)0x88890008);

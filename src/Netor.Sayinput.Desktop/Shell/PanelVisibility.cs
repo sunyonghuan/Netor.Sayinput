@@ -50,7 +50,12 @@ public static class PanelVisibility
     /// 状态是 Listening（等唤醒词是 Sleeping，不能算）、当前没在采集（开口后交给说话态）、
     /// 输入模式确实是语音唤醒（PTT 模式下 Listening 就意味着按住说话，不能走这条）。
     /// </para>
+    /// <para>
+    /// 助手通话是另一条独立的来源：通话由助手状态机管理，主状态机停在 <c>Sleeping</c>，
+    /// 上面三个条件永远不成立，胶囊就看不到「正在通话」。所以把「助手通话中」作为并列输入直接并入，
+    /// 它有自己的起点（接通）与终点（挂断），同样不是常驻态。
+    /// </para>
     /// </summary>
-    public static bool IsAwake(AppState status, bool speaking, InputMode mode) =>
-        status == AppState.Listening && !speaking && mode == InputMode.VoiceWake;
+    public static bool IsAwake(AppState status, bool speaking, InputMode mode, bool assistantActive = false) =>
+        (status == AppState.Listening && !speaking && mode == InputMode.VoiceWake) || assistantActive;
 }

@@ -159,7 +159,7 @@ public sealed class RealtimeProviderProcessHostTests
     /// <summary>经工厂建立宿主，并强制转为具体类型以访问 internal 计数属性。</summary>
     private static RealtimeProviderProcessHost CreateHost(FakeRealtimeProviderFixture fixture)
     {
-        return (RealtimeProviderProcessHost)new RealtimeProviderProcessHost.Factory(fixture.Registry)
+        return (RealtimeProviderProcessHost)new RealtimeProviderProcessHost.Factory(fixture.Registry, fixture.ConfigStore)
             .Create(SessionId, fixture.ProviderId);
     }
 

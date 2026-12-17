@@ -25,6 +25,9 @@ public sealed class PipelineHostedService
     private readonly bool _assistantAllowDictationFallback;
     private readonly ILogger<PipelineHostedService> _logger;
 
+    // 助理唤醒确认词轮转游标：与状态机热唤醒一致按序轮换，避免每次都说同一句。
+    private int _assistantWakeCueIndex;
+
     public PipelineHostedService(
         PipelineChannel channel,
         AppStateMachine machine,
@@ -123,6 +126,10 @@ public sealed class PipelineHostedService
             if (!start.IsStarted)
             {
                 ReportAssistantStartFailure(pipelineEvent, start);
+            }
+            else
+            {
+                ReportAssistantStarted();
             }
 
             return true;
@@ -225,6 +232,28 @@ public sealed class PipelineHostedService
         {
             _speech.Enqueue(AssistantSpeechText.FailureAnnouncement(start), CuePriority.High);
         }
+    }
+
+    /// <summary>
+    /// 助理唤醒成功：播报一句可听确认，让用户知道助理已经在听。
+    /// 文案复用 <see cref="AppStateMachine.HotWakeCues"/>，与状态机热唤醒的确认词保持一致。
+    /// </summary>
+    private void ReportAssistantStarted()
+    {
+        if (_speech is not { IsEnabled: true })
+        {
+            return;
+        }
+
+        var cues = AppStateMachine.HotWakeCues;
+        if (cues.Count == 0)
+        {
+            return;
+        }
+
+        var text = cues[_assistantWakeCueIndex % cues.Count];
+        _assistantWakeCueIndex = (_assistantWakeCueIndex + 1) % cues.Count;
+        _speech.Enqueue(text, CuePriority.Normal);
     }
 
     private void RememberDeferred(PipelineEvent pipelineEvent, TransitionResult result)

@@ -228,4 +228,42 @@ public sealed class CapsuleKindMapTests
 
     private static CapsuleKind Resolve(AppState state, bool speaking = false) =>
         CapsuleKindMap.Resolve(state, speaking, copiedToClipboard: false, hasWarning: false, doneActive: false);
+
+    [TestMethod]
+    public void 助手通话中主状态机休眠也按聆听表现()
+    {
+        // 助手通话由独立的助手状态机管理，主状态机全程停在 Sleeping；
+        // 不传 assistantActive 时胶囊只能画待机，用户看不出通话是否真的建立。
+        var kind = CapsuleKindMap.Resolve(
+            AppState.Sleeping,
+            speaking: false,
+            copiedToClipboard: false,
+            hasWarning: false,
+            doneActive: false,
+            awake: false,
+            hasFinal: false,
+            assistantActive: true);
+
+        Assert.AreEqual(CapsuleKind.Listening, kind);
+    }
+
+    [TestMethod]
+    public void 助手通话中不会压过故障与处理态()
+    {
+        // 故障、降级与三个处理态的优先级仍然高于助手通话：出错时不能被「在通话」伪装成正常。
+        Assert.AreEqual(CapsuleKind.Failed, CapsuleKindMap.Resolve(
+            AppState.Faulted, false, false, false, false, false, false, assistantActive: true));
+        Assert.AreEqual(CapsuleKind.Transcribing, CapsuleKindMap.Resolve(
+            AppState.Transcribing, false, false, false, false, false, false, assistantActive: true));
+    }
+
+    [TestMethod]
+    public void 助手通话不改变既有默认路径()
+    {
+        // 有默认值，老调用方不受影响：Sleeping 且未传 assistantActive 仍是待机。
+        Assert.AreEqual(CapsuleKind.Idle, Resolve(AppState.Sleeping));
+        Assert.AreEqual(CapsuleKind.Idle, CapsuleKindMap.Resolve(
+            AppState.Sleeping, false, false, false, false, false, false, assistantActive: false));
+    }
+
 }

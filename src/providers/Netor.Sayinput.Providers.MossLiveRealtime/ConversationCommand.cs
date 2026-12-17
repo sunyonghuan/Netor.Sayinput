@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -149,11 +149,16 @@ internal static class ConversationCommand
 
         try
         {
-            // tools 空数组：CLI 试会话不注册工具；voiceId 为空时客户端省略 voice 字段（默认音色）。
+            // tools 空数组：CLI 试会话不注册工具。session.update 不能带 voice（上游回 invalid_public_request，实测 2026-12-17），音色改走 change_voice。
             using var emptyTools = JsonDocument.Parse("[]");
             await client.SendSessionUpdateAsync(
-                config.VoiceId, emptyTools.RootElement, config.Instructions, cancellationToken)
+                null, emptyTools.RootElement, config.Instructions, cancellationToken)
                 .ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(config.VoiceId))
+            {
+                try { await client.ChangeVoiceAsync(config.VoiceId, cancellationToken).ConfigureAwait(false); }
+                catch (InvalidOperationException) { /* 默认音色继续 */ }
+            }
 
             // 上行 1.6 s 合成测试音频（16 帧 × 3200 B / 100 ms）→ response.create 触发一轮回复。
             await client.EnableMicAsync(cancellationToken).ConfigureAwait(false);
