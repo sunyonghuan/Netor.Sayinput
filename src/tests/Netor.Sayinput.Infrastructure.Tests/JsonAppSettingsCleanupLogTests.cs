@@ -7,7 +7,7 @@ namespace Netor.Sayinput.Infrastructure.Tests;
 
 /// <summary>
 /// <see cref="JsonAppSettings"/> 清理残留供应商选择时的日志：按实际被清的槽位如实记录，
-/// 只清 realtime 时不能写成清了 asr，反之亦然（被测：<c>JsonAppSettings.SaveAsync</c> / <c>Load</c>）。
+/// realtime 选择不再被清理，只清 asr 时不能写成清了 realtime（被测：<c>JsonAppSettings.SaveAsync</c> / <c>Load</c>）。
 /// 独立于 <see cref="JsonAppSettingsTests"/> 成文件，是为了守住单文件 400 行上限。
 /// </summary>
 [TestClass]
@@ -37,15 +37,15 @@ public sealed class JsonAppSettingsCleanupLogTests
         new(ConfigPath, [new V1ToV2ConfigMigrator()], logger);
 
     /// <summary>
-    /// 只清 realtime（保存路径）：助理关闭、asr 引擎为供应商，asr 选择有效不应被动。
-    /// 日志须含「已清空 provider.active.realtime」与原值，且不得含「已清空 provider.active.asr」。
+    /// 保存路径不清 realtime：助理关闭、asr 引擎为供应商，两个选择都有效。
+    /// 不得出现任何清理日志，realtime 与 asr 的值原样保留。
     /// </summary>
     [TestMethod]
-    public async Task SaveAsync_OnlyRealtimeStale_ShouldLogRealtimeOnly()
+    public async Task SaveAsync_AssistantDisabled_ShouldKeepRealtimeAndLogNothing()
     {
         var logger = new InformationListLogger();
         var settings = Create(logger);
-        var stale = settings.Current with
+        var options = settings.Current with
         {
             Assistant = new AssistantOptions { Enabled = false },
             Asr = new AsrOptions { Engine = AsrEngineKind.Provider },
@@ -54,14 +54,13 @@ public sealed class JsonAppSettingsCleanupLogTests
                 .WithActive(ProviderSlot.Realtime, "echo"),
         };
 
-        await settings.SaveAsync(stale, CancellationToken.None);
+        await settings.SaveAsync(options, CancellationToken.None);
 
         var text = string.Join("\n", logger.Messages);
-        StringAssert.Contains(text, "已清空 provider.active.realtime");
-        StringAssert.Contains(text, "echo");
+        Assert.IsFalse(text.Contains("已清空 provider.active.realtime"), text);
         Assert.IsFalse(text.Contains("已清空 provider.active.asr"), text);
         Assert.AreEqual("dicta", settings.Current.Provider.ActiveFor(ProviderSlot.Asr));
-        Assert.AreEqual(string.Empty, settings.Current.Provider.ActiveFor(ProviderSlot.Realtime));
+        Assert.AreEqual("echo", settings.Current.Provider.ActiveFor(ProviderSlot.Realtime), "助理关闭不清空 realtime 选择");
     }
 
     /// <summary>

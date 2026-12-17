@@ -14,8 +14,9 @@ namespace Netor.Sayinput.Domain.Logic;
 /// 却会让「读配置」的人误以为仍然走供应商，也会让设置页显示出与实际不符的选择。
 /// </para>
 /// <para>
-/// <c>provider.active.realtime</c> 只在 <c>assistant.enabled=true</c> 时被助理会话读取；
-/// 助理关闭后该选择同样不会被读到，一并清掉。助理开启时保留。
+/// <c>provider.active.realtime</c> 始终保留，不产生任何清理动作：用户明确配置过实时供应商与音色，
+/// 程序不应因另一个开关的状态删除它。<c>assistant.enabled</c> 只决定本轮是否建助理会话，
+/// 不决定是否删除配置（助理关闭时的诊断由 <c>ProviderSelectionSync.ApplyAll</c> 的日志承担）。
 /// </para>
 /// <para>
 /// 清理是单向的、只删不猜：拿不到开关状态就保留原值，绝不替用户选一个供应商。
@@ -26,8 +27,7 @@ public static class ProviderSelectionCleanup
 {
     /// <param name="options">已加载的配置，不会被修改。</param>
     /// <param name="clearedProviderId">
-    /// 被清掉的原选择，供调用方记日志；未清理时为空串。
-    /// asr 与 realtime 同时被清时用分号拼接（如 <c>mosslive;echo</c>），只清其一时即该槽位的 id。
+    /// 被清掉的原选择，供调用方记日志；未清理时为空串。目前只有 asr 槽位会被清理。
     /// </param>
     public static AppOptions? Normalize(AppOptions options, out string clearedProviderId)
     {
@@ -37,11 +37,12 @@ public static class ProviderSelectionCleanup
     /// <summary>
     /// 同 <see cref="Normalize(AppOptions, out string)"/>，另外按槽位分别回报被清空的原值，供调用方如实记录
     /// 清理了哪个槽位；未清理的槽位回报为空串。清理规则与原重载完全相同。
+    /// realtime 槽位不再被清理，<paramref name="clearedRealtimeId"/> 恒为空串，保留参数以维持调用契约。
     /// </summary>
     /// <param name="options">已加载的配置，不会被修改。</param>
     /// <param name="clearedProviderId">被清掉的原选择，含义同 <see cref="Normalize(AppOptions, out string)"/>。</param>
     /// <param name="clearedAsrId">被清空的 <c>provider.active.asr</c> 原值；该槽位未被清时为空串。</param>
-    /// <param name="clearedRealtimeId">被清空的 <c>provider.active.realtime</c> 原值；该槽位未被清时为空串。</param>
+    /// <param name="clearedRealtimeId">被清空的 <c>provider.active.realtime</c> 原值；恒为空串（该槽位始终保留）。</param>
     public static AppOptions? Normalize(
         AppOptions options,
         out string clearedProviderId,
@@ -61,10 +62,8 @@ public static class ProviderSelectionCleanup
             asrActive = options.Provider.ActiveFor(ProviderSlot.Asr);
         }
 
-        // 助理开启时 realtime 选择会被读到，留着；关闭时才是残留。
-        var realtimeActive = options.Assistant.Enabled
-            ? string.Empty
-            : options.Provider.ActiveFor(ProviderSlot.Realtime);
+        // realtime 选择始终保留：assistant.enabled 只决定本轮是否建会话，不决定是否删除配置。
+        var realtimeActive = string.Empty;
 
         if (asrActive.Length == 0 && realtimeActive.Length == 0)
         {

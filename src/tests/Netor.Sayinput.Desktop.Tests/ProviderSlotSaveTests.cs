@@ -155,24 +155,21 @@ public sealed partial class ProviderSlotSaveTests
     }
 
     /// <summary>
-    /// 助理关闭时选实时供应商并保存：必须拒绝，不能出现「提示成功、选择却被自愈清掉」。
+    /// 助理关闭时选实时供应商并保存：照常保存，realtime 选择不得被配置自愈清空。
     /// </summary>
     [TestMethod]
-    public async Task 助理关闭时选实时供应商保存被拒绝且配置不变()
+    public async Task 助理关闭时选实时供应商保存成功且配置保留()
     {
         var settings = CreateSettings(assistantEnabled: false);
-        var before = settings.Current.Provider.ActiveFor(ProviderSlot.Realtime);
         var (viewModel, providers) = CreateViewModel(settings);
 
         providers.Selected = providers.Providers.Single(p => p.Id == RealtimeId);
         await viewModel.SaveCommand.ExecuteAsync(null);
 
-        Assert.IsTrue(viewModel.SaveFailed, "助理关闭时选实时供应商不应保存成功");
-        Assert.IsFalse(string.IsNullOrEmpty(viewModel.SaveErrorMessage), "拒绝保存必须给出可读原因");
-        StringAssert.Contains(viewModel.SaveErrorMessage, "助理");
+        Assert.IsFalse(viewModel.SaveFailed, viewModel.SaveErrorMessage);
 
         var reloaded = settings.Reload();
-        Assert.AreEqual(before, reloaded.Provider.ActiveFor(ProviderSlot.Realtime), "realtime 选择必须保持保存前的值");
+        Assert.AreEqual(RealtimeId, reloaded.Provider.ActiveFor(ProviderSlot.Realtime), "助理关闭时 realtime 选择也必须保留");
         Assert.AreEqual(string.Empty, reloaded.Provider.ActiveFor(ProviderSlot.Asr));
         Assert.AreEqual(AsrEngineKind.InProcess, reloaded.Asr.Engine);
         Assert.IsFalse(reloaded.Assistant.Enabled, "页面保存不得顺手改写 assistant.enabled");
@@ -200,21 +197,21 @@ public sealed partial class ProviderSlotSaveTests
     }
 
     /// <summary>
-    /// 助理关闭且配置里已有 realtime 选择时再选实时供应商保存：拒绝，旧值原样保留。
+    /// 助理关闭且配置里已有 realtime 选择时重新加载：旧值原样保留，不被自愈清空。
     /// </summary>
     [TestMethod]
-    public async Task 助理关闭时已有实时选择保持原值()
+    public async Task 助理关闭时已有实时选择重新加载仍保留()
     {
         var settings = CreateSettings(assistantEnabled: false);
-        var (viewModel, providers) = CreateViewModel(settings);
-
-        providers.Selected = providers.Providers.Single(p => p.Id == RealtimeId);
-        await viewModel.SaveCommand.ExecuteAsync(null);
-
-        Assert.IsTrue(viewModel.SaveFailed, viewModel.SaveErrorMessage);
+        await settings.SaveAsync(settings.Current with
+        {
+            Provider = settings.Current.Provider.WithActive(ProviderSlot.Realtime, RealtimeId),
+        }, CancellationToken.None);
 
         var reloaded = settings.Reload();
-        Assert.AreEqual(string.Empty, reloaded.Provider.ActiveFor(ProviderSlot.Realtime));
+
+        Assert.IsFalse(reloaded.Assistant.Enabled);
+        Assert.AreEqual(RealtimeId, reloaded.Provider.ActiveFor(ProviderSlot.Realtime), "助理关闭不是清空 realtime 的理由");
     }
 
     /// <summary>助理开启时选实时供应商保存成功，realtime 选择写入新值。</summary>
@@ -242,7 +239,7 @@ public sealed partial class ProviderSlotSaveTests
             migrators: [],
             NullLogger<JsonAppSettings>.Instance);
 
-        // 助理关闭时 ProviderSelectionCleanup 会把 realtime 选择当残留清掉，这里按契约打开助理。
+        // 默认按助理开启的常见场景建配置；助理关闭的用例显式传 assistantEnabled: false。
         settings.SaveAsync(settings.Current with { Assistant = new AssistantOptions { Enabled = assistantEnabled } }, CancellationToken.None)
             .GetAwaiter().GetResult();
         return settings;

@@ -8,9 +8,8 @@ using Netor.Sayinput.Infrastructure.Platform.Config;
 namespace Netor.Sayinput.Desktop.Tests;
 
 /// <summary>
-/// 供应商草稿提交的前置校验按「本次保存后助理是否开启」判断：
-/// 同一次保存里既打开助理又选实时供应商必须放行，否则用户会陷入
-/// 「选实时供应商要先开助理、开助理又要先有实时供应商」的死循环。
+/// 供应商草稿提交：实时供应商在助理开启或关闭时都允许保存。
+/// realtime 选择不会被配置自愈清空，同一次保存里既打开助理又选实时供应商也不再有先后依赖。
 /// </summary>
 [TestClass]
 public sealed class ProviderCommitDraftTests
@@ -30,17 +29,18 @@ public sealed class ProviderCommitDraftTests
     }
 
     [TestMethod]
-    public async Task 助理保持关闭时选实时供应商仍被拒绝()
+    public async Task 助理保持关闭时选实时供应商照常保存()
     {
         var settings = CreateSettings(assistantEnabled: false);
         var providers = CreateProviders(settings);
 
         providers.Selected = providers.Providers.Single(p => p.Id == RealtimeId);
 
+        // realtime 选择不再因助理关闭被自愈清空，前置拒绝校验已移除：配置应允许保存并被原样保留。
         var committed = providers.CommitDraft(assistantWillBeEnabled: false);
 
-        Assert.IsFalse(committed.Succeeded);
-        Assert.AreEqual(ProviderSettingsText.RealtimeNeedsAssistant, committed.Error);
+        Assert.IsTrue(committed.Succeeded, committed.Error);
+        Assert.AreEqual(RealtimeId, committed.ProviderId);
     }
 
     [TestMethod]

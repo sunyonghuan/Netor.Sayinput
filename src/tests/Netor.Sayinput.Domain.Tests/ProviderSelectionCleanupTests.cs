@@ -104,14 +104,13 @@ public sealed class ProviderSelectionCleanupTests
     };
 
     [TestMethod]
-    public void 助理未启用时清空realtime选择()
+    public void 助理未启用时保留realtime选择()
     {
         var cleared = ProviderSelectionCleanup.Normalize(WithAssistant(false, "echo"), out var clearedProvider);
 
-        Assert.IsNotNull(cleared, "助理关闭后 realtime 选择不会被读到，属于残留");
-        Assert.AreEqual("echo", clearedProvider);
-        Assert.AreEqual(string.Empty, cleared.Provider.ActiveFor(ProviderSlot.Realtime));
-        Assert.IsFalse(cleared.Assistant.Enabled, "只清选择，不动开关");
+        // realtime 选择不再因助理关闭被清空：用户在系统页配好的供应商与音色必须保留。
+        Assert.IsNull(cleared, "没有可清理的残留");
+        Assert.AreEqual(string.Empty, clearedProvider, "未清理时不应回报值");
     }
 
     [TestMethod]
@@ -124,7 +123,7 @@ public sealed class ProviderSelectionCleanupTests
     }
 
     [TestMethod]
-    public void 供应商引擎且助理关闭时只清realtime()
+    public void 供应商引擎且助理关闭时两个选择都保留()
     {
         var options = new AppOptions
         {
@@ -137,14 +136,13 @@ public sealed class ProviderSelectionCleanupTests
 
         var cleared = ProviderSelectionCleanup.Normalize(options, out var clearedProvider);
 
-        Assert.IsNotNull(cleared);
-        Assert.AreEqual("mosslive", cleared.Provider.ActiveFor(ProviderSlot.Asr), "引擎为供应商时 asr 选择必须保留");
-        Assert.AreEqual(string.Empty, cleared.Provider.ActiveFor(ProviderSlot.Realtime));
-        Assert.AreEqual("echo", clearedProvider);
+        // asr 引擎为供应商时 asr 有作用；realtime 一律保留。两者都不清。
+        Assert.IsNull(cleared);
+        Assert.AreEqual(string.Empty, clearedProvider);
     }
 
     [TestMethod]
-    public void 两个槽位同时被清时用分号拼接回报()
+    public void 进程内引擎时只清asr且不动realtime()
     {
         var options = new AppOptions
         {
@@ -158,8 +156,8 @@ public sealed class ProviderSelectionCleanupTests
         var cleared = ProviderSelectionCleanup.Normalize(options, out var clearedProvider);
 
         Assert.IsNotNull(cleared);
-        Assert.AreEqual("mosslive;echo", clearedProvider);
+        Assert.AreEqual("mosslive", clearedProvider, "只清 asr，回报单个 id");
         Assert.AreEqual(string.Empty, cleared.Provider.ActiveFor(ProviderSlot.Asr));
-        Assert.AreEqual(string.Empty, cleared.Provider.ActiveFor(ProviderSlot.Realtime));
+        Assert.AreEqual("echo", cleared.Provider.ActiveFor(ProviderSlot.Realtime), "realtime 选择必须保留");
     }
 }
