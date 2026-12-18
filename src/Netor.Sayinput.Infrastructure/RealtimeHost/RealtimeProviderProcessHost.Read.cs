@@ -16,16 +16,20 @@ public sealed partial class RealtimeProviderProcessHost
         new BoundedChannelOptions(EventCapacity) { FullMode = BoundedChannelFullMode.Wait });
     private readonly object _eventGate = new();
     private readonly (CancellationTokenSource Source, CancellationToken Token) _business = CreateBusinessToken();
-    private Task? _revocation;
-    private RealtimeFailedEvent? _pendingOverload;
+    private Task _revocation = Task.CompletedTask;
+    private Task? _stopTransport;
+    private RealtimeFailedEvent? _pendingFailure;
+    private RealtimeClosedEvent? _pendingClosed;
     private long droppedMismatchedSession;
-    private int _ready;
     private bool _disposed;
 
     /// <summary>只撤销工具及上行业务，不取消上层用于排空已接纳字幕的枚举令牌。</summary>
     public CancellationToken BusinessRevoked => _business.Token;
 
     internal long DroppedMismatchedSessionCount => Interlocked.Read(ref droppedMismatchedSession);
+
+    internal long? ProviderInputDropped { get; private set; }
+    internal long? ProviderOutputDropped { get; private set; }
 
     // 缓存令牌，释放后迟到的写入仍能安全检查撤权状态。
     private static (CancellationTokenSource, CancellationToken) CreateBusinessToken()
@@ -46,20 +50,24 @@ public sealed partial class RealtimeProviderProcessHost
             }
         }
 
-        // 过载失败不占队列槽位，排空后只允许一个枚举者领取一次。
+        // 满队时不挤掉已接纳的字幕；保留首因和随后收到的真实终帧，各只领取一次。
         ct.ThrowIfCancellationRequested();
-        if (Interlocked.Exchange(ref _pendingOverload, null) is { } failure)
+        if (Interlocked.Exchange(ref _pendingFailure, null) is { } failure)
         {
             yield return failure;
         }
+
+        if (Interlocked.Exchange(ref _pendingClosed, null) is { } closed)
+        {
+            yield return closed;
+        }
     }
 
-    // 与判满共用临界区，避免在 TryWrite 失败和撤权之间放行旧工具；在途工具由上层按令牌取消。
     private bool CanDeliverTool()
     {
         lock (_eventGate)
         {
-            return _revocation is null;
+            return IsStarted;
         }
     }
 
@@ -67,57 +75,46 @@ public sealed partial class RealtimeProviderProcessHost
     {
         lock (_eventGate)
         {
-            if (_revocation is not null)
-            {
-                return;
-            }
-
-            if (item is RealtimeClosedEvent closed)
-            {
-                _ = SealEventsUnderGate(overloaded: false, closed);
-            }
-            else if (!eventChannel.Writer.TryWrite(item))
-            {
-                _ = SealEventsUnderGate(overloaded: true);
-            }
+            if (_phase is SessionPhase.Closing or SessionPhase.Ended) return;
+            if (!eventChannel.Writer.TryWrite(item)) FailOverloadedUnderGate();
         }
     }
 
-    private void FailOverloaded()
+    private void FailOverloadedUnderGate()
     {
-        lock (_eventGate)
-        {
-            _ = SealEventsUnderGate(overloaded: true);
-        }
+        if (_phase is SessionPhase.Closing or SessionPhase.Ended) return;
+        _pendingFailure = new RealtimeFailedEvent(sessionId, "Overloaded", "Realtime queue overloaded.", Fatal: true);
+        SealEventsUnderGate(new IOException("Overloaded: Realtime queue overloaded."), abort: !IsStarted);
     }
 
-    private Task SealEventsUnderGate(bool overloaded, RealtimeClosedEvent? closed = null)
+    private void SealEventsUnderGate(Exception cause, RealtimeClosedEvent? closed = null, bool abort = false)
     {
-        if (_revocation is not null)
+        if (_phase == SessionPhase.Ended) return;
+
+        // 活动期通道损坏让应用读循环感知异常，不编造 Provider 的 Failed 或 Closed。
+        bool broken = IsStarted && abort && closed is null && _pendingFailure is null;
+        if (_phase is SessionPhase.Preparing or SessionPhase.Opening)
         {
-            return _revocation;
+            cause = OpeningInterruptionUnderGate() ?? cause;
         }
 
-        // 读者取帧不持锁。CancelAsync 先同步撤权、异步执行回调，再发布 Closed（含 EOF）。
-        Volatile.Write(ref _started, 0);
-        _revocation = ObserveAsync(_business.Source.CancelAsync(), lifetimeCts?.CancelAsync() ?? Task.CompletedTask);
-        if (overloaded || (closed is not null && !eventChannel.Writer.TryWrite(closed)))
-        {
-            _pendingOverload = new RealtimeFailedEvent(sessionId, "Overloaded", "Realtime queue overloaded.", Fatal: true);
-        }
-
-        eventChannel.Writer.TryComplete();
-        return _revocation;
+        RevokeUnderGate(cause);
+        _phase = SessionPhase.Ended;
+        _revocation = ObserveAsync(_revocation, lifetimeCts.CancelAsync());
+        StopCloseTimerUnderGate();
+        // 终帧独占末槽，不竞争第 257 个普通事件位置。完成通道后由读者按 FIFO、首因、终帧领取。
+        _pendingClosed = closed;
+        eventChannel.Writer.TryComplete(broken ? cause : null);
+        _sessionEnded.TrySetResult();
+        if (abort) StopTransportUnderGate();
     }
 
     // 无需等到 Dispose 才观察回调异常；异常不改变已裁决的终态，也不能跳过后续清理。
     private static async Task ObserveAsync(params Task[] tasks) =>
         await Task.WhenAll(tasks).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
-    private async Task ReadLoopAsync(CancellationToken ct)
+    private async Task ReadLoopAsync(Stream stdout, CancellationToken ct)
     {
-        var target = process ?? throw new InvalidOperationException($"实时会话 {sessionId} 尚未启动 Provider 进程");
-        var stdout = target.StandardOutput.BaseStream;
         var header = new byte[RealtimeFrameType.HeaderLength];
         var unknownStreak = 0;
 
@@ -125,12 +122,26 @@ public sealed partial class RealtimeProviderProcessHost
         {
             while (!ct.IsCancellationRequested)
             {
-                // 帧头或载荷截断时 ReadExactlyAsync 抛出 EndOfStreamException，统一按 EOF 收尾。
-                await stdout.ReadExactlyAsync(header, ct).ConfigureAwait(false);
+                // 仅帧边界读到的零字节是正常 EOF，截断的帧头和载荷均属通道损坏。
+                int received = await stdout.ReadAtLeastAsync(header, header.Length,
+                    throwOnEndOfStream: false, cancellationToken: ct).ConfigureAwait(false);
+                if (received == 0)
+                {
+                    lock (_eventGate)
+                    {
+                        // 保留活动会话原有的本地 EOF 投影；未启动和收尾中不补对端终帧。
+                        var eof = IsStarted ? new RealtimeClosedEvent(sessionId, "eof") : null;
+                        SealEventsUnderGate(new EndOfStreamException("Realtime stdout EOF."), eof, abort: true);
+                    }
+
+                    return;
+                }
+
+                if (received != header.Length) throw new EndOfStreamException("Truncated realtime frame header.");
                 var parse = RealtimeFrameCodec.TryReadHeader(header, out var type, out var payloadLength, out _);
                 if (parse != RealtimeFrameParseResult.Success)
                 {
-                    break;
+                    throw new InvalidDataException("Invalid realtime frame header.");
                 }
 
                 var payload = new byte[payloadLength];
@@ -140,10 +151,15 @@ public sealed partial class RealtimeProviderProcessHost
                     // 未知帧跳过载荷；连续超过上限才判协议错误（05 §3）。
                     if (++unknownStreak > RealtimeFrameType.MaxConsecutiveUnknownFrames)
                     {
-                        break;
+                        throw new InvalidDataException("Too many unknown realtime frames.");
                     }
 
                     continue;
+                }
+
+                if (!RealtimeFrameType.IsDownlink(type))
+                {
+                    throw new InvalidDataException("Unexpected uplink frame on stdout.");
                 }
 
                 unknownStreak = 0;
@@ -155,7 +171,9 @@ public sealed partial class RealtimeProviderProcessHost
                     case RealtimeFrameType.ResponseDone: OnResponseDoneFrame(payload); break;
                     case RealtimeFrameType.ToolCall: OnToolCallFrame(payload); break;
                     case RealtimeFrameType.Failed: OnFailedFrame(payload); break;
-                    case RealtimeFrameType.Closed: OnClosedFrame(payload); return;
+                    case RealtimeFrameType.Closed:
+                        if (OnClosedFrame(payload)) return;
+                        break;
                     // ProcessState / Pong 不产出事件。
                 }
             }
@@ -164,16 +182,11 @@ public sealed partial class RealtimeProviderProcessHost
         {
             // 生命周期结束：正常退出。
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or JsonException)
+        catch (Exception ex)
         {
-            // stdout 已不可读，或载荷不是合法 JSON：终止通道。
-        }
-        finally
-        {
-            // 只有活动读端意外退出才补 EOF；过载、正常关闭和释放已自行封口。
-            if (!ct.IsCancellationRequested)
+            lock (_eventGate)
             {
-                PublishEvent(new RealtimeClosedEvent(sessionId, DescribeEof()));
+                SealEventsUnderGate(ex, abort: true);
             }
         }
     }
@@ -184,6 +197,10 @@ public sealed partial class RealtimeProviderProcessHost
             ?? throw new JsonException("下行载荷为 JSON null");
     }
 
+    // 先按键路由握手和终结帧，外会话的能力、错误或原因不参与本次裁决。
+    private static string? FrameSessionId(JsonElement root) =>
+        root.TryGetProperty("sessionId", out var id) ? id.GetString() : null;
+
     private bool IsOwnSession(string? frameSessionId)
     {
         if (string.Equals(frameSessionId, sessionId, StringComparison.Ordinal))
@@ -193,16 +210,6 @@ public sealed partial class RealtimeProviderProcessHost
 
         Interlocked.Increment(ref droppedMismatchedSession);
         return false;
-    }
-
-    /// <summary>0x91 Ready：不产出事件，仅标记会话建连完成；sessionId 不一致的 Ready 忽略。</summary>
-    private void OnReadyFrame(byte[] payload)
-    {
-        var p = Deserialize(payload, RealtimeJsonContext.Default.ReadyPayload);
-        if (IsOwnSession(p.SessionId))
-        {
-            Volatile.Write(ref _ready, 1);
-        }
     }
 
     /// <summary>0x93 Caption：映射为 <see cref="RealtimeCaptionEvent"/>；phase == "final" 视为终稿。</summary>
@@ -244,149 +251,122 @@ public sealed partial class RealtimeProviderProcessHost
         PublishEvent(new RealtimeToolCallEvent(p.SessionId, call));
     }
 
-    /// <summary>0x97 Failed：映射为 <see cref="RealtimeFailedEvent"/>；不做 sessionId 校验，载荷 sessionId 缺失时回退本实例。</summary>
     private void OnFailedFrame(byte[] payload)
     {
-        var p = Deserialize(payload, RealtimeJsonContext.Default.FailedPayload);
-        var detail = WaitStderrTail();
-        var message = detail.Length > 0 ? p.Message + "｜stderr: " + detail : p.Message;
-        PublishEvent(new RealtimeFailedEvent(p.SessionId ?? sessionId,
-            p.Code.ToString(CultureInfo.InvariantCulture), message, !p.Recoverable));
+        using var document = JsonDocument.Parse(payload);
+        var root = document.RootElement;
+        // 无 ID 的进程级失败只归属这条 stdout 绑定的唯一实例。
+        string? id = FrameSessionId(root);
+        if (!string.IsNullOrEmpty(id) && !IsOwnSession(id)) return;
+        if (_phase is SessionPhase.Closing or SessionPhase.Ended) return;
+
+        var p = root.Deserialize(RealtimeJsonContext.Default.FailedPayload);
+        if (p?.Message is null) throw new JsonException("Invalid realtime failure.");
+        string code = p.Code.ToString(CultureInfo.InvariantCulture);
+        var failure = new RealtimeFailedEvent(sessionId, code, p.Message, !p.Recoverable);
+        lock (_eventGate)
+        {
+            if (_phase is SessionPhase.Closing or SessionPhase.Ended) return;
+            if (_phase == SessionPhase.Opening && CheckInterruptionUnderGate()) return;
+
+            RevokeUnderGate(new IOException($"{code}: {p.Message}"));
+            if (!eventChannel.Writer.TryWrite(failure)) _pendingFailure = failure;
+        }
     }
 
-    /// <summary>0x98 Closed：映射为 <see cref="RealtimeClosedEvent"/>；不做 sessionId 校验。</summary>
-    private void OnClosedFrame(byte[] payload)
+    private bool OnClosedFrame(byte[] payload)
     {
-        var p = Deserialize(payload, RealtimeJsonContext.Default.ClosedPayload);
-        PublishEvent(new RealtimeClosedEvent(p.SessionId, p.Reason));
+        using var document = JsonDocument.Parse(payload);
+        var root = document.RootElement;
+        if (!IsOwnSession(FrameSessionId(root))) return false;
+        var p = root.Deserialize(RealtimeJsonContext.Default.ClosedPayload);
+        if (p?.Reason is null) throw new JsonException("Invalid realtime close reason.");
+
+        lock (_eventGate)
+        {
+            if (_phase == SessionPhase.Ended) return true;
+            ProviderInputDropped = root.TryGetProperty("inputDropped", out _) ? p.InputDropped : null;
+            ProviderOutputDropped = root.TryGetProperty("outputDropped", out _) ? p.OutputDropped : null;
+            SealEventsUnderGate(new IOException($"Closed before Ready: {p.Reason}"),
+                new RealtimeClosedEvent(sessionId, p.Reason));
+            return true;
+        }
     }
 
-    /// <summary>持续读取子进程 stderr，只保留末尾若干字符供关闭原因诊断；不写日志、不抛异常。</summary>
-    private async Task DrainStderrAsync(Process target)
+    // 单独排空 stderr 防止管道反压；永远不把诊断流拼入协议错误或启动结果。
+    private static async Task DrainStderrAsync(Process target, CancellationToken ct)
     {
         try
         {
-            var buf = new byte[1024];
-            while (true)
-            {
-                var read = await target.StandardError.BaseStream.ReadAsync(buf).ConfigureAwait(false);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                var text = System.Text.Encoding.UTF8.GetString(buf, 0, read);
-                lock (_stderrGate)
-                {
-                    _stderrTail.Append(text);
-                    if (_stderrTail.Length > StderrTailMax)
-                    {
-                        _stderrTail.Remove(0, _stderrTail.Length - StderrTailMax);
-                    }
-                }
-            }
+            await target.StandardError.BaseStream.CopyToAsync(Stream.Null, ct).ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException)
         {
-            // 诊断通道失败不影响会话。
+            // 诊断流随进程或会话结束，不能影响 stdout 的结算。
         }
-    }
-
-    private string WaitStderrTail()
-    {
-        // stderr 独立于 stdout，失败原因可能晚于 Failed 帧到达。
-        Thread.Sleep(400);
-        return StderrTail();
-    }
-
-    private string StderrTail()
-    {
-        lock (_stderrGate)
-        {
-            return _stderrTail.ToString().Trim();
-        }
-    }
-
-    /// <summary>把「stdout 提前结束」翻译成带退出码与 stderr 尾部的关闭原因，便于上层日志定位。</summary>
-    private string DescribeEof()
-    {
-        var tail = StderrTail();
-        var code = -1;
-        try
-        {
-            code = process?.HasExited == true ? process.ExitCode : -1;
-        }
-        catch (Exception)
-        {
-            // 进程句柄已释放：按未知退出码处理。
-        }
-
-        if (code == 0 && tail.Length == 0)
-        {
-            return "eof";
-        }
-
-        var summary = "eof(exit=" + code + (tail.Length > 0 ? ", stderr=" + tail : string.Empty) + ")";
-        return summary.Length > 600 ? summary[..600] : summary;
     }
 
     private partial ValueTask DisposeCoreAsync()
     {
-        Task revocation;
         lock (_eventGate)
         {
-            if (_disposed)
-            {
-                return ValueTask.CompletedTask;
-            }
-
+            if (_disposed) return ValueTask.CompletedTask;
             _disposed = true;
-            revocation = SealEventsUnderGate(overloaded: false);
+            if (_phase == SessionPhase.New) _pumpsRegistered.TrySetResult();
+            SealEventsUnderGate(new ObjectDisposedException(nameof(RealtimeProviderProcessHost)));
+            CancelHangUpWriteUnderGate();
+            StopTransportUnderGate();
         }
 
-        // 首次释放也可能由撤权回调同步等待。立即停进程，回调和泵的收尾不进入释放的等待链。
-        var target = process;
-        StopProvider(target);
-        _ = ObserveAsync(FinishDisposalAsync(target, revocation));
+        // 第一次释放也可能来自撤权回调，不让回调、卡写或进程回收进入调用方的等待链。
+        _ = ObserveAsync(FinishDisposalAsync());
         return ValueTask.CompletedTask;
     }
 
-    private async Task FinishDisposalAsync(Process? stopped, Task revocation)
+    private void StopTransportUnderGate()
     {
-        // 越过在途 StartAsync，确保泵已登记；补停撤权时尚未发布的进程和生命周期令牌。
-        await stateLock.WaitAsync().ConfigureAwait(false);
-        stateLock.Release();
-        if (process != stopped)
+        _stopTransport ??= Task.Run(async () =>
         {
-            StopProvider(process);
-        }
+            // 进程创建不持锁；释放与之并发时也必须回收刚发布的进程。
+            await _pumpsRegistered.Task.ConfigureAwait(false);
+            if (process is { } target)
+            {
+                StopProvider(target);
+            }
+            else
+            {
+                try
+                {
+                    _stdin?.Dispose();
+                }
+                finally
+                {
+                    _stdout?.Dispose();
+                }
+            }
+        });
+    }
 
-        var cancellation = lifetimeCts?.CancelAsync() ?? Task.CompletedTask;
-        await ObserveAsync(revocation, cancellation, readLoop, writeLoop).ConfigureAwait(false);
-        // 打断绕过写泵。两个信号量只用异步互斥，未创建等待句柄，随宿主回收以免与迟到的 Wait/Release 竞争。
+    private async Task FinishDisposalAsync()
+    {
+        await ObserveAsync(_stopTransport!).ConfigureAwait(false);
+        await ObserveAsync(_revocation, readLoop, writeLoop, _stderrLoop).ConfigureAwait(false);
+        // 打断绕过写泵，等最后一个写锁使用者退出后再释放资源。
         await stdinWriteLock.WaitAsync().ConfigureAwait(false);
         stdinWriteLock.Release();
-        lifetimeCts?.Dispose();
-        lifetimeCts = null;
+        lifetimeCts.Dispose();
         _business.Source.Dispose();
+        _hangUpWrites?.Dispose();
         process?.Dispose();
         process = null;
     }
 
-    private static void StopProvider(Process? target)
+    private static void StopProvider(Process target)
     {
+        // 阻塞写期间关闭 StreamWriter 可能再次刷新，先断开对端。
         try
         {
-            target?.StandardInput.Close();
-        }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
-        {
-            // stdin 已关闭或进程已退出。
-        }
-
-        try
-        {
-            if (target is { HasExited: false })
+            if (!target.HasExited)
             {
                 target.Kill(entireProcessTree: true);
             }
@@ -394,6 +374,15 @@ public sealed partial class RealtimeProviderProcessHost
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
         {
             // 进程已退出或无法终止。
+        }
+
+        try
+        {
+            target.StandardInput.Close();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            // stdin 已关闭或进程已退出。
         }
     }
 }

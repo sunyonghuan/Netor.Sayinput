@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text.Json;
-using Netor.Sayinput.Domain.Realtime;
 using System.Threading.Channels;
+using Netor.Sayinput.Domain.Realtime;
 
 namespace Netor.Sayinput.Infrastructure.Realtime;
 
@@ -10,8 +10,7 @@ namespace Netor.Sayinput.Infrastructure.Realtime;
 /// <para>
 /// 线程模型：<see cref="EnqueueInput"/> 由采集线程调用，只做 PCM16 转换、定长分帧与非阻塞入队；
 /// <see cref="WriteLoopAsync"/> 优先写控制帧，打断帧绕过队列直写。
-/// 所有已编码整帧经 <see cref="WriteFrameAsync"/> 写入，与主文件 <c>SendControlFrameAsync</c> 共用
-/// <c>stdinWriteLock</c>，保证帧不交错。
+/// Open、写泵和打断共用 <c>stdinWriteLock</c>，保证整帧不交错。
 /// </para>
 /// </summary>
 public sealed partial class RealtimeProviderProcessHost
@@ -51,6 +50,7 @@ public sealed partial class RealtimeProviderProcessHost
     private long droppedInput;
 
     private bool CanAcceptInput => _inputPhase != InputPhase.Stopped && IsStarted &&
+        (Direction is AssistantAudioDirection.Input or AssistantAudioDirection.Duplex) &&
         !BusinessRevoked.IsCancellationRequested && WriteFailureCount == 0;
 
     /// <summary>因队满或停送而丢弃的完整输入帧数（含已出队但尚未进入写入的帧）。</summary>
@@ -156,11 +156,11 @@ public sealed partial class RealtimeProviderProcessHost
     {
         lock (_eventGate)
         {
-            return IsStarted && _revocation is null ? EnqueueControlUnderGate(frame) : ControlAdmission.Stopped;
+            return IsStarted ? EnqueueControlUnderGate(frame) : ControlAdmission.Stopped;
         }
     }
 
-    // 仅启动方可在发布 IsStarted 前补排 0x12；所有入口共用故障、容量和唤醒逻辑。
+    // Opening 可补排 0x12 和收尾 0x15；所有入口共用故障、容量和唤醒逻辑。
     private ControlAdmission EnqueueControlUnderGate(OutboundControlFrame frame)
     {
         // 故障封写后队列可能尚未排空，不能把拒写误判为过载。
@@ -176,7 +176,7 @@ public sealed partial class RealtimeProviderProcessHost
 
         if (!controlQueue.Writer.TryWrite(frame))
         {
-            FailOverloaded();
+            FailOverloadedUnderGate();
             return ControlAdmission.Overloaded;
         }
 
@@ -190,46 +190,27 @@ public sealed partial class RealtimeProviderProcessHost
     /// </summary>
     private partial async Task HangUpCoreAsync(CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
-        if (BusinessRevoked.IsCancellationRequested)
-        {
-            return;
-        }
-
-        using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(ct, BusinessRevoked);
-        deadlineCts.CancelAfter(TimeSpan.FromSeconds(6));
-
+        if (!BeginHangUp(ct)) return;
         try
         {
-            if (!await WaitForSessionOpenAsync(deadlineCts.Token).ConfigureAwait(false) || writeLoop.IsCompleted)
+            if (!await WaitForSessionOpenAsync(ct).ConfigureAwait(false)) return;
+            var pending = new OutboundControlFrame(EncodeClose("hangUp"));
+            if (!TryQueueHangUp(pending, ct)) return;
+
+            // 封口单独唤醒挂断，不依赖写泵退出或任何取消回调返回。
+            var written = pending.Completion.Task;
+            var first = await Task.WhenAny(written, _sessionEnded.Task).WaitAsync(ct).ConfigureAwait(false);
+            if (first == written && await written.ConfigureAwait(false))
             {
-                return;
+                // 写出后打断直写仍可能断管，沿用写泵退出即返回的约定。
+                await Task.WhenAny(writeLoop, _sessionEnded.Task).WaitAsync(ct).ConfigureAwait(false);
             }
 
-            var payload = new SessionClosePayload { SessionId = sessionId, Reason = "hangUp" };
-            var json = JsonSerializer.SerializeToUtf8Bytes(payload, RealtimeJsonContext.Default.SessionClosePayload);
-            var pending = new OutboundControlFrame(RealtimeFrameCodec.Encode(RealtimeFrameType.SessionClose, json));
             ct.ThrowIfCancellationRequested();
-            if (EnqueueControl(pending) != ControlAdmission.Enqueued)
-            {
-                return;
-            }
-
-            var written = await pending.Completion.Task.WaitAsync(deadlineCts.Token).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-            if (!written)
-            {
-                return;
-            }
-
-            // SessionClose 已写出后，打断直写仍可能断管；此时不必等活跃的读端关闭。
-            var ended = await Task.WhenAny(readLoop, writeLoop).WaitAsync(deadlineCts.Token).ConfigureAwait(false);
-            await ended.ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (deadlineCts.IsCancellationRequested && !ct.IsCancellationRequested)
+        finally
         {
-            // 预算耗尽或宿主撤权均正常收尾；调用方取消向外传播。
-            return;
+            EndHangUpWait(ct);
         }
     }
 
@@ -260,7 +241,7 @@ public sealed partial class RealtimeProviderProcessHost
             {
                 if (controlQueue.Reader.TryRead(out pending))
                 {
-                    await WriteFrameAsync(pending.Bytes, ct).ConfigureAwait(false);
+                    await WriteQueuedControlAsync(pending.Bytes).ConfigureAwait(false);
                     pending.Completion.TrySetResult(true);
                     pending = null;
                     continue;
@@ -268,7 +249,7 @@ public sealed partial class RealtimeProviderProcessHost
 
                 if (TakeInputFrame() is { } frame)
                 {
-                    await WriteFrameAsync(frame, ct).ConfigureAwait(false);
+                    await WriteFrameAsync(frame, BusinessRevoked).ConfigureAwait(false);
                     continue;
                 }
 
@@ -279,7 +260,7 @@ public sealed partial class RealtimeProviderProcessHost
         {
             // 生命周期结束：正常退出。
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        catch (Exception) when (WriteFailureCount != 0)
         {
             // WriteFrameAsync 已在释放写锁前封写；仅由写泵在 finally 结清在途及排队帧。
             return;
@@ -300,20 +281,14 @@ public sealed partial class RealtimeProviderProcessHost
         }
     }
 
-    /// <summary>
-    /// 把一个已编码的完整帧写入 Provider stdin 并刷新；与 <c>SendControlFrameAsync</c> 共用
-    /// <c>stdinWriteLock</c>，保证帧内容不交错。
-    /// </summary>
-    /// <param name="frame">含 5 字节帧头的完整帧。</param>
-    /// <param name="ct">取消令牌。</param>
-    private async Task WriteFrameAsync(byte[] frame, CancellationToken ct)
+    private async Task WriteFrameAsync(byte[] frame, CancellationToken ct, bool closing = false)
     {
         await stdinWriteLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             // 已出队的帧仍可能在等写锁，取得写锁后重新检查权限。
             ct.ThrowIfCancellationRequested();
-            BusinessRevoked.ThrowIfCancellationRequested();
+            if (!closing) BusinessRevoked.ThrowIfCancellationRequested();
             if (WriteFailureCount != 0)
             {
                 throw new IOException($"实时会话 {sessionId} 写入通道已关闭");
@@ -324,19 +299,22 @@ public sealed partial class RealtimeProviderProcessHost
                 return;
             }
 
+            if (closing || frame[0] == RealtimeFrameType.SessionClose)
+            {
+                ct = BeginCloseWrite(closing, ct);
+            }
+
             if (FrameWriteOverride is { } writeFrame)
             {
-                await writeFrame(frame, ct).ConfigureAwait(false);
+                await StartFlushAsync(frame, ct, writeFrame).ConfigureAwait(false);
                 return;
             }
 
-            var target = process ?? throw new InvalidOperationException($"实时会话 {sessionId} 尚未启动 Provider 进程");
-            await target.StandardInput.BaseStream.WriteAsync(frame, ct).ConfigureAwait(false);
-            await target.StandardInput.BaseStream.FlushAsync(ct).ConfigureAwait(false);
+            await WriteToStdinAsync(frame, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            SealFailedWriter();
+            SealFailedWriter(ex);
             throw;
         }
         finally
@@ -345,14 +323,21 @@ public sealed partial class RealtimeProviderProcessHost
         }
     }
 
-    // 持有写锁时与控制帧入队互斥。只封 stdin，不撤销业务令牌或停止 stdout。
-    private void SealFailedWriter()
+    // 启动期写错必须唤醒调用方；活动期沿用只封 stdin、保留字幕读端的约定。
+    private void SealFailedWriter(Exception cause, bool open = false)
     {
         lock (_eventGate)
         {
+            // 终帧或 Failed 可能早于 Open 写入的取消续体，不让它覆盖首因或中断读端收尾。
+            if (open && _phase is (SessionPhase.Closing or SessionPhase.Ended)) return;
             if (Interlocked.CompareExchange(ref writeFailureCount, 1, 0) != 0)
             {
                 return;
+            }
+
+            if (open || _phase == SessionPhase.Opening || _stoppedClose is not null)
+            {
+                SealEventsUnderGate(cause, abort: true);
             }
 
             controlQueue.Writer.TryComplete();

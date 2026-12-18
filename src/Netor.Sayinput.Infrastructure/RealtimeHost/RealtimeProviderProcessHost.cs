@@ -11,12 +11,7 @@ namespace Netor.Sayinput.Infrastructure.Realtime;
 /// 实时会话的 Provider 适配子进程宿主（9c 批次 B4 主文件；助理模式实时双工方案 §3.2；realtime 双工协议 v1）。
 /// <para>
 /// 一个实例对应一个 sessionId：以 <c>serve --config &lt;config.json&gt;</c> 启动 <c>speechs/&lt;id&gt;/</c> 下的入口可执行文件，
-/// 通过 stdin / stdout 收发二进制帧。本文件负责生命周期与 SessionOpen；
-/// 写循环、读循环、打断、挂断与释放在分部文件（.Write.cs / .Read.cs）中实现。
-/// </para>
-/// <para>
-/// 线程模型：<see cref="PushInput"/> 只做非阻塞入队；stdin 写入由写循环独占，控制帧经
-/// <see cref="SendControlFrameAsync"/> 串行化后写入，防止与音频帧交错。
+/// 通过 stdin / stdout 收发二进制帧。单实例只交写一次 Open，重试必须换实例和 sessionId。
 /// </para>
 /// </summary>
 public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationSession, ISupportsToolResult
@@ -32,17 +27,14 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
     private readonly string entryPath;
     private readonly string configPath;
     private readonly SemaphoreSlim stdinWriteLock = new(1, 1);
-    private readonly SemaphoreSlim stateLock = new(1, 1);
+    private readonly CancellationTokenSource lifetimeCts = new();
+    private readonly TaskCompletionSource _pumpsRegistered = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Process? process;
+    private Stream? _stdin;
+    private Stream? _stdout;
     private Task writeLoop = Task.CompletedTask;
     private Task readLoop = Task.CompletedTask;
-    private CancellationTokenSource? lifetimeCts;
-    private int _started;
-
-    // 子进程 stderr 尾部：协议错误时它直接退出码 3 且不发 Failed/Closed，真实原因只在这里。
-    private readonly System.Text.StringBuilder _stderrTail = new();
-    private readonly object _stderrGate = new();
-    private const int StderrTailMax = 512;
+    private Task _stderrLoop = Task.CompletedTask;
 
     /// <summary>内部构造：由 <see cref="Factory"/> 解析入口与配置路径后调用。</summary>
     internal RealtimeProviderProcessHost(
@@ -61,130 +53,139 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
             _ => Interlocked.Increment(ref droppedInput));
     }
 
-    /// <inheritdoc />
-    public bool IsStarted => Volatile.Read(ref _started) != 0;
+    // 仅替换进程的两条流和单调时钟；流的所有权交给宿主，握手、编解码和读写泵不变。
+    internal RealtimeProviderProcessHost(
+        string sessionId, string providerId, Stream stdout, Stream stdin, TimeProvider? timeProvider = null)
+        : this(sessionId, providerId, string.Empty, string.Empty)
+    {
+        _stdout = stdout ?? throw new ArgumentNullException(nameof(stdout));
+        _stdin = stdin ?? throw new ArgumentNullException(nameof(stdin));
+        _clock = timeProvider ?? TimeProvider.System;
+    }
 
     /// <inheritdoc />
-    public AssistantAudioDirection Direction => AssistantAudioDirection.Duplex;
+    public bool IsStarted => _phase == SessionPhase.Active;
 
-
+    /// <inheritdoc />
+    public AssistantAudioDirection Direction => _direction;
 
     /// <inheritdoc />
     public async Task StartAsync(RealtimeSessionOptions options, CancellationToken ct)
     {
-        // 1. 重复启动属于调用方错误。
-        if (IsStarted)
-        {
-            throw new InvalidOperationException($"实时会话 {sessionId} 已启动");
-        }
-
-        // 2. 参数校验：providerId 必须与本实例一致；挂断超时必须为正。
         ArgumentNullException.ThrowIfNull(options);
         if (!string.Equals(options.ProviderId, providerId, StringComparison.Ordinal))
         {
-            throw new ArgumentException(
-                $"options.ProviderId「{options.ProviderId}」与宿主的 providerId「{providerId}」不一致", nameof(options));
+            throw new ArgumentException("Provider id does not match the host.", nameof(options));
         }
 
         if (options.HangUpTimeout <= TimeSpan.Zero)
         {
-            throw new ArgumentException("HangUpTimeout 必须大于 0", nameof(options));
+            throw new ArgumentException("HangUpTimeout must be positive.", nameof(options));
         }
 
-        await stateLock.WaitAsync(ct).ConfigureAwait(false);
+        lock (_eventGate)
+        {
+            if (_phase != SessionPhase.New)
+            {
+                throw new InvalidOperationException("A realtime host can only start once.");
+            }
+
+            _phase = SessionPhase.Preparing;
+            _startToken = ct;
+            _outputEnabled = options.OutputEnabled;
+        }
+
+        using var registration = ct.UnsafeRegister(static state =>
+            ((RealtimeProviderProcessHost)state!).CheckOpening(), this);
         try
         {
-            if (IsStarted)
+            if (_phase == SessionPhase.Preparing)
             {
-                throw new InvalidOperationException($"实时会话 {sessionId} 已启动");
-            }
-
-            // 3. 构造子进程启动信息。
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = entryPath,
-                WorkingDirectory = Path.GetDirectoryName(entryPath)!,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-
-            // 4. 参数：serve --config <config.json>
-            startInfo.ArgumentList.Add("serve");
-            startInfo.ArgumentList.Add("--config");
-            startInfo.ArgumentList.Add(configPath);
-
-            // 5. 启动子进程与读循环。
-            lock (_eventGate)
-            {
-                ThrowIfSessionEndedUnderGate();
-            }
-
-            var started = new Process { StartInfo = startInfo };
-            if (!started.Start())
-            {
-                throw new InvalidOperationException($"无法启动供应商进程：{entryPath}");
-            }
-
-            process = started;
-            lifetimeCts = new CancellationTokenSource();
-            _ = Task.Run(() => DrainStderrAsync(started), CancellationToken.None);
-            readLoop = ReadLoopAsync(lifetimeCts.Token);
-
-            // 6. 组装 SessionOpen 载荷。
-            var tools = new List<RealtimeToolPayload>(options.Tools.Count);
-            foreach (var tool in options.Tools)
-            {
-                tools.Add(new RealtimeToolPayload
+                byte[] open = EncodeOpen(options);
+                if (_stdout is null && _phase == SessionPhase.Preparing)
                 {
-                    Name = tool.Name,
-                    Description = tool.Description,
-                    Parameters = ParseParameters(tool.ParametersJson, tool.Name),
-                });
-            }
-
-            var payload = new SessionOpenPayload
-            {
-                ProtocolVersion = RealtimeFrameType.ProtocolVersion,
-                SessionId = sessionId,
-                VoiceId = string.IsNullOrEmpty(options.VoiceId) ? null : options.VoiceId,
-                OutputEnabled = options.OutputEnabled,
-                Instructions = null,
-                Tools = tools,
-            };
-            var payloadJson = JsonSerializer.SerializeToUtf8Bytes(payload, RealtimeJsonContext.Default.SessionOpenPayload);
-
-            // 7. 发送 SessionOpen（0x10）。
-            await SendControlFrameAsync(RealtimeFrameType.SessionOpen, payloadJson, ct).ConfigureAwait(false);
-
-            // 8. 0x10 刷新成功后才启动写泵。登记写泵、补排停送与开放控制入口共用一个临界区。
-            var writer = WriteLoopAsync(lifetimeCts.Token);
-            lock (_eventGate)
-            {
-                writeLoop = writer;
-                ThrowIfSessionEndedUnderGate();
-                if (_inputPhase == InputPhase.Stopped && EnqueueInputStoppedUnderGate() != ControlAdmission.Enqueued)
-                {
-                    throw new IOException($"实时会话 {sessionId} 无法排入输入关闭通知");
+                    StartProvider();
                 }
 
-                Volatile.Write(ref _started, 1);
+                BeginOpening(open);
+            }
+        }
+        catch (Exception ex)
+        {
+            lock (_eventGate)
+            {
+                SealEventsUnderGate(ex, abort: true);
             }
         }
         finally
         {
-            stateLock.Release();
+            _pumpsRegistered.TrySetResult();
+        }
+
+        // 启动结果只由裁决者设置。续体可能晚于 Closed，不能在此重新发布活动状态。
+        try
+        {
+            await _opening.Task.ConfigureAwait(false);
+        }
+        finally
+        {
+            _openingTimer?.Dispose();
         }
     }
 
-    private void ThrowIfSessionEndedUnderGate()
+    private void StartProvider()
     {
-        if (_disposed || _revocation is not null || BusinessRevoked.IsCancellationRequested)
+        var startInfo = new ProcessStartInfo
         {
-            throw new InvalidOperationException($"实时会话 {sessionId} 已结束");
+            FileName = entryPath,
+            WorkingDirectory = Path.GetDirectoryName(entryPath)!,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+
+        startInfo.ArgumentList.Add("serve");
+        startInfo.ArgumentList.Add("--config");
+        startInfo.ArgumentList.Add(configPath);
+
+        var started = new Process { StartInfo = startInfo };
+        process = started;
+        if (!started.Start())
+        {
+            throw new InvalidOperationException("Failed to start the realtime provider.");
         }
+
+        _stdin = started.StandardInput.BaseStream;
+        _stdout = started.StandardOutput.BaseStream;
+        _stderrLoop = Task.Run(() => DrainStderrAsync(started, lifetimeCts.Token));
+    }
+
+    private byte[] EncodeOpen(RealtimeSessionOptions options)
+    {
+        var tools = new List<RealtimeToolPayload>(options.Tools.Count);
+        foreach (var tool in options.Tools)
+        {
+            tools.Add(new RealtimeToolPayload
+            {
+                Name = tool.Name,
+                Description = tool.Description,
+                Parameters = ParseParameters(tool.ParametersJson, tool.Name),
+            });
+        }
+
+        var payload = new SessionOpenPayload
+        {
+            ProtocolVersion = RealtimeFrameType.ProtocolVersion,
+            SessionId = sessionId,
+            VoiceId = string.IsNullOrEmpty(options.VoiceId) ? null : options.VoiceId,
+            OutputEnabled = options.OutputEnabled,
+            Instructions = null,
+            Tools = tools,
+        };
+        var payloadJson = JsonSerializer.SerializeToUtf8Bytes(payload, RealtimeJsonContext.Default.SessionOpenPayload);
+        return RealtimeFrameCodec.Encode(RealtimeFrameType.SessionOpen, payloadJson);
     }
 
     /// <inheritdoc />
@@ -217,37 +218,50 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
             }
 
             Interlocked.Add(ref droppedInput, dropped);
-            if (IsStarted)
+            if (IsStarted || (_phase == SessionPhase.Opening && OpenFlushed.IsCompletedSuccessfully))
             {
-                _ = EnqueueInputStoppedUnderGate();
+                EnqueueInputStoppedUnderGate();
             }
         }
     }
 
-    private ControlAdmission EnqueueInputStoppedUnderGate()
+    private void EnqueueInputStoppedUnderGate()
     {
         var payload = new InputStatePayload { SessionId = sessionId, Enabled = false };
         var json = JsonSerializer.SerializeToUtf8Bytes(payload, RealtimeJsonContext.Default.InputStatePayload);
-        return EnqueueControlUnderGate(new OutboundControlFrame(RealtimeFrameCodec.Encode(RealtimeFrameType.InputState, json)));
+        var frame = new OutboundControlFrame(RealtimeFrameCodec.Encode(RealtimeFrameType.InputState, json));
+        if (EnqueueControlUnderGate(frame) != ControlAdmission.Enqueued && _phase == SessionPhase.Opening)
+        {
+            SealEventsUnderGate(new IOException("Cannot queue InputState."), abort: true);
+        }
     }
 
-    // 挂断只等已经在途的启动；尚未启动时立即返回 false，不能给将来的会话遗留关闭帧。
+    private byte[] EncodeClose(string reason)
+    {
+        var payload = new SessionClosePayload { SessionId = sessionId, Reason = reason };
+        var json = JsonSerializer.SerializeToUtf8Bytes(payload, RealtimeJsonContext.Default.SessionClosePayload);
+        return RealtimeFrameCodec.Encode(RealtimeFrameType.SessionClose, json);
+    }
+
+    private async Task WriteToStdinAsync(byte[] frame, CancellationToken ct)
+    {
+        var stdin = _stdin ?? throw new IOException("Realtime stdin is unavailable.");
+        await stdin.WriteAsync(frame, ct).ConfigureAwait(false);
+        await StartFlushAsync(frame, ct).ConfigureAwait(false);
+    }
+
+    // 启动前挂断不能给未来的会话遗留关闭帧。已在途时只等本次启动，不把启动错误转给挂断方。
     private async Task<bool> WaitForSessionOpenAsync(CancellationToken ct)
     {
-        if (IsStarted)
+        var phase = _phase;
+        if (phase is SessionPhase.Preparing or SessionPhase.Opening)
         {
-            return true;
-        }
-
-        await stateLock.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
+            await _opening.Task.WaitAsync(ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            ct.ThrowIfCancellationRequested();
             return IsStarted;
         }
-        finally
-        {
-            stateLock.Release();
-        }
+
+        return phase == SessionPhase.Active;
     }
 
     // 已持有 stdinWriteLock。此处放行后才算在途，绝不持 _eventGate 做 I/O。
@@ -255,7 +269,7 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
     {
         lock (_eventGate)
         {
-            if (_inputPhase != InputPhase.AwaitingWrite || _revocation is not null)
+            if (_inputPhase != InputPhase.AwaitingWrite || !CanAcceptInput)
             {
                 return false;
             }
@@ -278,32 +292,6 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
     public ValueTask DisposeAsync() => DisposeCoreAsync();
 
     /// <summary>
-    /// 向 Provider stdin 写入一个控制帧：编码后经 <see cref="stdinWriteLock"/> 串行化写入并刷新，
-    /// 防止控制帧与写循环发出的音频帧交错。
-    /// </summary>
-    /// <param name="type">帧类型（05 §4 上行号段）。</param>
-    /// <param name="payloadJsonUtf8">载荷的 UTF-8 JSON 字节。</param>
-    /// <param name="ct">取消令牌。</param>
-    private async Task SendControlFrameAsync(byte type, byte[] payloadJsonUtf8, CancellationToken ct)
-    {
-        var target = process ?? throw new InvalidOperationException($"实时会话 {sessionId} 尚未启动 Provider 进程");
-        var frame = RealtimeFrameCodec.Encode(type, payloadJsonUtf8);
-
-        await stdinWriteLock.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            // 排队等待写锁时，读端可能已经关闭或释放了本会话。
-            BusinessRevoked.ThrowIfCancellationRequested();
-            await target.StandardInput.BaseStream.WriteAsync(frame, ct).ConfigureAwait(false);
-            await target.StandardInput.BaseStream.FlushAsync(ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            stdinWriteLock.Release();
-        }
-    }
-
-    /// <summary>
     /// 把工具描述中的 JSON Schema 文本解析为 <see cref="JsonElement"/>；必须是 JSON 对象，否则视为调用方错误。
     /// </summary>
     private static JsonElement ParseParameters(string parametersJson, string toolName)
@@ -323,7 +311,6 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
         return root;
     }
 
-
     // —— 分部方法：声明在本文件，实现在 .Write.cs / .Read.cs ——
 
     /// <summary>非阻塞入队一段采集音频（由 .Write.cs 实现）。</summary>
@@ -340,6 +327,7 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
 
     /// <summary>释放进程、令牌与信号量（由 .Read.cs / .Write.cs 实现）。</summary>
     private partial ValueTask DisposeCoreAsync();
+
     /// <summary>
     /// 实时会话宿主工厂：实现 <see cref="IRealtimeConversationSessionFactory"/>，
     /// 按 providerId 从 <see cref="IProviderRegistry"/> 取描述符并解析当前平台的入口。

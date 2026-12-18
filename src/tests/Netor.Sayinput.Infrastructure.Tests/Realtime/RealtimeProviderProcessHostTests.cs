@@ -21,7 +21,78 @@ public sealed class RealtimeProviderProcessHostTests
     /// <summary>Provider 子进程上行合块参数：5 × 640 B 帧 = 3200 B，即 100 ms 音频一块。</summary>
     private const int UplinkChunkFrames = 5;
     private const int UplinkChunkBytes = 3200;
+    private const int InputQueueCapacity = 100; // 协议 05 §5，满时丢最旧并计数。
     private const int InputFrameSamples = RealtimeFrameType.InputPcmBytes / sizeof(short);
+
+    [TestMethod]
+    public async Task StartAsync_HeldHandshake_WaitsForReady()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
+        Assert.AreEqual("127.0.0.1", new Uri(fixture.UpstreamEndpoint).Host);
+        await using var host = CreateHost(fixture);
+
+        Task start = host.StartAsync(CreateOptions(fixture) with { OutputEnabled = false }, ct);
+        await HandshakeAsync(fixture, ct, beforeSessionUpdated: () =>
+        {
+            Assert.IsFalse(start.IsCompleted,
+                $"暂扣 session.updated 时 StartAsync 不应完成，实际状态 {start.Status}，IsStarted={host.IsStarted}");
+            Assert.IsFalse(host.IsStarted, "收到 Ready 前宿主不应标记为已启动");
+        });
+
+        await start.WaitAsync(StepTimeout, ct);
+        Assert.IsTrue(host.IsStarted, "收到 Ready 且 StartAsync 成功后宿主应已启动");
+    }
+
+    [TestMethod]
+    public async Task StartAsync_CanceledDuringHeldHandshake_StaysInactiveAndRejectsPcm()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
+        try
+        {
+            Assert.AreEqual("127.0.0.1", new Uri(fixture.UpstreamEndpoint).Host);
+            using var caller = new CancellationTokenSource();
+            var host = CreateHost(fixture);
+            try
+            {
+                Task start = host.StartAsync(CreateOptions(fixture) with { OutputEnabled = false }, caller.Token);
+                await ReceiveSessionUpdateAsync(fixture.Upstream, ct);
+                Assert.IsFalse(start.IsCompleted, "扣住 session.updated 时应仍在等待 Ready");
+                Assert.IsFalse(host.IsStarted, "取消前未收到 Ready，宿主不得激活");
+
+                // 挡住首个在途写入，即使写泵已取走一帧，误接收这批 PCM 也必然触发队满丢帧。
+                var pcm = new float[(InputQueueCapacity + 2) * InputFrameSamples];
+                using var gate = new FrameWriteGate();
+                host.FrameWriteOverride = gate.WriteAsync;
+                host.PushInput(pcm, 16000);
+                host.FrameWriteOverride = null;
+                Assert.AreEqual(0, gate.Attempts, "Ready 前不得写出 PCM");
+                Assert.AreEqual(0L, host.DroppedInputCount, "Ready 前不得缓存 PCM");
+
+                // 始终不回 session.updated；只取消调用方，不用它的令牌取消测试自身的等待。
+                await caller.CancelAsync().WaitAsync(StepTimeout);
+                await Assert.ThrowsAsync<OperationCanceledException>(() => start.WaitAsync(StepTimeout));
+                Assert.IsTrue(start.IsCanceled, "启动任务本身必须以取消状态结束");
+                Assert.IsFalse(host.IsStarted, "取消未就绪的启动不得激活宿主");
+                Assert.IsTrue(host.BusinessRevoked.IsCancellationRequested, "启动取消须撤销上行业务权限");
+
+                host.PushInput(pcm, 16000);
+                await Task.Run(host.StopInput, ct).WaitAsync(StepTimeout, ct);
+                Assert.AreEqual(0L, host.DroppedInputCount, "取消后不得接收 PCM，停送时也不应有积压帧");
+            }
+            finally
+            {
+                await host.DisposeAsync().AsTask().WaitAsync(StepTimeout);
+            }
+        }
+        finally
+        {
+            await fixture.DisposeAsync().AsTask().WaitAsync(StepTimeout);
+        }
+    }
 
     /// <summary>用例1：假上游握手后宿主已启动，读流不产出 Failed。</summary>
     [TestMethod]
@@ -34,9 +105,7 @@ public sealed class RealtimeProviderProcessHostTests
         {
             var host = CreateHost(fixture);
             await using var _ = host;
-            await host.StartAsync(CreateOptions(fixture), ct);
-
-            await HandshakeAsync(fixture, ct).ConfigureAwait(false);
+            await StartLocalHostAsync(host, fixture, CreateOptions(fixture), ct).ConfigureAwait(false);
 
             // Ready（0x91）不产出事件，只能从状态断言；留 1 秒观察窗口，期间不得出现 Failed。
             RealtimeEvent? evt;
@@ -66,8 +135,7 @@ public sealed class RealtimeProviderProcessHostTests
         {
             var host = CreateHost(fixture);
             await using var _ = host;
-            await host.StartAsync(CreateOptions(fixture), ct);
-            await HandshakeAsync(fixture, ct).ConfigureAwait(false);
+            await StartLocalHostAsync(host, fixture, CreateOptions(fixture), ct).ConfigureAwait(false);
 
             // 每两次 320 样本 = 640 样本 = 640 字节 PCM16，恰好一帧 InputAudio（640 B / 20 ms）。
             // Provider 子进程上行按 100 ms 合块（3200 B = 5 帧）再整块上送，故发送次数为帧数的 1/5；
@@ -116,8 +184,7 @@ public sealed class RealtimeProviderProcessHostTests
         {
             var host = CreateHost(fixture);
             await using var _ = host;
-            await host.StartAsync(CreateOptions(fixture), ct);
-            await HandshakeAsync(fixture, ct).ConfigureAwait(false);
+            await StartLocalHostAsync(host, fixture, CreateOptions(fixture), ct).ConfigureAwait(false);
 
             // 3000 次 × 320 样本 = 1500 帧，远超队列上限 100。
             // 写循环会持续消费，是否出现丢弃取决于与 stdin 写入的相对速度；
@@ -149,8 +216,7 @@ public sealed class RealtimeProviderProcessHostTests
         {
             var host = CreateHost(fixture);
             await using var _ = host;
-            await host.StartAsync(CreateOptions(fixture), ct);
-            await HandshakeAsync(fixture, ct).ConfigureAwait(false);
+            await StartLocalHostAsync(host, fixture, CreateOptions(fixture), ct).ConfigureAwait(false);
 
             // 无法经假上游构造 sessionId 不匹配的帧：Provider 下行帧的 sessionId 取自本地 SessionOpen
             //（Mapper.SessionId），不由上游报文决定，真实子进程只会产出当前会话的帧。
@@ -186,8 +252,7 @@ public sealed class RealtimeProviderProcessHostTests
         {
             var host = CreateHost(fixture);
             await using var _ = host;
-            await host.StartAsync(CreateOptions(fixture), ct).ConfigureAwait(false);
-            await HandshakeAsync(fixture, ct).ConfigureAwait(false);
+            await StartLocalHostAsync(host, fixture, CreateOptions(fixture), ct).ConfigureAwait(false);
 
             var stopwatch = Stopwatch.StartNew();
             await host.HangUpAsync(ct).ConfigureAwait(false);
@@ -215,8 +280,7 @@ public sealed class RealtimeProviderProcessHostTests
         var ct = cts.Token;
         await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
         await using var host = CreateHost(fixture);
-        await host.StartAsync(CreateOptions(fixture), ct).ConfigureAwait(false);
-        await HandshakeAsync(fixture, ct).ConfigureAwait(false);
+        await StartLocalHostAsync(host, fixture, CreateOptions(fixture), ct).ConfigureAwait(false);
 
         using var gate = new FrameWriteGate();
         host.FrameWriteOverride = gate.WriteAsync;
@@ -254,8 +318,7 @@ public sealed class RealtimeProviderProcessHostTests
         var ct = cts.Token;
         await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
         await using var host = CreateHost(fixture);
-        await host.StartAsync(CreateOptions(fixture), ct).ConfigureAwait(false);
-        await HandshakeAsync(fixture, ct).ConfigureAwait(false);
+        await StartLocalHostAsync(host, fixture, CreateOptions(fixture), ct).ConfigureAwait(false);
 
         using var gate = new FrameWriteGate();
         host.FrameWriteOverride = gate.WriteAsync;
@@ -279,8 +342,7 @@ public sealed class RealtimeProviderProcessHostTests
         var ct = cts.Token;
         await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
         await using var host = CreateHost(fixture);
-        await host.StartAsync(CreateOptions(fixture), ct).ConfigureAwait(false);
-        await HandshakeAsync(fixture, ct).ConfigureAwait(false);
+        await StartLocalHostAsync(host, fixture, CreateOptions(fixture), ct).ConfigureAwait(false);
 
         using var gate = new FrameWriteGate();
         host.FrameWriteOverride = gate.WriteAsync;
@@ -341,8 +403,7 @@ public sealed class RealtimeProviderProcessHostTests
         var ct = cts.Token;
         await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
         await using var host = CreateHost(fixture);
-        await host.StartAsync(CreateOptions(fixture), ct).ConfigureAwait(false);
-        await HandshakeAsync(fixture, ct).ConfigureAwait(false);
+        await StartLocalHostAsync(host, fixture, CreateOptions(fixture), ct).ConfigureAwait(false);
 
         // 只让打断帧失败，避免后续回送因再次命中故障注入而误通过。
         int attempts = 0;
@@ -379,7 +440,7 @@ public sealed class RealtimeProviderProcessHostTests
         var ct = timeout.Token;
         await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
         await using var host = CreateHost(fixture);
-        await StartLocalHostAsync(host, fixture, ct);
+        await StartLocalHostAsync(host, fixture, CreateOptions(fixture) with { OutputEnabled = false }, ct);
 
         using var next = new FrameWriteGate();
         var types = new List<byte>();
@@ -408,7 +469,7 @@ public sealed class RealtimeProviderProcessHostTests
         var ct = timeout.Token;
         await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
         await using var host = CreateHost(fixture);
-        await StartLocalHostAsync(host, fixture, ct);
+        await StartLocalHostAsync(host, fixture, CreateOptions(fixture) with { OutputEnabled = false }, ct);
 
         using var blocked = new FrameWriteGate();
         using var close = new FrameWriteGate();
@@ -459,10 +520,11 @@ public sealed class RealtimeProviderProcessHostTests
     }
 
     private static async Task StartLocalHostAsync(
-        RealtimeProviderProcessHost host, FakeRealtimeProviderFixture fixture, CancellationToken ct)
+        RealtimeProviderProcessHost host, FakeRealtimeProviderFixture fixture,
+        RealtimeSessionOptions options, CancellationToken ct)
     {
         Assert.AreEqual("127.0.0.1", new Uri(fixture.UpstreamEndpoint).Host);
-        Task start = host.StartAsync(CreateOptions(fixture) with { OutputEnabled = false }, ct);
+        Task start = host.StartAsync(options, ct);
         await HandshakeAsync(fixture, ct);
         await start.WaitAsync(StepTimeout, ct);
     }
@@ -470,7 +532,6 @@ public sealed class RealtimeProviderProcessHostTests
     private static async Task AssertStopWithBacklogAsync(
         RealtimeProviderProcessHost host, FrameWriteGate blocked, CancellationToken ct)
     {
-        const int InputQueueCapacity = 100; // 协议 05 §5，满时丢最旧并计数。
         host.PushInput(new float[2 * InputFrameSamples + InputFrameSamples / 2], 16000);
         Assert.AreEqual(0L, host.DroppedInputCount);
         // 同步入口也须有死锁保护；首次停送本身就必须完成隔离，不依赖重复调用。
@@ -505,10 +566,17 @@ public sealed class RealtimeProviderProcessHostTests
     /// 与假上游完成握手：Provider 发 session.update，假上游回 session.created / session.updated。
     /// 照 RealtimeSessionUpstreamTests.HandshakeAsync 的应答 JSON。
     /// </summary>
-    private static async Task HandshakeAsync(FakeRealtimeProviderFixture fixture, CancellationToken ct)
+    private static async Task HandshakeAsync(
+        FakeRealtimeProviderFixture fixture, CancellationToken ct, Action? beforeSessionUpdated = null)
     {
         FakeUpstreamServer upstream = fixture.Upstream;
+        await ReceiveSessionUpdateAsync(upstream, ct).ConfigureAwait(false);
+        beforeSessionUpdated?.Invoke();
+        await upstream.SendTextAsync("{\"type\":\"session.updated\",\"session\":{}}", ct).ConfigureAwait(false);
+    }
 
+    private static async Task ReceiveSessionUpdateAsync(FakeUpstreamServer upstream, CancellationToken ct)
+    {
         await upstream.AcceptAsync(ct).ConfigureAwait(false);
         await upstream.SendTextAsync(
             "{\"type\":\"session.created\",\"session\":{\"id\":\"up-sess-1\"}}",
@@ -523,7 +591,6 @@ public sealed class RealtimeProviderProcessHostTests
             "session.update",
             doc.RootElement.GetProperty("type").GetString(),
             "握手期间假上游应先收到 session.update");
-        await upstream.SendTextAsync("{\"type\":\"session.updated\",\"session\":{}}", ct).ConfigureAwait(false);
     }
 
     /// <summary>读取下一条事件，观察窗口内无事件时返回 null。</summary>
