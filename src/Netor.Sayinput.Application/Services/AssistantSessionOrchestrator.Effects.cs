@@ -13,31 +13,90 @@ namespace Netor.Sayinput.Application.Services;
 public sealed partial class AssistantSessionOrchestrator
 {
     /// <summary>门闩内执行「状态机转移 + 逐条副作用」的原子段；Ignored 时无任何副作用。</summary>
-    private async Task<AssistantTransitionResult> TransitionAndExecuteAsync(AssistantCallEvent evt)
+    private async Task<AssistantTransitionResult> TransitionAndExecuteAsync(
+        AssistantCallEvent evt, SessionBinding? expected = null)
     {
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            var result = _machine.Transition(evt);
-            if (!result.Accepted)
+            // 后台收尾可能与停止、重开交错，必须在门闩内核对原绑定。
+            if (expected is not null && !ReferenceEquals(expected, _session))
             {
-                _logger.LogTrace("[AssistantSession] 事件 {Event} 被状态机 Ignored（迟到或非法组合）。", evt);
-                return result;
+                return AssistantTransitionResult.Ignored;
             }
 
-            _logger.LogDebug("[AssistantSession] {Previous} → {Next}（{Event}），副作用 {EffectCount} 条。",
-                result.Previous, result.Next, evt, result.Effects.Count);
-            foreach (var effect in result.Effects)
-            {
-                await ExecuteEffectAsync(effect).ConfigureAwait(false);
-            }
-
-            return result;
+            return await TransitionUnderGateAsync(evt).ConfigureAwait(false);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    // 与释放副作用串行，避免建连成功与首批事件触发的停采相互覆盖。
+    internal async Task<bool> TryAttachInputAsync(IRealtimeConversationSession session, Func<Task> attach)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!ReferenceEquals(_session?.Instance, session) ||
+                _machine.Current is not (AssistantCallState.Active or AssistantCallState.Interrupting))
+            {
+                return false;
+            }
+
+            await attach().ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    // 过载是宿主在终稿之后交付的本地终结信号，不请求挂断，也不等待 IPC Closed 或读取任务。
+    private async Task CloseOverloadedAsync(SessionBinding? source, string sessionId)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (source is null || !ReferenceEquals(_session, source) ||
+                !string.Equals(source.Id, sessionId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            // 两次裁决不能被 Failed 态重开穿插。HangingUp 收到 CallFailed 已直接释放。
+            _logger.LogWarning("[AssistantSession] {SessionId}: {Code}", sessionId, OverloadedCode);
+            await TransitionUnderGateAsync(new CallFailed(sessionId, OverloadedCode)).ConfigureAwait(false);
+            if (_machine.Current == AssistantCallState.Failed)
+            {
+                await TransitionUnderGateAsync(new CallClosed(sessionId)).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<AssistantTransitionResult> TransitionUnderGateAsync(AssistantCallEvent evt)
+    {
+        var result = _machine.Transition(evt);
+        if (!result.Accepted)
+        {
+            _logger.LogTrace("[AssistantSession] 事件 {Event} 被状态机 Ignored（迟到或非法组合）。", evt);
+            return result;
+        }
+
+        _logger.LogDebug("[AssistantSession] {Previous} → {Next}（{Event}），副作用 {EffectCount} 条。",
+            result.Previous, result.Next, evt, result.Effects.Count);
+        foreach (var effect in result.Effects)
+        {
+            await ExecuteEffectAsync(effect).ConfigureAwait(false);
+        }
+
+        return result;
     }
 
     /// <summary>副作用执行器（4c 裁定 3）：下行播放归 Provider（步骤 7/8），主程序无播放实体；本轮记日志留接缝。</summary>
@@ -102,9 +161,10 @@ public sealed partial class AssistantSessionOrchestrator
         var session = Interlocked.Exchange(ref _session, null);
         if (session is not null)
         {
+            _dispatcher.DeactivateSession(session.Id);
             try
             {
-                await session.DisposeAsync().ConfigureAwait(false);
+                await session.Instance.DisposeAsync().ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -151,116 +211,174 @@ public sealed partial class AssistantSessionOrchestrator
         }
     }
 
-    /// <summary>
-    /// 工具调用路径（门闩外）：交调度器执行（门控 / 去重 / 超时），结果映射回
-    /// <see cref="AssistantToolResult"/> 绑定原 SessionId/CallId 后经回调回送；无回调则丢弃并记日志。
-    /// </summary>
-    private async Task HandleToolCallAsync(RealtimeToolCallEvent evt, CancellationToken ct)
+    // 撤权只取消本次工具。未配合取消的异步操作不能堵住后续终稿和过载末帧。
+    private async Task HandleToolCallAsync(RealtimeToolCallEvent evt, SessionBinding? source, CancellationToken ct)
     {
-        var call = evt.Call;
-        var result = await _dispatcher.DispatchAsync(call, ct).ConfigureAwait(false);
-        if (!string.Equals(evt.SessionId, _machine.ActiveSessionId, StringComparison.Ordinal))
+        if (source is null || source.BusinessRevoked.IsCancellationRequested ||
+            !string.Equals(evt.SessionId, source.Id, StringComparison.Ordinal) ||
+            !string.Equals(evt.Call.SessionId, source.Id, StringComparison.Ordinal))
         {
-            // 过期会话的调用被调度器拒绝；其失败结果也不得回送（AssistantToolResult 文档：会话关闭后不得回送）。
-            _logger.LogDebug("[AssistantSession] 丢弃过期会话 {SessionId} 的工具 {Name}（CallId={CallId}）结果。", evt.SessionId, call.Name, call.CallId);
             return;
         }
-        var mapped = new AssistantToolResult(evt.SessionId, call.ResponseId, call.CallId, result.Success, result.ResultJson, result.Error);
-        if (_onToolResult is null)
+
+        using var tools = ct == source.Lifetime
+            ? CancellationTokenSource.CreateLinkedTokenSource(ct, source.BusinessRevoked)
+            : CancellationTokenSource.CreateLinkedTokenSource(ct, source.Lifetime, source.BusinessRevoked);
+        var call = evt.Call;
+        var pending = string.Equals(call.Name, _hangUpTool.Descriptor.Name, StringComparison.Ordinal)
+            ? new HangUpCall(new AssistantHangUpRequested(source.Id, call.ResponseId, call.CallId))
+            : null;
+        if (pending is not null && !source.HangUpCalls.TryAdd(pending.Key, pending))
         {
-            _logger.LogDebug("[AssistantSession] 工具 {Name}（CallId={CallId}）结果无回送接缝，丢弃。", call.Name, call.CallId);
             return;
         }
 
         try
         {
-            await _onToolResult(mapped).ConfigureAwait(false);
+            await DispatchAndReplyAsync(source, call, pending, tools.Token).WaitAsync(tools.Token).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (tools.IsCancellationRequested)
         {
-            // 回送失败不应使会话失败（Provider 回送接缝归步骤 6/7），只记错误。
-            _logger.LogError(ex, "[AssistantSession] 工具 {Name}（CallId={CallId}）结果回送回调异常。", call.Name, call.CallId);
+            // 工具取消不是事件流取消；继续消费已接纳的字幕和终结信号。
+        }
+        finally
+        {
+            // 包括回送失败、无回送口及不配合取消的回送；撤权后不再等它完成。
+            if (pending is not null)
+            {
+                source.HangUpCalls.TryRemove(pending.Key, out _);
+                pending.ReplyFinished.TrySetResult();
+            }
         }
     }
 
-    /// <summary>挂断信号消费核心：转移接受后才调 HangUpAsync；Ignored 直接返回不重复关闭。</summary>
+    private bool CanUseTools(SessionBinding source, CancellationToken ct, bool approvedHangUp = false)
+    {
+        var state = _machine.Current;
+        bool allowed = state is AssistantCallState.Active or AssistantCallState.Interrupting ||
+            (state == AssistantCallState.HangingUp && approvedHangUp);
+        return allowed && ReferenceEquals(source, Volatile.Read(ref _session)) &&
+            string.Equals(source.Id, _machine.ActiveSessionId, StringComparison.Ordinal) &&
+            !ct.IsCancellationRequested && !source.BusinessRevoked.IsCancellationRequested;
+    }
+
+    private async Task DispatchAndReplyAsync(
+        SessionBinding source, AssistantToolCall call, HangUpCall? pending, CancellationToken ct)
+    {
+        var onToolResult = _onToolResult;
+        if (!CanUseTools(source, ct))
+        {
+            return;
+        }
+
+        var result = await _dispatcher.DispatchAsync(call, ct).ConfigureAwait(false);
+        var mapped = new AssistantToolResult(source.Id, call.ResponseId, call.CallId, result.Success, result.ResultJson, result.Error);
+        // 同步信号只登记状态裁决。此处只等裁决释放门闩，不等收尾任务或 Closed。
+        bool approved = pending?.Approval is { } approval && (await approval.ConfigureAwait(false)).Accepted;
+        if (!CanUseTools(source, ct, approved))
+        {
+            return;
+        }
+
+        try
+        {
+            if (onToolResult is not null)
+            {
+                await onToolResult(mapped).ConfigureAwait(false);
+            }
+            else if (source.Instance is ISupportsToolResult sink)
+            {
+                await sink.SendToolResultAsync(mapped, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // 宿主已撤权或会话已释放，不重试回送。
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[AssistantSession] Tool result failed: {Name}, {CallId}", call.Name, call.CallId);
+        }
+    }
+
+    // HangUpTool 在 DispatchAsync 返回前同步调用此入口。先找到原调用，再让回调立即返回；
+    // 只有后台收尾等 ReplyFinished，读取循环才能继续派发结果及消费 Closed。
     private async Task HandleHangUpCoreAsync(AssistantHangUpRequested signal)
     {
+        var source = Volatile.Read(ref _session);
+        if (source is null || !string.Equals(source.Id, signal.SessionId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(source.Lifetime);
+        budget.CancelAfter(_hangUpTimeout > TimeSpan.Zero ? _hangUpTimeout : TimeSpan.Zero);
+        var ct = budget.Token;
         try
         {
-            var result = await TransitionAndExecuteAsync(new HangUpRequested(signal.SessionId)).ConfigureAwait(false);
-            if (!result.Accepted)
+            source.HangUpCalls.TryGetValue(signal, out var pending);
+            var approval = TransitionAndExecuteAsync(new HangUpRequested(source.Id), source);
+            if (pending is not null)
+            {
+                pending.Approval ??= approval;
+            }
+
+            if (!(await approval.ConfigureAwait(false)).Accepted)
             {
                 return;
             }
 
-            var session = Volatile.Read(ref _session);
-            if (session is null)
+            if (pending is not null)
             {
-                await StopAsync().ConfigureAwait(false);
-                return;
+                await pending.ReplyFinished.Task.WaitAsync(ct).ConfigureAwait(false);
             }
 
-            _ = HangUpCoreAsync(session, _cts.Token);
+            ct.ThrowIfCancellationRequested();
+            // 过载撤权时留给读端排空终稿和本地终结；不再向故障宿主发送关闭帧。
+            if (!source.BusinessRevoked.IsCancellationRequested)
+            {
+                var close = source.Instance.HangUpAsync(ct);
+                try
+                {
+                    await close.WaitAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    // 宿主可能忽略取消，观察迟到异常但不能延长预算。
+                    _ = close.ContinueWith(
+                        t => _logger.LogError(t.Exception, "[AssistantSession] Late hang-up failure."),
+                        CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                    throw;
+                }
+            }
+
+            // CallClosed 释放原会话时取消 Lifetime；回送、挂断和此处共用同一个计时器。
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (source.Lifetime.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("[AssistantSession] Hang-up deadline reached: {Timeout}", _hangUpTimeout);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[AssistantSession] 挂断信号处理异常（SessionId={SessionId}）。", signal.SessionId);
+            _logger.LogError(ex, "[AssistantSession] Hang-up failed: {SessionId}", source.Id);
         }
-    }
 
-    /// <summary>
-    /// 挂断收尾：HangUpAsync 与「等事件循环送达 CallClosed（回 Idle）」共用 hangUpTimeout deadline；
-    /// HangUpAsync 在期限内未返回、完成后超时未回 Idle 或异常，均 StopAsync 强制释放。
-    /// 取消（会话已释放）视为正常退出。
-    /// </summary>
-    private async Task HangUpCoreAsync(IRealtimeConversationSession session, CancellationToken ct)
-    {
+        // 强制收尾不能调用不带代次的 StopAsync，也不等待事件读取任务。
         try
         {
-            var deadline = Environment.TickCount64 + (long)_hangUpTimeout.TotalMilliseconds;
-            var hangUpTask = session.HangUpAsync(ct);
-            var remainingMs = (int)Math.Max(0, deadline - Environment.TickCount64);
-            var winner = await Task.WhenAny(hangUpTask, Task.Delay(remainingMs, ct)).ConfigureAwait(false);
-            if (winner != hangUpTask)
+            if (!source.Lifetime.IsCancellationRequested)
             {
-                // 会话已释放（CTS 取消）：视为正常退出，不再强制停止。
-                ct.ThrowIfCancellationRequested();
-
-                // HangUpAsync 超期未返回：不 await 未完成任务，挂 continuation 观察异常只记日志，
-                // 避免未观察异常；随后强制停止（StopAsync 幂等，释放时取消 CTS 终止挂起的收尾）。
-                _ = hangUpTask.ContinueWith(
-                    t => _logger.LogError(t.Exception, "[AssistantSession] 超期未返回的 HangUpAsync 最终抛出异常，已忽略。"),
-                    CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default);
-                _logger.LogWarning("[AssistantSession] 挂断收尾超过 {Timeout}，强制停止。", _hangUpTimeout);
-                await StopAsync().ConfigureAwait(false);
-                return;
+                await TransitionAndExecuteAsync(new CallClosed(source.Id), source).ConfigureAwait(false);
             }
-
-            // 已完成：await 传播异常（若有），走下方 catch → StopAsync。
-            await hangUpTask.ConfigureAwait(false);
-
-            while (_machine.Current != AssistantCallState.Idle && Environment.TickCount64 < deadline)
-            {
-                await Task.Delay(50, ct).ConfigureAwait(false);
-            }
-
-            if (_machine.Current != AssistantCallState.Idle)
-            {
-                _logger.LogWarning("[AssistantSession] 挂断收尾超过 {Timeout} 未收到 CallClosed，强制停止。", _hangUpTimeout);
-                await StopAsync().ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // 会话已释放（CTS 取消），收尾自然终止。
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[AssistantSession] HangUpAsync 异常，强制停止会话。");
-            await StopAsync().ConfigureAwait(false);
+            _logger.LogError(ex, "[AssistantSession] Forced close failed: {SessionId}", source.Id);
         }
     }
 }

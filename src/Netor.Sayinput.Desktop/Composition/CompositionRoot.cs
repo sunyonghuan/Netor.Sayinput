@@ -159,7 +159,10 @@ public static class CompositionRoot
             sp.GetRequiredService<HangUpTool>(),
             onToolResult: null,
             hangUpTimeout: TimeSpan.FromMilliseconds(options.Assistant.HangUpTimeoutMs),
-            logger: sp.GetRequiredService<ILogger<AssistantSessionOrchestrator>>()));
+            logger: sp.GetRequiredService<ILogger<AssistantSessionOrchestrator>>(),
+            getBusinessRevoked: static session => session is RealtimeProviderProcessHost host
+                ? host.BusinessRevoked
+                : CancellationToken.None));
         services.AddSingleton<AssistantCallStateMachine>();
         services.AddSingleton<IRealtimeConversationSessionFactory, RealtimeProviderProcessHost.Factory>();
         services.AddSingleton<IAssistantWakeHandler>(sp => new AssistantWakeHandler(

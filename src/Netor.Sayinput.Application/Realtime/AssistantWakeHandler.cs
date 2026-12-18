@@ -25,8 +25,7 @@ namespace Netor.Sayinput.Application.Realtime;
 /// <item><c>assistant.enabled</c> 为 true 但 realtime 槽位未选供应商时 <see cref="IsEnabled"/> 返回 false，
 /// 唤醒自然回落听写；<c>allowDictationFallback=false</c> 时的「助理不可用提示」属界面范围，本批只记日志。</item>
 /// <item>model / voiceId 传空串，表示由 <c>speechs/</c> 适配子进程按自身 <c>config.json</c> 自读（契约 09 §3）。</item>
-/// <item>遗留：会话自然结束（Closed / Failed）后的 <see cref="IAudioCapture.ContinuousUplinkEnabled"/> 复位，
-/// 由后续批在编排器释放副作用中接线；本批不做轮询。</item>
+/// <item>会话结束时由编排器 OnStopped 复位采集；工具结果由编排器按原宿主及工具令牌回送。</item>
 /// </list>
 /// </remarks>
 public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposable
@@ -42,7 +41,7 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
     private readonly ILogger<AssistantWakeHandler> _logger;
 
     private int _disposed;
-    private IRealtimeConversationSession? _currentSession;
+    private int _captureAttached;
 
     /// <summary>
     /// 构造唤醒入口。全部依赖经构造函数注入；logger 为 null 时用 NullLogger。
@@ -121,7 +120,6 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
 
         // 5. 创建实时会话宿主。
         var session = _factory.Create(sessionId, descriptor.Id);
-        _currentSession = session;
 
         // 6. 组装会话参数：model / voiceId 留空由子进程自读。
         var tools = _toolRegistry.Descriptors
@@ -137,9 +135,6 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
 
         // 7. 建连；失败释放会话并回落。
         _orchestrator.OnStopped = ResetCaptureAsync;
-        _orchestrator.OnToolResult = session is Netor.Sayinput.Domain.Abstractions.ISupportsToolResult toolResultSink
-            ? result => toolResultSink.SendToolResultAsync(result, CancellationToken.None)
-            : null;
         bool started;
         try
         {
@@ -165,8 +160,18 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
         // 8. 绑定上行泵并打开连续采集开关。
         try
         {
-            await _pump.Attach(session, ct).ConfigureAwait(false);
-            _audioCapture.ContinuousUplinkEnabled = true;
+            // 读循环可能在建连返回前就收到过载末帧；不能在 OnStopped 之后重新打开旧会话采集。
+            bool attached = await _orchestrator.TryAttachInputAsync(session, async () =>
+            {
+                await _pump.Attach(session, ct).ConfigureAwait(false);
+                _audioCapture.ContinuousUplinkEnabled = true;
+                Interlocked.Exchange(ref _captureAttached, 1);
+            }).ConfigureAwait(false);
+            if (!attached)
+            {
+                return ConnectFailed(AssistantSpeechText.ConnectAborted);
+            }
+
             _logger.LogInformation("[AssistantWake] 助理会话 {SessionId} 已接管本次唤醒。", sessionId);
             return AssistantStartResult.Started;
         }
@@ -240,9 +245,13 @@ public sealed class AssistantWakeHandler : IAssistantWakeHandler, IAsyncDisposab
     /// <summary>会话结束：关闭连续采集开关并解绑上行泵（幂等）。</summary>
     private async Task ResetCaptureAsync()
     {
+        if (Interlocked.Exchange(ref _captureAttached, 0) == 0)
+        {
+            return;
+        }
+
         _audioCapture.ContinuousUplinkEnabled = false;
         await _pump.Detach().ConfigureAwait(false);
-        _currentSession = null;
     }
 
     /// <summary>无信号源时的空实现：永不触发活动事件，空闲计时只由模型回复事件重置。</summary>

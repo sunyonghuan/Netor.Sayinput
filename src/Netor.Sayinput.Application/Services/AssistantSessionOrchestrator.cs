@@ -13,10 +13,10 @@ namespace Netor.Sayinput.Application.Services;
 /// 助理会话编排器骨架（4c 裁定 1）：组合 <see cref="AssistantCallStateMachine"/>、
 /// <see cref="AiToolDispatcher"/> 与 <see cref="HangUpTool"/>，把 Domain 实时事件映射为
 /// 助理会话事件并逐条执行转移副作用；不直接改听写主循环（PipelineHostedService / TransitionTable）。
-/// 下行播放归 Provider（步骤 7/8），主程序无播放实体；字幕经 <see cref="OnCaption"/> 送 UI，工具结果经 <see cref="OnToolResult"/> 回送。
+/// 下行播放归 Provider（步骤 7/8），主程序无播放实体；字幕经 <see cref="OnCaption"/> 送 UI，工具结果回送原会话或 <see cref="OnToolResult"/>。
 /// </summary>
 /// <remarks>
-/// 线程模型：<see cref="HandleRealtimeEventAsync"/> 由事件读取循环串行调用；
+/// 线程模型：事件读取循环串行处理下行事件；
 /// <see cref="HandleHangUpRequested"/> 可能来自工具回调线程。状态机要求单写者，
 /// 所有 machine.Transition + 副作用执行段用 <see cref="SemaphoreSlim"/>(1,1) 串行化（await 内持有）。
 /// 工具调度在门闩之外执行：工具事件不产生状态转移，调度器自身线程安全且带会话门控；
@@ -25,15 +25,17 @@ namespace Netor.Sayinput.Application.Services;
 /// </remarks>
 public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
 {
+    private const string OverloadedCode = "Overloaded";
     private readonly AssistantCallStateMachine _machine;
     private readonly AiToolDispatcher _dispatcher;
     private readonly HangUpTool _hangUpTool;
     private Func<AssistantToolResult, Task>? _onToolResult;
     private readonly TimeSpan _hangUpTimeout;
     private readonly ILogger<AssistantSessionOrchestrator> _logger;
+    private readonly Func<IRealtimeConversationSession, CancellationToken>? _getBusinessRevoked;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    private IRealtimeConversationSession? _session;
+    private SessionBinding? _session;
     private CancellationTokenSource _cts = new();
     private Task? _readLoop;
     private int _released;
@@ -46,8 +48,9 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
     private readonly Queue<string> _invalidatedOrder = new();
 
     /// <summary>
-    /// 构造编排器。onToolResult 为工具结果回送接缝（步骤 6/7 接入），null 时丢弃并记日志；
-    /// hangUpTimeout 为挂断收尾等待 CallClosed 的超时，null 时默认 6 秒（对齐协议收尾）；
+    /// onToolResult 可覆盖会话的 ISupportsToolResult 回送；getBusinessRevoked 按宿主实例取一次工具撤权令牌，
+    /// 未提供时不附加撤权条件。该令牌不控制事件读取、字幕或会话生命周期。
+    /// hangUpTimeout 为回送、挂断与等待 CallClosed 的共享预算，协议上限 6 秒；
     /// logger 为 null 时用 NullLogger。激活会话时联动 <see cref="HangUpTool.Reset"/>。
     /// </summary>
     public AssistantSessionOrchestrator(
@@ -56,13 +59,16 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
         HangUpTool hangUpTool,
         Func<AssistantToolResult, Task>? onToolResult = null,
         TimeSpan? hangUpTimeout = null,
-        ILogger<AssistantSessionOrchestrator>? logger = null)
+        ILogger<AssistantSessionOrchestrator>? logger = null,
+        Func<IRealtimeConversationSession, CancellationToken>? getBusinessRevoked = null)
     {
         _machine = machine;
         _dispatcher = dispatcher;
         _hangUpTool = hangUpTool;
         _onToolResult = onToolResult;
-        _hangUpTimeout = hangUpTimeout ?? TimeSpan.FromSeconds(6);
+        _getBusinessRevoked = getBusinessRevoked;
+        var limit = TimeSpan.FromSeconds(6);
+        _hangUpTimeout = hangUpTimeout is { } timeout && timeout < limit ? timeout : limit;
         _logger = logger ?? NullLogger<AssistantSessionOrchestrator>.Instance;
     }
 
@@ -85,7 +91,7 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
     /// </summary>
     public Func<AssistantCaption, Task>? OnCaption { get; set; }
 
-    /// <summary>工具结果回送回调；为 null 时丢弃结果并记日志。可在会话建立后替换。</summary>
+    /// <summary>工具结果回送回调。未设置时向原会话的 <see cref="ISupportsToolResult"/> 回送。</summary>
     public Func<AssistantToolResult, Task>? OnToolResult
     {
         get => _onToolResult;
@@ -104,6 +110,7 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(session);
 
+        SessionBinding binding;
         LastStartFailureReason = null;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -117,6 +124,7 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
                 return false;
             }
 
+            var businessRevoked = _getBusinessRevoked?.Invoke(session) ?? CancellationToken.None;
             var start = _machine.Transition(new CallStartRequested(sessionId));
             if (!start.Accepted)
             {
@@ -133,7 +141,8 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
                 _cts = new CancellationTokenSource();
             }
 
-            _session = session;
+            binding = new SessionBinding(sessionId, session, _cts.Token, businessRevoked);
+            Volatile.Write(ref _session, binding);
             foreach (var effect in start.Effects)
             {
                 await ExecuteEffectAsync(effect).ConfigureAwait(false);
@@ -166,9 +175,8 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
             return false;
         }
 
-        var token = _cts.Token;
-        _readLoop = Task.Run(() => ReadLoopAsync(session, sessionId, token));
         StartIdleTimer();
+        _readLoop = Task.Run(() => ReadLoopAsync(binding));
         _logger.LogInformation("[AssistantSession] 会话 {SessionId} 已启动。", sessionId);
         return true;
     }
@@ -177,7 +185,10 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
     /// 处理一条 Domain 实时事件（由读取循环串行调用）：按类型映射为助理会话事件交状态机，
     /// SessionId 不匹配当前凭据由状态机 Ignored 兜底丢弃；音频事件不改状态只计数，跨会话/已作废回复的迟到字幕丢弃，通过校验的字幕经 <see cref="OnCaption"/> 转发。
     /// </summary>
-    public async Task HandleRealtimeEventAsync(RealtimeEvent evt, CancellationToken ct)
+    public Task HandleRealtimeEventAsync(RealtimeEvent evt, CancellationToken ct)
+        => HandleEventCoreAsync(evt, Volatile.Read(ref _session), ct);
+
+    private async Task HandleEventCoreAsync(RealtimeEvent evt, SessionBinding? source, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(evt);
         switch (evt)
@@ -187,6 +198,9 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
                     "[AssistantSession] 收到会话关闭：SessionId={SessionId}, Reason={Reason}。",
                     closed.SessionId, closed.Reason);
                 await TransitionAndExecuteAsync(new CallClosed(closed.SessionId)).ConfigureAwait(false);
+                break;
+            case RealtimeFailedEvent { Fatal: true, Code: OverloadedCode } overload:
+                await CloseOverloadedAsync(source, overload.SessionId).ConfigureAwait(false);
                 break;
             case RealtimeFailedEvent failed:
                 _logger.LogWarning(
@@ -216,7 +230,7 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
                 break;
             case RealtimeToolCallEvent toolCall:
                 // 工具事件不产生状态转移，调度在门闩外执行（见类型 remarks 的死锁说明）。
-                await HandleToolCallAsync(toolCall, ct).ConfigureAwait(false);
+                await HandleToolCallAsync(toolCall, source, ct).ConfigureAwait(false);
                 break;
             case RealtimeCaptionEvent caption:
                 if (caption.SessionId != _machine.ActiveSessionId)
@@ -252,7 +266,7 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
 
     /// <summary>
     /// 消费 hang_up 结束信号（可能来自工具回调线程，立即返回不阻塞工具结果回送）：
-    /// HangUpRequested 接受 → 三件套副作用 → 后台执行 HangUpAsync 收尾；
+    /// 接受后立即撤销新工具权限，后台等原调用回送结束才挂断；独立信号无需等待回送。
     /// Ignored（重复挂断 / 迟到凭据）直接返回，不重复调用。
     /// </summary>
     public void HandleHangUpRequested(AssistantHangUpRequested signal)
@@ -276,7 +290,7 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
         var state = _machine.Current;
         if (state is AssistantCallState.Active or AssistantCallState.Interrupting)
         {
-            session.PushInput(samples, sampleRate);
+            session.Instance.PushInput(samples, sampleRate);
         }
     }
 
@@ -314,13 +328,35 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
     }
 
     /// <summary>事件读取循环：串行消费 session.ReadAsync；取消正常退出；循环内异常 → CallFailed。</summary>
-    private async Task ReadLoopAsync(IRealtimeConversationSession session, string sessionId, CancellationToken ct)
+    private async Task ReadLoopAsync(SessionBinding source)
     {
+        var sessionId = source.Id;
+        var ct = source.Lifetime;
         try
         {
-            await foreach (var evt in session.ReadAsync(ct).WithCancellation(ct).ConfigureAwait(false))
+            bool overloaded = false;
+            await foreach (var evt in source.Instance.ReadAsync(ct).WithCancellation(ct).ConfigureAwait(false))
             {
-                await HandleRealtimeEventAsync(evt, ct).ConfigureAwait(false);
+                if (!ReferenceEquals(source, Volatile.Read(ref _session)))
+                {
+                    return;
+                }
+
+                // 宿主将过载放在已接纳终稿之后。先退出枚举，再释放宿主，避免释放等待自己的读端。
+                if (evt is RealtimeFailedEvent { Fatal: true, Code: OverloadedCode } overload &&
+                    string.Equals(overload.SessionId, sessionId, StringComparison.Ordinal))
+                {
+                    overloaded = true;
+                    break;
+                }
+
+                await HandleEventCoreAsync(evt, source, ct).ConfigureAwait(false);
+            }
+
+            if (overloaded)
+            {
+                await CloseOverloadedAsync(source, sessionId).ConfigureAwait(false);
+                return;
             }
 
             _logger.LogDebug("[AssistantSession] 会话 {SessionId} 事件流正常结束。", sessionId);
@@ -342,5 +378,20 @@ public sealed partial class AssistantSessionOrchestrator : IAsyncDisposable
                 _logger.LogError(inner, "[AssistantSession] 读取循环异常后的 CallFailed 转移未能执行。");
             }
         }
+    }
+
+    // 读取循环与工具持有原始绑定，不能用重开后的宿主、令牌或回送口处理迟到事件。
+    private sealed record SessionBinding(
+        string Id, IRealtimeConversationSession Instance, CancellationToken Lifetime, CancellationToken BusinessRevoked)
+    {
+        // 仅在派发 hang_up 到回送结束期间登记，旧代次与同名但不同标识的调用不能解除等待。
+        public ConcurrentDictionary<AssistantHangUpRequested, HangUpCall> HangUpCalls { get; } = new();
+    }
+
+    private sealed class HangUpCall(AssistantHangUpRequested key)
+    {
+        public AssistantHangUpRequested Key { get; } = key;
+        public Task<AssistantTransitionResult>? Approval { get; set; }
+        public TaskCompletionSource ReplyFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

@@ -106,6 +106,11 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
             startInfo.ArgumentList.Add(configPath);
 
             // 5. 启动子进程与读写循环。
+            lock (_eventGate)
+            {
+                ThrowIfSessionEndedUnderGate();
+            }
+
             var started = new Process { StartInfo = startInfo };
             if (!started.Start())
             {
@@ -144,12 +149,24 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
             // 7. 发送 SessionOpen（0x10）。
             await SendControlFrameAsync(RealtimeFrameType.SessionOpen, payloadJson, ct).ConfigureAwait(false);
 
-            // 8. 标记已启动：不等 Ready，Ready 由读循环处理。
-            Volatile.Write(ref _started, 1);
+            // 8. 与读端终结共用门闩，避免 SessionOpen 写完时覆盖已经发生的撤权。
+            lock (_eventGate)
+            {
+                ThrowIfSessionEndedUnderGate();
+                Volatile.Write(ref _started, 1);
+            }
         }
         finally
         {
             stateLock.Release();
+        }
+    }
+
+    private void ThrowIfSessionEndedUnderGate()
+    {
+        if (_disposed || _revocation is not null || BusinessRevoked.IsCancellationRequested)
+        {
+            throw new InvalidOperationException($"实时会话 {sessionId} 已结束");
         }
     }
 
@@ -183,6 +200,8 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
         await stdinWriteLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            // 排队等待写锁时，读端可能已经关闭或释放了本会话。
+            BusinessRevoked.ThrowIfCancellationRequested();
             await target.StandardInput.BaseStream.WriteAsync(frame, ct).ConfigureAwait(false);
             await target.StandardInput.BaseStream.FlushAsync(ct).ConfigureAwait(false);
         }

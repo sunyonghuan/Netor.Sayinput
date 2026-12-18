@@ -332,6 +332,45 @@ public sealed class RealtimeProviderProcessHostTests
         }
     }
 
+    /// <summary>用例10：打断直写断管后，拒绝回送工具结果，挂断快速返回，读端仍可接收字幕。</summary>
+    [TestMethod]
+    public async Task InterruptOutputAsync_直写断管后拒绝回送且挂断快速返回并保留读端()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = cts.Token;
+        await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
+        await using var host = CreateHost(fixture);
+        await host.StartAsync(CreateOptions(fixture), ct).ConfigureAwait(false);
+        await HandshakeAsync(fixture, ct).ConfigureAwait(false);
+
+        // 只让打断帧失败，避免后续回送因再次命中故障注入而误通过。
+        int attempts = 0;
+        host.FrameWriteOverride = (frame, _) =>
+        {
+            Interlocked.Increment(ref attempts);
+            return frame[0] == RealtimeFrameType.InterruptOutput
+                ? Task.FromException(new IOException("模拟打断帧直写断管"))
+                : Task.CompletedTask;
+        };
+
+        await Assert.ThrowsAsync<IOException>(() => host.InterruptOutputAsync(ct)).ConfigureAwait(false);
+        var result = new AssistantToolResult(SessionId, "r00000001", "call-1", true, "{}", null);
+        await Assert.ThrowsAsync<IOException>(
+            () => host.SendToolResultAsync(result, ct).WaitAsync(TimeSpan.FromSeconds(1), ct)).ConfigureAwait(false);
+        await host.HangUpAsync(ct).WaitAsync(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+        Assert.AreEqual(1, Volatile.Read(ref attempts), "断管后不得再尝试写出工具结果或挂断帧");
+
+        // 挂断返回后再发探针，排除因读端提前关闭而快速返回。
+        await fixture.Upstream.SendTextAsync(
+            """{"type":"response.audio_transcript.delta","response_id":"resp-1","item_id":"item-1","delta":"alive"}""",
+            ct).ConfigureAwait(false);
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        probe.CancelAfter(StepTimeout);
+        var evt = await ReadNextEventAsync(host, probe.Token).ConfigureAwait(false);
+        Assert.IsInstanceOfType<RealtimeCaptionEvent>(evt, "打断直写断管后读端仍须收到新字幕");
+        Assert.AreEqual("alive", ((RealtimeCaptionEvent)evt).Caption.Text);
+    }
+
     /// <summary>经工厂建立宿主，并强制转为具体类型以访问 internal 计数属性。</summary>
     private static RealtimeProviderProcessHost CreateHost(FakeRealtimeProviderFixture fixture)
     {
