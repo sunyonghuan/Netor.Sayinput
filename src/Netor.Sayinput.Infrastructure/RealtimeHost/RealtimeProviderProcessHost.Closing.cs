@@ -76,13 +76,16 @@ public sealed partial class RealtimeProviderProcessHost
 
     private bool BeginHangUp(CancellationToken ct)
     {
+        long requestedAt = _clock.GetTimestamp();
         lock (_eventGate)
         {
             ct.ThrowIfCancellationRequested();
             if (_phase is not (SessionPhase.Preparing or SessionPhase.Opening or SessionPhase.Active) ||
                 WriteFailureCount != 0) return false;
 
-            _hangUpTimestamp ??= _clock.GetTimestamp();
+            // 先登记挂断，再复核在途启动；即使转入收尾也共享最早请求的截止。
+            _hangUpTimestamp = Math.Min(requestedAt, _hangUpTimestamp ?? requestedAt);
+            if (!IsStarted && CheckInterruptionUnderGate()) return false;
             UpdateCloseTimerUnderGate();
             if (_phase == SessionPhase.Ended) return false;
             _hangUpWaiters++;
@@ -111,7 +114,8 @@ public sealed partial class RealtimeProviderProcessHost
             if (--_hangUpWaiters == 0 && _hangUpWrites is null && _hangUpTimestamp.HasValue &&
                 (ct.IsCancellationRequested || _phase != SessionPhase.Closing))
             {
-                _hangUpTimestamp = null;
+                // 只允许撤回尚未到期的等待，不能趁超时回调迟到复活本次启动。
+                if (RemainingHangUpUnderGate(_clock.GetTimestamp()) > TimeSpan.Zero) _hangUpTimestamp = null;
                 UpdateCloseTimerUnderGate();
             }
         }
@@ -168,10 +172,13 @@ public sealed partial class RealtimeProviderProcessHost
         _closeTimer.Change(due, Timeout.InfiniteTimeSpan);
     }
 
+    private TimeSpan? RemainingHangUpUnderGate(long now) =>
+        _hangUpTimestamp is long start ? HangUpBudget - _clock.GetElapsedTime(start, now) : null;
+
     private TimeSpan? RemainingCloseBudgetUnderGate()
     {
         long now = _clock.GetTimestamp();
-        TimeSpan? remaining = _hangUpTimestamp is long start ? HangUpBudget - _clock.GetElapsedTime(start, now) : null;
+        TimeSpan? remaining = RemainingHangUpUnderGate(now);
         if (_phase == SessionPhase.Closing && _stoppedClose is not null && !_registeringStoppedFlush)
         {
             if (_stoppedFlush is { IsCompletedSuccessfully: true })

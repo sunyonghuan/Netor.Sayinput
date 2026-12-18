@@ -26,70 +26,62 @@ public sealed partial class RealtimeProviderProcessHost
 
     internal long IgnoredReadyCount => Interlocked.Read(ref _ignoredReady);
 
-    private void BeginOpening(byte[] open)
-    {
-        _openingTimer = _clock.CreateTimer(static state => ((RealtimeProviderProcessHost)state!).CheckOpening(),
-            this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        lock (_eventGate)
-        {
-            if (_phase != SessionPhase.Preparing || CheckInterruptionUnderGate())
-            {
-                return;
-            }
-
-            // 交写前登记，线程池排队、写入、刷新和等待响应共享同一起点。
-            _openingTimestamp = _clock.GetTimestamp();
-            _phase = SessionPhase.Opening;
-            _openingTimer.Change(OpeningBudget, Timeout.InfiniteTimeSpan);
-            writeLoop = Task.Run(() => OpenAndWriteAsync(open));
-        }
-    }
-
-    private void CheckOpening()
+    private void CheckOpening(SessionPhase? timerPhase = null)
     {
         lock (_eventGate)
         {
-            if (_phase is not (SessionPhase.Preparing or SessionPhase.Opening) || CheckInterruptionUnderGate())
-            {
-                return;
-            }
-
-            // 系统计时器可能按毫秒向下取整，早醒只补剩余时间。
-            if (_phase == SessionPhase.Opening)
-            {
-                var remaining = OpeningBudget - _clock.GetElapsedTime(_openingTimestamp);
-                _openingTimer!.Change(TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(remaining.TotalMilliseconds))),
-                    Timeout.InfiniteTimeSpan);
-            }
+            if (_phase is not (SessionPhase.Preparing or SessionPhase.Opening)) return;
+            if (timerPhase is null) CheckInterruptionUnderGate(); // 启动令牌取消。
+            else if (timerPhase == _phase) ArmStartupTimerUnderGate();
         }
     }
 
-    private Exception? OpeningInterruptionUnderGate()
+    private TimeSpan RemainingStartupUnderGate(long now)
     {
-        if (_phase == SessionPhase.Opening && _clock.GetElapsedTime(_openingTimestamp) >= OpeningBudget)
+        if (_phase == SessionPhase.Opening) return OpeningBudget - _clock.GetElapsedTime(_openingTimestamp, now);
+        return _warmingTimestamp is long start ? WarmingBudget - _clock.GetElapsedTime(start, now) : WarmingBudget;
+    }
+
+    // 回调只能给自己的阶段补余量；已派发的预热回调不能改动 Opening 的定时器。
+    private bool ArmStartupTimerUnderGate()
+    {
+        long now = _clock.GetTimestamp();
+        if (CheckInterruptionUnderGate(now)) return false;
+        var remaining = RemainingStartupUnderGate(now);
+        var due = _clock == TimeProvider.System
+            ? TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds))
+            : remaining;
+        var timer = _phase == SessionPhase.Preparing ? _warmingTimer : _openingTimer;
+        timer!.Change(due, Timeout.InfiniteTimeSpan);
+        return true;
+    }
+
+    private Exception? StartupInterruptionUnderGate(long now)
+    {
+        var remaining = RemainingStartupUnderGate(now);
+        if (RemainingHangUpUnderGate(now) is { } closeLeft && closeLeft <= TimeSpan.Zero && closeLeft < remaining)
         {
-            return new TimeoutException("Realtime SessionOpen timed out before Ready.");
+            return new TimeoutException("Realtime close timed out.");
+        }
+
+        if (remaining <= TimeSpan.Zero)
+        {
+            return new TimeoutException(_phase == SessionPhase.Preparing
+                ? "Realtime provider warm-up timed out."
+                : "Realtime SessionOpen timed out before Ready.");
         }
 
         return _startToken.IsCancellationRequested ? new OperationCanceledException(_startToken) : null;
     }
 
-    private bool CheckInterruptionUnderGate()
+    private bool CheckInterruptionUnderGate(long? timestamp = null)
     {
-        // 挂断可能早于 Open 交写；不能等迟到的定时回调才发现已越过挂断截止。
-        if (_hangUpTimestamp.HasValue)
-        {
-            UpdateCloseTimerUnderGate();
-            if (_phase == SessionPhase.Ended) return true;
-        }
+        long now = timestamp ?? _clock.GetTimestamp();
+        if (StartupInterruptionUnderGate(now) is not { } cause) return false;
 
-        if (OpeningInterruptionUnderGate() is not { } cause)
-        {
-            return false;
-        }
-
-        // Opening 期间 FIFO 中至多有一条 0x12。只在帧边界追加 0x15，撤权后只准排空这两帧。
-        if (OpenFlushed.IsCompletedSuccessfully && !_openingControlInFlight && WriteFailureCount == 0 &&
+        // 预热未交写或挂断已到期时直接断流。否则仅在完整帧边界追加收尾帧。
+        if (_phase == SessionPhase.Opening && (RemainingHangUpUnderGate(now) ?? TimeSpan.MaxValue) > TimeSpan.Zero &&
+            OpenFlushed.IsCompletedSuccessfully && !_openingControlInFlight && WriteFailureCount == 0 &&
             TryQueueStoppedUnderGate())
         {
             RevokeUnderGate(cause);
@@ -104,7 +96,7 @@ public sealed partial class RealtimeProviderProcessHost
         return true;
     }
 
-    // 独占写端交付 Open；另起读泵，不能让慢写、同步读或应用层枚举阻塞启动裁决。
+    // 在读泵启动前预留 stdin 首写位置。等待交写不持业务锁，读泵不等写入或刷新。
     private async Task OpenAndWriteAsync(byte[] open)
     {
         try
@@ -118,10 +110,19 @@ public sealed partial class RealtimeProviderProcessHost
 
         try
         {
+            if (!await _openHandoff.Task.ConfigureAwait(false)) return;
             lock (_eventGate)
             {
-                if (_phase != SessionPhase.Opening || CheckInterruptionUnderGate()) return;
-                readLoop = Task.Run(() => ReadLoopAsync(_stdout!, lifetimeCts.Token));
+                if (_phase == SessionPhase.Opening)
+                {
+                    if (CheckInterruptionUnderGate()) return;
+                }
+                else
+                {
+                    // 同一批下行可紧接 0x91；Active 仍须完成唯一一次首写。
+                    if (IsStarted && _hangUpTimestamp.HasValue) UpdateCloseTimerUnderGate();
+                    if (!IsStarted) return;
+                }
             }
 
             // 原有 FrameWriteOverride 只接管写泵和打断，不拦截 0x10。
@@ -230,6 +231,7 @@ public sealed partial class RealtimeProviderProcessHost
         _phase = SessionPhase.Closing;
         _revocation = ObserveAsync(_business.Source.CancelAsync());
         if (cancelHangUpWrite) CancelHangUpWriteUnderGate();
+        _openHandoff.TrySetResult(false);
         _openFlushed.TrySetCanceled();
         if (!pending) return;
 

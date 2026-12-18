@@ -222,6 +222,7 @@ public sealed partial class RealtimeProviderProcessHostOpeningTests
     private async Task OpenAsync(bool outputEnabled = true, bool holdWrite = false, CancellationToken ct = default)
     {
         _start = _host.StartAsync(Options with { OutputEnabled = outputEnabled }, ct);
+        _stdout.Send(ProcessState("warming"), ProcessState("ready"));
         var open = await _stdin.JsonAsync(RealtimeFrameType.SessionOpen);
         Assert.AreEqual(1, open.GetProperty("protocolVersion").GetInt32());
         Assert.AreEqual(outputEnabled, open.GetProperty("outputEnabled").GetBoolean());
@@ -296,6 +297,8 @@ public sealed partial class RealtimeProviderProcessHostOpeningTests
         private readonly Channel<(byte[], TaskCompletionSource?)> _batches = Channel.CreateUnbounded<(byte[], TaskCompletionSource?)>();
         private ReadOnlyMemory<byte> _remaining;
         private TaskCompletionSource? _ack;
+        public TaskCompletionSource Reading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Disconnected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public void Send(params byte[][] frames) => _batches.Writer.TryWrite((frames.SelectMany(f => f).ToArray(), null));
         public Task ProcessAsync(params byte[][] frames)
         {
@@ -308,6 +311,7 @@ public sealed partial class RealtimeProviderProcessHostOpeningTests
             if (_remaining.IsEmpty)
             {
                 // 读泵再次请求帧头，才说明上一批最后一帧已处理，而不只是读完载荷。
+                Reading.TrySetResult();
                 _ack?.TrySetResult();
                 (_remaining, _ack) = await _batches.Reader.ReadAsync(ct);
             }
@@ -316,12 +320,18 @@ public sealed partial class RealtimeProviderProcessHostOpeningTests
             _remaining = _remaining[count..];
             return count;
         }
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing) Disconnected.TrySetResult();
+        }
     }
 
     private sealed class ManualClock : TimeProvider
     {
         private readonly Dictionary<Alarm, long> _due = [];
         private long _now = TimeSpan.TicksPerMinute;
+        public (TimeSpan Delay, TaskCompletionSource Signal)? ScheduleProbe { get; set; }
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
         public override long GetTimestamp() { lock (_due) return _now; }
@@ -354,6 +364,7 @@ public sealed partial class RealtimeProviderProcessHostOpeningTests
                     if (_disposed) return false;
                     if (dueTime == Timeout.InfiniteTimeSpan) clock._due.Remove(this);
                     else clock._due[this] = clock._now + dueTime.Ticks;
+                    if (clock.ScheduleProbe is { } probe && dueTime == probe.Delay) probe.Signal.TrySetResult();
                     return true;
                 }
             }

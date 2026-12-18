@@ -90,6 +90,8 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
                 throw new InvalidOperationException("A realtime host can only start once.");
             }
 
+            // 测试流在进入 Preparing 时接管；实际进程只从成功启动开始计时。
+            if (_stdout is not null) _warmingTimestamp = _clock.GetTimestamp();
             _phase = SessionPhase.Preparing;
             _startToken = ct;
             _outputEnabled = options.OutputEnabled;
@@ -107,14 +109,15 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
                     StartProvider();
                 }
 
-                BeginOpening(open);
+                BeginWarming(open);
             }
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             lock (_eventGate)
             {
-                SealEventsUnderGate(ex, abort: true);
+                // 进程启动和参数编码异常可能携带配置路径、参数或嵌套诊断。
+                SealEventsUnderGate(new IOException("Cannot prepare realtime provider."), abort: true);
             }
         }
         finally
@@ -129,6 +132,7 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
         }
         finally
         {
+            _warmingTimer?.Dispose();
             _openingTimer?.Dispose();
         }
     }
@@ -142,6 +146,8 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardInput = true,
+            // 即使 StreamWriter 自动刷新也不发送前导字节；协议帧直接写 BaseStream。
+            StandardInputEncoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
@@ -155,6 +161,13 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
         if (!started.Start())
         {
             throw new InvalidOperationException("Failed to start the realtime provider.");
+        }
+
+        long startedAt = _clock.GetTimestamp();
+        lock (_eventGate)
+        {
+            if (_phase != SessionPhase.Preparing) return;
+            _warmingTimestamp = startedAt;
         }
 
         _stdin = started.StandardInput.BaseStream;

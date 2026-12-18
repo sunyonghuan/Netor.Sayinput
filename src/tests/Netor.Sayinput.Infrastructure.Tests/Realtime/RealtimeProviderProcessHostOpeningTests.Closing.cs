@@ -288,6 +288,7 @@ public sealed partial class RealtimeProviderProcessHostOpeningTests
         public TaskCompletionSource ReleaseOpen { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Disconnected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool IsWriteBlocked => _writing == _heldType && !_release.Task.IsCompleted;
+        public Task WaitForWriteAsync(CancellationToken ct) => _writes.Reader.WaitToReadAsync(ct).AsTask();
         public bool HasMoreWrites => _writes.Reader.TryPeek(out _);
 
         // 每个测试只有一个宿主、一个写泵；卡写只由测试 finally 放行，忽略撤权和传输取消。

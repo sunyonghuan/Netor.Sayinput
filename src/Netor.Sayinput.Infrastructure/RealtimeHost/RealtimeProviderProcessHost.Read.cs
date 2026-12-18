@@ -95,7 +95,7 @@ public sealed partial class RealtimeProviderProcessHost
         bool broken = IsStarted && abort && closed is null && _pendingFailure is null;
         if (_phase is SessionPhase.Preparing or SessionPhase.Opening)
         {
-            cause = OpeningInterruptionUnderGate() ?? cause;
+            cause = StartupInterruptionUnderGate(_clock.GetTimestamp()) ?? cause;
         }
 
         RevokeUnderGate(cause);
@@ -163,6 +163,12 @@ public sealed partial class RealtimeProviderProcessHost
                 }
 
                 unknownStreak = 0;
+                if (_phase == SessionPhase.Preparing)
+                {
+                    OnWarmingFrame(type, payload);
+                    continue;
+                }
+
                 switch (type)
                 {
                     case RealtimeFrameType.Ready: OnReadyFrame(payload); break;
@@ -186,7 +192,7 @@ public sealed partial class RealtimeProviderProcessHost
         {
             lock (_eventGate)
             {
-                SealEventsUnderGate(ex, abort: true);
+                SealEventsUnderGate(_phase == SessionPhase.Preparing ? WarmingReadError(ex) : ex, abort: true);
             }
         }
     }
