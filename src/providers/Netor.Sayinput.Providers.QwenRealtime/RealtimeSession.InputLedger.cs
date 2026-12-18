@@ -2,6 +2,9 @@
 
 internal sealed partial class RealtimeSession
 {
+    private InputLedger? GetMatchingInput(string sessionId) =>
+        _input is { } input && string.Equals(input.SessionId, sessionId, StringComparison.Ordinal) ? input : null;
+
     // 读泵只在复用播放资源或 EOF 时等待旧代收尾，不等待音频发送。
     private async Task FinishPreviousAsync()
     {
@@ -43,6 +46,7 @@ internal sealed partial class RealtimeSession
         private byte[] _buffer = new byte[FrameBytes * ChunkFrames];
         private int _frames;
         private long _dropped;
+        private bool _inputEnabled = true;
         private volatile bool _sealed;
         private bool _settled;
         private Task _registration = Task.CompletedTask;
@@ -51,6 +55,31 @@ internal sealed partial class RealtimeSession
         internal bool IsOpen => !_sealed;
         internal Task Finished => _finished.Task;
         internal void Complete() => _finished.TrySetResult();
+
+        internal void SetInputEnabled(bool enabled)
+        {
+            lock (_gate)
+            {
+                if (_sealed || _inputEnabled == enabled)
+                {
+                    return;
+                }
+
+                _inputEnabled = enabled;
+                if (!enabled)
+                {
+                    // 已预约的整块持有独立缓冲，仍按原发送结果结算；恢复时只拼接新帧。
+                    DropBufferedFramesLocked();
+                }
+            }
+        }
+
+        private void DropBufferedFramesLocked()
+        {
+            _dropped += _frames;
+            _frames = 0;
+            Array.Clear(_buffer);
+        }
 
         internal Task? Append(ReadOnlySpan<byte> pcm, Func<byte[], Task>? send)
         {
@@ -61,7 +90,7 @@ internal sealed partial class RealtimeSession
                     return null;
                 }
 
-                if (send is null)
+                if (!_inputEnabled || send is null)
                 {
                     _dropped++;
                     return null;
@@ -164,9 +193,8 @@ internal sealed partial class RealtimeSession
             await registration.ConfigureAwait(false);
             lock (_gate)
             {
-                long dropped = _dropped + _frames;
-                _frames = 0;
-                Array.Clear(_buffer);
+                DropBufferedFramesLocked();
+                long dropped = _dropped;
                 // 已故障但观察器续体尚未执行的块也要计入；不等待未知结果。
                 foreach (var task in _pending)
                 {

@@ -6,7 +6,7 @@ namespace Netor.Sayinput.Providers.QwenRealtime;
 /// <summary>
 /// qwen-realtime serve 会话循环（骨架，05 §3–§6）：stdin 读上行帧 → 校验 → 分发，
 /// 下行帧经 <see cref="RealtimeFrameWriter"/> 写 stdout。a-2c4 已接上游建连、音频上行、取消、
-/// 上游打断 / 断连收尾与 ToolResult 回送；下行音频播放与 InputState 接线留 b 批。
+/// 上游打断 / 断连收尾与 ToolResult 回送；InputState 只控制上行音频。
 /// 协议错误一律 stderr 说明原因后退出码 3（不发 Failed / Closed，05 §3）；stdin EOF 退出码 0。
 /// </summary>
 internal sealed partial class RealtimeSession
@@ -131,7 +131,7 @@ internal sealed partial class RealtimeSession
         RealtimeFrameType.InputAudio => OnInputAudioAsync(payload),
         RealtimeFrameType.InterruptOutput => OnInterruptOutputAsync(payload, ct),
         RealtimeFrameType.SessionClose => OnSessionCloseAsync(payload, ct),
-        RealtimeFrameType.InputState => OnSeamFrameAsync(type, payload),
+        RealtimeFrameType.InputState => OnInputStateAsync(payload),
         RealtimeFrameType.ToolResult => OnToolResultAsync(payload),
         RealtimeFrameType.Ping => OnPingAsync(ct),
         _ => Task.FromResult(0), // 其余已知上行类型不存在；防御性忽略。
@@ -251,7 +251,7 @@ internal sealed partial class RealtimeSession
 
     /// <summary>
     /// 0x11 InputAudio（05 §4）：二进制帧，TryParseAudioFrame 校验失败即协议错误退 3。
-    /// Open 态有上游时即发即弃上送 PCM（背压与失败计数留 b 批）；无上游计数丢弃；非 Open 态直接丢弃。
+    /// 只接收当前会话的帧；输入关闭或无上游时逐帧计数丢弃。
     /// </summary>
     private async Task<int> OnInputAudioAsync(byte[] payload)
     {
@@ -263,7 +263,7 @@ internal sealed partial class RealtimeSession
         }
 
         var client = _client;
-        _ = _input?.Append(payload.AsSpan(frame.PcmOffset, frame.PcmLength),
+        _ = GetMatchingInput(frame.SessionId)?.Append(payload.AsSpan(frame.PcmOffset, frame.PcmLength),
             client is null ? null : chunk => client.SendAudioAsync(chunk, CancellationToken.None));
 
         return 0;
@@ -326,12 +326,24 @@ internal sealed partial class RealtimeSession
         return 0;
     }
 
-    /// <summary>0x12 InputState：b 批接缝，本批只记 stderr 日志不处理。</summary>
-    private static async Task<int> OnSeamFrameAsync(byte type, byte[] payload)
+    /// <summary>0x12 InputState（05 §4）：只切换当前会话的上行 PCM，保持会话和输出开启状态不变。</summary>
+    private async Task<int> OnInputStateAsync(byte[] payload)
     {
-        // b 批接缝：InputState 控制输入开关。
-        await Console.Error.WriteLineAsync(
-            $"收到 0x{type:X2} 帧（{payload.Length} 字节），本批暂不处理（b 批接线）").ConfigureAwait(false);
+        if (!TryParse(payload, RealtimeJsonContext.Default.InputStatePayload, out InputStatePayload? state)
+            || state.SessionId is null || !IsValidSessionId(state.SessionId))
+        {
+            return await FailAsync("InputState 载荷或 sessionId 非法").ConfigureAwait(false);
+        }
+
+        // DTO 的 bool 缺失时也会得到 false，不能把漏传 enabled 当成停送指令。
+        using var doc = JsonDocument.Parse(payload);
+        if (!doc.RootElement.TryGetProperty("enabled"u8, out var enabled)
+            || enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return await FailAsync("InputState 必须包含布尔字段 enabled").ConfigureAwait(false);
+        }
+
+        GetMatchingInput(state.SessionId)?.SetInputEnabled(state.Enabled);
         return 0;
     }
 

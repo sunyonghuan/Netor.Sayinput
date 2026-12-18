@@ -82,6 +82,7 @@ internal sealed partial class RealtimeSession
                 }
             }
 
+            // 建连时只开麦一次；0x12 在本地停送和恢复 PCM，不重复发送 mic_state。
             await _client.EnableMicAsync(ct).ConfigureAwait(false);
             // 建连成功后才接断连回调：建连期间断开由 catch 统一发 Failed(2001)，避免重复终帧。
             _client.OnDisconnected = reason => _ = SafeSendAsync(OnUpstreamDisconnectedAsync(input, reason));
@@ -104,22 +105,24 @@ internal sealed partial class RealtimeSession
         return true;
     }
 
-    /// <summary>
-    /// 0x12 InputState（8a-2c4）：Open 态有上游且 Enabled=true 时即发即弃开麦；
-    /// Enabled=false 留 b 批接缝，客户端暂无 DisableMic API。
-    /// </summary>
+    /// <summary>0x12 InputState（05 §4）：只切换当前会话的上行 PCM，保持会话和输出开启状态不变。</summary>
     private async Task<int> OnInputStateAsync(byte[] payload)
     {
-        if (!TryParse(payload, RealtimeJsonContext.Default.InputStatePayload, out InputStatePayload? state))
+        if (!TryParse(payload, RealtimeJsonContext.Default.InputStatePayload, out InputStatePayload? state)
+            || state.SessionId is null || !IsValidSessionId(state.SessionId))
         {
-            return await FailAsync("InputState 载荷不是合法 JSON").ConfigureAwait(false);
+            return await FailAsync("InputState 载荷或 sessionId 非法").ConfigureAwait(false);
         }
 
-        if (_input is { IsOpen: true } && _client is not null && state.Enabled)
+        // DTO 的 bool 缺失时也会得到 false，不能把漏传 enabled 当成停送指令。
+        using var doc = JsonDocument.Parse(payload);
+        if (!doc.RootElement.TryGetProperty("enabled"u8, out var enabled)
+            || enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
         {
-            _ = SafeSendAsync(_client.EnableMicAsync(CancellationToken.None));
+            return await FailAsync("InputState 必须包含布尔字段 enabled").ConfigureAwait(false);
         }
 
+        GetMatchingInput(state.SessionId)?.SetInputEnabled(state.Enabled);
         return 0;
     }
 

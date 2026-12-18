@@ -215,7 +215,7 @@ internal sealed partial class RealtimeSession
 
     /// <summary>
     /// 0x11 InputAudio（05 §4）：二进制帧，TryParseAudioFrame 校验失败即协议错误退 3。
-    /// Open 态且上游已建连：异步转发 PCM 上行；未建连计数丢弃；非 Open 态直接丢弃。
+    /// 只接收当前会话的帧；输入关闭或无上游时逐帧计数丢弃。
     /// </summary>
     private async Task<int> OnInputAudioAsync(byte[] payload)
     {
@@ -227,7 +227,7 @@ internal sealed partial class RealtimeSession
         }
 
         var client = _client;
-        _ = _input?.Append(payload.AsSpan(frame.PcmOffset, frame.PcmLength),
+        _ = GetMatchingInput(frame.SessionId)?.Append(payload.AsSpan(frame.PcmOffset, frame.PcmLength),
             client is null ? null : chunk => client.SendAudioAsync(chunk, CancellationToken.None));
 
         return 0;
