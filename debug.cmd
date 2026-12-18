@@ -1,6 +1,7 @@
 @echo off
 rem Netor.Sayinput 调试启动入口，真实实现在 scripts\debug.ps1
-rem 用法：debug.cmd [-Configuration Debug|Release] [-Detached] [-Kill] [-ForceProviders] [-NoBuild]
+rem 用法：debug.cmd [-Configuration Debug|Release] [-Detached] [-Kill] [-SkipProviders] [-NoBuild]
+rem 默认每次重新发布供应商子进程；仅确认供应商源码未改时用 -SkipProviders 加快启动。
 setlocal
 set "SCRIPT=%~dp0scripts\debug.ps1"
 

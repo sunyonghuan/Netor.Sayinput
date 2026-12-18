@@ -48,7 +48,7 @@
     pwsh scripts/debug.ps1 -Kill -Detached
 
 .EXAMPLE
-    pwsh scripts/debug.ps1 -ForceProviders -Configuration Release
+    pwsh scripts/debug.ps1 -Configuration Release -SkipProviders
 #>
 [CmdletBinding()]
 param(
@@ -118,15 +118,6 @@ function Get-ProviderExecutableName([string] $id, [string] $rid) {
     return $base
 }
 
-function Get-MissingProviderIds([string] $rid) {
-    $missing = @()
-    foreach ($id in Get-ProviderIds) {
-        $exePath = Join-Path (Join-Path (Join-Path (Join-Path $Root 'speechs') $id) $rid) (Get-ProviderExecutableName $id $rid)
-        if (-not (Test-Path -LiteralPath $exePath)) { $missing += $id }
-    }
-
-    return $missing
-}
 
 function Get-CurrentLogPath {
     if (-not (Test-Path -LiteralPath $LogDir)) { return $null }
@@ -259,28 +250,19 @@ if ($running.Count -gt 0) {
 $hostRid = Resolve-HostRid
 
 if ($SkipProviders) {
-    Write-Note '按 -SkipProviders 跳过供应商产物检查'
+    Write-Note '按 -SkipProviders 跳过供应商发布，沿用现有产物'
 }
 else {
     $providerIds = @(Get-ProviderIds)
     if ($providerIds.Count -eq 0) {
         Write-Warn2 'speechs/ 下没有带 manifest.json 的供应商，设置页供应商下拉会是空的'
     }
-    elseif ($ForceProviders) {
-        Write-Step "重新发布供应商子进程（$hostRid：$($providerIds -join ', ')）"
+    else {
+        # 每次都重新发布：供应商是独立 AOT 产物，dotnet build 不会更新它。
+        # 曾因只按"是否存在"判断，导致源码已修复而产物仍是旧版，运行时表现为预热超时。
+        Write-Step "发布供应商子进程（$hostRid：$($providerIds -join ', ')）"
         & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'dev-providers.ps1') -Force
         if ($LASTEXITCODE -ne 0) { Fail "dev-providers.ps1 失败（退出码 $LASTEXITCODE）" }
-    }
-    else {
-        $missingProviders = @(Get-MissingProviderIds $hostRid)
-        if ($missingProviders.Count -eq 0) {
-            Write-Ok "供应商子进程就位（$hostRid：$($providerIds -join ', ')）"
-        }
-        else {
-            Write-Step "补齐供应商子进程（$hostRid：$($missingProviders -join ', ')）"
-            & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'dev-providers.ps1') -ProviderId $missingProviders
-            if ($LASTEXITCODE -ne 0) { Fail "dev-providers.ps1 失败（退出码 $LASTEXITCODE）" }
-        }
     }
 }
 
