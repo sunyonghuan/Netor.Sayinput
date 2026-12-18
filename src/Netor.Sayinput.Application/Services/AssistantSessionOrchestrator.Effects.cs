@@ -33,27 +33,6 @@ public sealed partial class AssistantSessionOrchestrator
         }
     }
 
-    // 与释放副作用串行，避免建连成功与首批事件触发的停采相互覆盖。
-    internal async Task<bool> TryAttachInputAsync(IRealtimeConversationSession session, Func<Task> attach)
-    {
-        await _gate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            if (!ReferenceEquals(_session?.Instance, session) ||
-                _machine.Current is not (AssistantCallState.Active or AssistantCallState.Interrupting))
-            {
-                return false;
-            }
-
-            await attach().ConfigureAwait(false);
-            return true;
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
     // 过载是宿主在终稿之后交付的本地终结信号，不请求挂断，也不等待 IPC Closed 或读取任务。
     private async Task CloseOverloadedAsync(SessionBinding? source, string sessionId)
     {
@@ -99,7 +78,7 @@ public sealed partial class AssistantSessionOrchestrator
         return result;
     }
 
-    /// <summary>副作用执行器（4c 裁定 3）：下行播放归 Provider（步骤 7/8），主程序无播放实体；本轮记日志留接缝。</summary>
+    /// <summary>在会话门闩内执行副作用；下行播放归 Provider。</summary>
     private async Task ExecuteEffectAsync(AssistantCallEffect effect)
     {
         switch (effect)
@@ -114,9 +93,8 @@ public sealed partial class AssistantSessionOrchestrator
             case DeactivateSessionEffect deactivate:
                 _dispatcher.DeactivateSession(deactivate.SessionId);
                 break;
-            case StopInputEffect:
-                // 将来只停采集旁路（AssistantUplinkPump.Detach 接线归步骤 9）；下行停播由 Provider 负责，本轮仅记录。
-                _logger.LogDebug("[AssistantSession] StopInput：停采集旁路接线归步骤 9，本轮仅记录。");
+            case StopInputEffect when _session is { } binding:
+                StopInputUnderGate(binding);
                 break;
             case CancelPendingToolsEffect:
                 _logger.LogDebug("[AssistantSession] CancelPendingTools：在途工具由 CTS 控制，本轮仅记录。");
@@ -157,11 +135,13 @@ public sealed partial class AssistantSessionOrchestrator
             return;
         }
 
-        _cts.Cancel();
+        // 取消回调可能重入 StopAsync；先摘下绑定，不让它等当前释放所持的门闩。
         var session = Interlocked.Exchange(ref _session, null);
+        _cts.Cancel();
         if (session is not null)
         {
             _dispatcher.DeactivateSession(session.Id);
+            await ResetCaptureUnderGateAsync(session).ConfigureAwait(false);
             try
             {
                 await session.Instance.DisposeAsync().ConfigureAwait(false);
@@ -303,9 +283,9 @@ public sealed partial class AssistantSessionOrchestrator
 
     // HangUpTool 在 DispatchAsync 返回前同步调用此入口。先找到原调用，再让回调立即返回；
     // 只有后台收尾等 ReplyFinished，读取循环才能继续派发结果及消费 Closed。
-    private async Task HandleHangUpCoreAsync(AssistantHangUpRequested signal)
+    private async Task HandleHangUpCoreAsync(
+        SessionBinding? source, AssistantHangUpRequested signal, bool fromIdle = false)
     {
-        var source = Volatile.Read(ref _session);
         if (source is null || !string.Equals(source.Id, signal.SessionId, StringComparison.Ordinal))
         {
             return;
@@ -316,8 +296,16 @@ public sealed partial class AssistantSessionOrchestrator
         var ct = budget.Token;
         try
         {
-            source.HangUpCalls.TryGetValue(signal, out var pending);
-            var approval = TransitionAndExecuteAsync(new HangUpRequested(source.Id), source);
+            // 空闲超时没有待回送的工具调用，不能与同名的工具凭据共用审批。
+            HangUpCall? pending = null;
+            if (!fromIdle)
+            {
+                source.HangUpCalls.TryGetValue(signal, out pending);
+            }
+
+            var approval = fromIdle
+                ? ApproveIdleHangUpAsync(source)
+                : TransitionAndExecuteAsync(new HangUpRequested(source.Id), source);
             if (pending is not null)
             {
                 pending.Approval ??= approval;

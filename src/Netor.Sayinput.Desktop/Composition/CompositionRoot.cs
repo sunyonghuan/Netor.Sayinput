@@ -162,7 +162,14 @@ public static class CompositionRoot
             logger: sp.GetRequiredService<ILogger<AssistantSessionOrchestrator>>(),
             getBusinessRevoked: static session => session is RealtimeProviderProcessHost host
                 ? host.BusinessRevoked
-                : CancellationToken.None));
+                : CancellationToken.None,
+            stopInput: static session =>
+            {
+                if (session is RealtimeProviderProcessHost host)
+                {
+                    host.StopInput();
+                }
+            }));
         services.AddSingleton<AssistantCallStateMachine>();
         services.AddSingleton<IRealtimeConversationSessionFactory, RealtimeProviderProcessHost.Factory>();
         services.AddSingleton<IAssistantWakeHandler>(sp => new AssistantWakeHandler(

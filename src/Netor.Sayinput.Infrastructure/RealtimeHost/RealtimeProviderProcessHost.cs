@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Threading.Channels;
 using Netor.Sayinput.Domain.Abstractions;
 using Netor.Sayinput.Domain.Providers;
 using Netor.Sayinput.Domain.Realtime;
@@ -20,6 +21,12 @@ namespace Netor.Sayinput.Infrastructure.Realtime;
 /// </summary>
 public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationSession, ISupportsToolResult
 {
+    private const int InputQueueCapacity = 100; // 协议 05 §5：20 ms × 100。
+
+    // 写泵一次只取一帧。状态转移都在 _eventGate 内；采集线程只需观察终止状态。
+    private enum InputPhase { Open, AwaitingWrite, Stopped }
+    private volatile InputPhase _inputPhase;
+    private readonly Channel<byte[]> audioQueue;
     private readonly string sessionId;
     private readonly string providerId;
     private readonly string entryPath;
@@ -48,6 +55,10 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
         this.providerId = providerId;
         this.entryPath = entryPath;
         this.configPath = configPath;
+        // 由通道报告实际淘汰的帧，避免检查 Count 后写泵并发取帧造成重复计数。
+        audioQueue = Channel.CreateBounded<byte[]>(
+            new BoundedChannelOptions(InputQueueCapacity) { FullMode = BoundedChannelFullMode.DropOldest },
+            _ => Interlocked.Increment(ref droppedInput));
     }
 
     /// <inheritdoc />
@@ -105,7 +116,7 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
             startInfo.ArgumentList.Add("--config");
             startInfo.ArgumentList.Add(configPath);
 
-            // 5. 启动子进程与读写循环。
+            // 5. 启动子进程与读循环。
             lock (_eventGate)
             {
                 ThrowIfSessionEndedUnderGate();
@@ -121,7 +132,6 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
             lifetimeCts = new CancellationTokenSource();
             _ = Task.Run(() => DrainStderrAsync(started), CancellationToken.None);
             readLoop = ReadLoopAsync(lifetimeCts.Token);
-            writeLoop = WriteLoopAsync(lifetimeCts.Token);
 
             // 6. 组装 SessionOpen 载荷。
             var tools = new List<RealtimeToolPayload>(options.Tools.Count);
@@ -149,10 +159,17 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
             // 7. 发送 SessionOpen（0x10）。
             await SendControlFrameAsync(RealtimeFrameType.SessionOpen, payloadJson, ct).ConfigureAwait(false);
 
-            // 8. 与读端终结共用门闩，避免 SessionOpen 写完时覆盖已经发生的撤权。
+            // 8. 0x10 刷新成功后才启动写泵。登记写泵、补排停送与开放控制入口共用一个临界区。
+            var writer = WriteLoopAsync(lifetimeCts.Token);
             lock (_eventGate)
             {
+                writeLoop = writer;
                 ThrowIfSessionEndedUnderGate();
+                if (_inputPhase == InputPhase.Stopped && EnqueueInputStoppedUnderGate() != ControlAdmission.Enqueued)
+                {
+                    throw new IOException($"实时会话 {sessionId} 无法排入输入关闭通知");
+                }
+
                 Volatile.Write(ref _started, 1);
             }
         }
@@ -172,6 +189,81 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
 
     /// <inheritdoc />
     public void PushInput(ReadOnlySpan<float> samples, int sampleRate) => EnqueueInput(samples, sampleRate);
+
+    /// <summary>永久停止本宿主的 PCM 输入。只排入输入关闭通知，不等待 stdin，也不结束会话。</summary>
+    public void StopInput()
+    {
+        // Stopped 永久锁存。与启动发布互斥：先停由启动方补排，后停由本次排入，重复调用不再发送。
+        lock (_eventGate)
+        {
+            if (_inputPhase == InputPhase.Stopped)
+            {
+                return;
+            }
+
+            int dropped = _inputPhase == InputPhase.AwaitingWrite ? 1 : 0;
+            _inputPhase = InputPhase.Stopped;
+            lock (pcmBufferLock)
+            {
+                // 让正在转换的最后一帧归入本次清理；不足一帧的残余不补发。
+                pcmBufferLength = 0;
+                Array.Clear(pcmBuffer);
+                audioQueue.Writer.TryComplete();
+            }
+
+            while (audioQueue.Reader.TryRead(out _))
+            {
+                dropped++;
+            }
+
+            Interlocked.Add(ref droppedInput, dropped);
+            if (IsStarted)
+            {
+                _ = EnqueueInputStoppedUnderGate();
+            }
+        }
+    }
+
+    private ControlAdmission EnqueueInputStoppedUnderGate()
+    {
+        var payload = new InputStatePayload { SessionId = sessionId, Enabled = false };
+        var json = JsonSerializer.SerializeToUtf8Bytes(payload, RealtimeJsonContext.Default.InputStatePayload);
+        return EnqueueControlUnderGate(new OutboundControlFrame(RealtimeFrameCodec.Encode(RealtimeFrameType.InputState, json)));
+    }
+
+    // 挂断只等已经在途的启动；尚未启动时立即返回 false，不能给将来的会话遗留关闭帧。
+    private async Task<bool> WaitForSessionOpenAsync(CancellationToken ct)
+    {
+        if (IsStarted)
+        {
+            return true;
+        }
+
+        await stateLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return IsStarted;
+        }
+        finally
+        {
+            stateLock.Release();
+        }
+    }
+
+    // 已持有 stdinWriteLock。此处放行后才算在途，绝不持 _eventGate 做 I/O。
+    private bool TryBeginInputWrite()
+    {
+        lock (_eventGate)
+        {
+            if (_inputPhase != InputPhase.AwaitingWrite || _revocation is not null)
+            {
+                return false;
+            }
+
+            _inputPhase = InputPhase.Open;
+            return true;
+        }
+    }
 
     /// <inheritdoc />
     public Task InterruptOutputAsync(CancellationToken ct) => InterruptOutputCoreAsync(ct);

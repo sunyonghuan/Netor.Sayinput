@@ -155,6 +155,36 @@ public sealed class AssistantSessionOverloadTests
     }
 
     [TestMethod]
+    public async Task InterruptOutput_ExplicitCancel_KeepsInputOpen()
+    {
+        var session = new ObservedSession(CancellationToken.None);
+        var inputStops = new ConcurrentQueue<IRealtimeConversationSession>();
+        var o = Create(stopInput: inputStops.Enqueue);
+        try
+        {
+            await StartAsync(o, session, "s1");
+            // 0x14 由宿主发送；编排器收到的是对应的 0x94 explicitCancel，不是会话挂断。
+            await o.HandleRealtimeEventAsync(
+                new RealtimeOutputInterruptedEvent("s1", ResponseId, "t00000001", "explicitCancel"),
+                CancellationToken.None).WaitAsync(Guard);
+            Assert.AreEqual(AssistantCallState.Interrupting, o.State);
+            o.AcceptInput([0.25f], 16000);
+            Assert.AreEqual(1, session.Inner.PushCount, "打断期间仍须转发插话首音");
+
+            await o.HandleRealtimeEventAsync(new RealtimeResponseDoneEvent("s1", ResponseId, "cancelled"),
+                CancellationToken.None).WaitAsync(Guard);
+            Assert.AreEqual(AssistantCallState.Active, o.State);
+            Assert.HasCount(0, inputStops, "打断及其收尾均不得触发 stopInput");
+            Assert.AreEqual(0, session.Inner.InterruptCount, "收到 0x94 不得回发 0x14");
+            Assert.AreEqual(0, session.Inner.HangUpCount);
+        }
+        finally
+        {
+            await o.DisposeAsync().AsTask().WaitAsync(Guard);
+        }
+    }
+
+    [TestMethod]
     public async Task HangUp_AfterRevokedSession_UsesNewTokenAndRepliesBeforeClosed()
     {
         using var old = new CancellationTokenSource();
@@ -171,7 +201,8 @@ public sealed class AssistantSessionOverloadTests
                 second.ReplyCompletion.IsCompletedSuccessfully);
             return Task.CompletedTask;
         };
-        var o = Create();
+        var inputStops = new ConcurrentQueue<(IRealtimeConversationSession Session, bool BeforeReply)>();
+        var o = Create(stopInput: session => inputStops.Enqueue((session, second.Replies.IsEmpty)));
         try
         {
             await StartAsync(o, first, "s1");
@@ -179,12 +210,18 @@ public sealed class AssistantSessionOverloadTests
             await o.StopAsync().WaitAsync(Guard);
             o.OnStopped = () => { stopped.TrySetResult(); return Task.CompletedTask; };
             await StartAsync(o, second, "s2");
+            Assert.HasCount(0, inputStops, "挂断获准前不能停送");
 
             second.Inner.Inject(new RealtimeFailedEvent("s1", "Overloaded", "stale", Fatal: true));
             second.Inner.Inject(Call("s2", "end", "hang_up"));
             // 挂断先到也立即判错；只有回送进入且仍被门闩阻塞时才允许放行。
             await Task.WhenAny(second.ReplyEntered.Task, repliedAtHangUp.Task).WaitAsync(Guard);
             Assert.IsTrue(second.ReplyEntered.Task.IsCompletedSuccessfully, "HangUpAsync 早于 ToolResult 回送入口");
+            Assert.HasCount(1, inputStops, "进入 ToolResult 回送时须已停送一次");
+            var stop = inputStops.Single();
+            Assert.AreSame(second, stop.Session, "停送必须作用于发起挂断的原会话");
+            Assert.IsTrue(stop.BeforeReply, "停送必须早于 ToolResult 回送入口");
+            o.HandleHangUpRequested(new AssistantHangUpRequested("s2", ResponseId, "end"));
             Assert.AreEqual(0, second.Inner.HangUpCount, "ToolResult 回送尚未完成，不得调用 HangUpAsync");
             finishReply.SetResult();
             Assert.IsTrue(await repliedAtHangUp.Task.WaitAsync(Guard), "调用 HangUpAsync 时 ToolResult 必须已回送完成");
@@ -204,6 +241,7 @@ public sealed class AssistantSessionOverloadTests
             second.Inner.Inject(new RealtimeClosedEvent("s2", "completed"));
             await stopped.Task.WaitAsync(Guard);
             Assert.AreEqual(AssistantCallState.Idle, o.State);
+            Assert.HasCount(1, inputStops, "重复挂断信号和 Closed 均不得再次停送");
             Assert.HasCount(1, second.Replies);
             Assert.AreEqual(1, second.Inner.HangUpCount);
             Assert.AreEqual(1, second.Inner.DisposeCount);
@@ -217,14 +255,18 @@ public sealed class AssistantSessionOverloadTests
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private static AssistantSessionOrchestrator Create(params IAiTool[] tools)
+    private static AssistantSessionOrchestrator Create(params IAiTool[] tools) => Create(stopInput: null, tools);
+
+    private static AssistantSessionOrchestrator Create(
+        Action<IRealtimeConversationSession>? stopInput, params IAiTool[] tools)
     {
         AssistantSessionOrchestrator? o = null;
         var hangUp = new HangUpTool(signal => o!.HandleHangUpRequested(signal));
         var registry = new AiToolRegistry([new StaticToolProvider(hangUp), new StaticToolProvider(tools)]);
         o = new AssistantSessionOrchestrator(new AssistantCallStateMachine(), new AiToolDispatcher(registry),
             hangUp, hangUpTimeout: HangUpTimeout,
-            getBusinessRevoked: session => ((ObservedSession)session).GetBusinessRevoked());
+            getBusinessRevoked: session => ((ObservedSession)session).GetBusinessRevoked(),
+            stopInput: stopInput);
         return o;
     }
 

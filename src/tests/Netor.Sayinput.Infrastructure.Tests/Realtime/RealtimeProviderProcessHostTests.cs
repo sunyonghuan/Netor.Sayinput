@@ -21,6 +21,7 @@ public sealed class RealtimeProviderProcessHostTests
     /// <summary>Provider 子进程上行合块参数：5 × 640 B 帧 = 3200 B，即 100 ms 音频一块。</summary>
     private const int UplinkChunkFrames = 5;
     private const int UplinkChunkBytes = 3200;
+    private const int InputFrameSamples = RealtimeFrameType.InputPcmBytes / sizeof(short);
 
     /// <summary>用例1：假上游握手后宿主已启动，读流不产出 Failed。</summary>
     [TestMethod]
@@ -371,6 +372,117 @@ public sealed class RealtimeProviderProcessHostTests
         Assert.AreEqual("alive", ((RealtimeCaptionEvent)evt).Caption.Text);
     }
 
+    [TestMethod]
+    public async Task InterruptOutputAsync_BetweenHalfFrames_KeepsInputOpen()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
+        await using var host = CreateHost(fixture);
+        await StartLocalHostAsync(host, fixture, ct);
+
+        using var next = new FrameWriteGate();
+        var types = new List<byte>();
+        host.FrameWriteOverride = (frame, token) =>
+        {
+            types.Add(frame[0]);
+            return frame[0] == RealtimeFrameType.InterruptOutput ? Task.CompletedTask : next.WriteAsync(frame, token);
+        };
+
+        // 只有 0x14 没有停送、也没有清空上行残余时，两次半帧才能组成一条 InputAudio。
+        var half = new float[InputFrameSamples / 2];
+        host.PushInput(half, 16000);
+        await host.InterruptOutputAsync(ct).WaitAsync(StepTimeout, ct);
+        host.PushInput(half, 16000);
+        await next.AssertEnteredAsync(RealtimeFrameType.InputAudio, ct);
+        CollectionAssert.AreEqual(new[] { RealtimeFrameType.InterruptOutput, RealtimeFrameType.InputAudio }, types);
+    }
+
+    /// <summary>写泵或打断直写占锁时，停送须隔离旧 PCM，但不追回已经进入写入的帧。</summary>
+    [TestMethod]
+    [DataRow(RealtimeFrameType.InputAudio)]
+    [DataRow(RealtimeFrameType.InterruptOutput)]
+    public async Task StopInput_BlockedWrite_DropsOldAudioAndDisablesOnceBeforeClose(byte inFlight)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        await using var fixture = await FakeRealtimeProviderFixture.StartAsync(ct);
+        await using var host = CreateHost(fixture);
+        await StartLocalHostAsync(host, fixture, ct);
+
+        using var blocked = new FrameWriteGate();
+        using var close = new FrameWriteGate();
+        var frames = new List<byte[]>();
+        host.FrameWriteOverride = (frame, token) =>
+        {
+            // 写锁内串行记录，最后在 SessionClose 入口冻结序列。
+            frames.Add(frame);
+            if (frames.Count == 1)
+            {
+                return blocked.WriteAsync(frame, token);
+            }
+
+            return frame[0] == RealtimeFrameType.SessionClose ? close.WriteAsync(frame, token) : Task.CompletedTask;
+        };
+
+        Task interrupt = Task.CompletedTask;
+        if (inFlight == RealtimeFrameType.InterruptOutput)
+        {
+            interrupt = host.InterruptOutputAsync(ct);
+        }
+        else
+        {
+            host.PushInput(new float[InputFrameSamples], 16000);
+        }
+
+        await blocked.AssertEnteredAsync(inFlight, ct);
+        await AssertStopWithBacklogAsync(host, blocked, ct);
+
+        var result = new AssistantToolResult(SessionId, "r00000001", "end", true, "{}", null);
+        await host.SendToolResultAsync(result, ct).WaitAsync(StepTimeout, ct);
+        await Task.Run(host.StopInput, ct).WaitAsync(StepTimeout, ct);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task hanging = host.HangUpAsync(caller.Token);
+        blocked.Release();
+        await interrupt.WaitAsync(StepTimeout, ct);
+        await close.AssertCloseEnteredAsync(ct);
+        // 覆盖写入后 Provider 不会收到 SessionClose，取消调用方等待，不靠挂断超时收尾。
+        caller.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => hanging.WaitAsync(StepTimeout));
+
+        CollectionAssert.AreEqual(
+            new[] { inFlight, RealtimeFrameType.InputState, RealtimeFrameType.ToolResult, RealtimeFrameType.SessionClose },
+            frames.Select(frame => frame[0]).ToArray(), "只允许一条停送通知，回送和关闭须依次在其后");
+        using var state = JsonDocument.Parse(frames[1].AsMemory(RealtimeFrameType.HeaderLength));
+        Assert.AreEqual(SessionId, state.RootElement.GetProperty("sessionId").GetString());
+        Assert.IsFalse(state.RootElement.GetProperty("enabled").GetBoolean(), "0x12 必须显式携带布尔值 false");
+    }
+
+    private static async Task StartLocalHostAsync(
+        RealtimeProviderProcessHost host, FakeRealtimeProviderFixture fixture, CancellationToken ct)
+    {
+        Assert.AreEqual("127.0.0.1", new Uri(fixture.UpstreamEndpoint).Host);
+        Task start = host.StartAsync(CreateOptions(fixture) with { OutputEnabled = false }, ct);
+        await HandshakeAsync(fixture, ct);
+        await start.WaitAsync(StepTimeout, ct);
+    }
+
+    private static async Task AssertStopWithBacklogAsync(
+        RealtimeProviderProcessHost host, FrameWriteGate blocked, CancellationToken ct)
+    {
+        const int InputQueueCapacity = 100; // 协议 05 §5，满时丢最旧并计数。
+        host.PushInput(new float[2 * InputFrameSamples + InputFrameSamples / 2], 16000);
+        Assert.AreEqual(0L, host.DroppedInputCount);
+        // 同步入口也须有死锁保护；首次停送本身就必须完成隔离，不依赖重复调用。
+        await Task.Run(host.StopInput, ct).WaitAsync(StepTimeout, ct);
+        Assert.IsTrue(blocked.IsBlocked, "StopInput 不应等待或取消在途写入");
+        Assert.IsFalse(host.BusinessRevoked.IsCancellationRequested, "停送不是业务撤权");
+        // 控制帧优先，不能仅凭先看到 SessionClose 就认定没有积压音频。
+        Assert.AreEqual(2L, host.DroppedInputCount, "恰好丢弃两帧旧音频，不计半帧和在途写入");
+        host.PushInput(new float[(InputQueueCapacity + 1) * InputFrameSamples], 16000);
+        Assert.AreEqual(2L, host.DroppedInputCount, "停送后继续推送超过队列容量的音频也不得再入队");
+    }
+
     /// <summary>经工厂建立宿主，并强制转为具体类型以访问 internal 计数属性。</summary>
     private static RealtimeProviderProcessHost CreateHost(FakeRealtimeProviderFixture fixture)
     {
@@ -489,15 +601,19 @@ public sealed class RealtimeProviderProcessHostTests
             return pending;
         }
 
-        public async Task AssertCloseEnteredAsync(CancellationToken ct)
+        public Task AssertCloseEnteredAsync(CancellationToken ct) => AssertEnteredAsync(RealtimeFrameType.SessionClose, ct);
+
+        public async Task AssertEnteredAsync(byte expected, CancellationToken ct)
         {
             byte type = await entered.Task.WaitAsync(StepTimeout, ct).ConfigureAwait(false);
-            Assert.AreEqual(RealtimeFrameType.SessionClose, type);
-            Assert.IsTrue(IsBlocked, "必须实际阻塞在 SessionClose 写入中");
+            Assert.AreEqual(expected, type);
+            Assert.IsTrue(IsBlocked, $"必须实际阻塞在 0x{expected:X2} 写入中");
         }
 
         public void Fail() => release.SetException(new IOException("模拟控制帧写入失败"));
 
-        public void Dispose() => release.TrySetResult();
+        public void Release() => release.TrySetResult();
+
+        public void Dispose() => Release();
     }
 }

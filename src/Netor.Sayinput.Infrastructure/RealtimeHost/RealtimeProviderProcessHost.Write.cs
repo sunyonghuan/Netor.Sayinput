@@ -19,7 +19,6 @@ public sealed partial class RealtimeProviderProcessHost
     /// <summary>每个 InputAudio 帧的样本数（640 字节 PCM16 / 2）。</summary>
     private const int InputPcmSamples = RealtimeFrameType.InputPcmBytes / 2;
 
-    private readonly Channel<byte[]> audioQueue = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(100) { FullMode = BoundedChannelFullMode.DropOldest });
     private readonly Channel<OutboundControlFrame> controlQueue = Channel.CreateBounded<OutboundControlFrame>(
         new BoundedChannelOptions(256) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
 
@@ -51,7 +50,10 @@ public sealed partial class RealtimeProviderProcessHost
     private int pcmBufferLength;
     private long droppedInput;
 
-    /// <summary>因 audioQueue 满而被丢弃的输入音频帧数（供测试与诊断）。</summary>
+    private bool CanAcceptInput => _inputPhase != InputPhase.Stopped && IsStarted &&
+        !BusinessRevoked.IsCancellationRequested && WriteFailureCount == 0;
+
+    /// <summary>因队满或停送而丢弃的完整输入帧数（含已出队但尚未进入写入的帧）。</summary>
     internal long DroppedInputCount => Interlocked.Read(ref droppedInput);
 
     /// <summary>打断直写与写泵共享的 stdin 故障次数，每个会话至多记一次。</summary>
@@ -73,7 +75,7 @@ public sealed partial class RealtimeProviderProcessHost
             throw new ArgumentException($"上行采样率必须为 16000 Hz，实际 {sampleRate}", nameof(sampleRate));
         }
 
-        if (samples.IsEmpty || BusinessRevoked.IsCancellationRequested || WriteFailureCount != 0)
+        if (samples.IsEmpty || !CanAcceptInput)
         {
             return;
         }
@@ -81,7 +83,7 @@ public sealed partial class RealtimeProviderProcessHost
         lock (pcmBufferLock)
         {
             var offset = 0;
-            while (offset < samples.Length && !BusinessRevoked.IsCancellationRequested && WriteFailureCount == 0)
+            while (offset < samples.Length && CanAcceptInput)
             {
                 // 1. 用本次样本填满缓冲区残余。
                 var take = Math.Min(samples.Length - offset, InputPcmSamples - (pcmBufferLength >> 1));
@@ -96,11 +98,6 @@ public sealed partial class RealtimeProviderProcessHost
                 }
 
                 // 3. 编码整帧入队。队列配置 DropOldest，满时丢最旧帧并计数。
-                if (audioQueue.Reader.Count >= 100)
-                {
-                    Interlocked.Increment(ref droppedInput);
-                }
-
                 if (audioQueue.Writer.TryWrite(RealtimeFrameCodec.EncodeInputAudio(sessionId, pcmBuffer)))
                 {
                     writeSignal.Writer.TryWrite(0);
@@ -129,7 +126,8 @@ public sealed partial class RealtimeProviderProcessHost
     /// </summary>
     private partial async Task InterruptOutputCoreAsync(CancellationToken ct)
     {
-        if (BusinessRevoked.IsCancellationRequested)
+        // 打断绕过控制 FIFO，必须单独检查 SessionOpen 已发布。
+        if (!IsStarted || BusinessRevoked.IsCancellationRequested)
         {
             return;
         }
@@ -158,42 +156,42 @@ public sealed partial class RealtimeProviderProcessHost
     {
         lock (_eventGate)
         {
-            if (_revocation is not null)
-            {
-                return ControlAdmission.Stopped;
-            }
-
-            // 故障封写后队列可能尚未排空，不能把拒写误判为过载。
-            if (WriteFailureCount != 0 || controlQueue.Reader.Completion.IsCompleted)
-            {
-                return ControlAdmission.WriterClosed;
-            }
-
-            if (writeLoop.IsCompleted)
-            {
-                return ControlAdmission.Stopped; // 尚未启动。
-            }
-
-            if (!controlQueue.Writer.TryWrite(frame))
-            {
-                FailOverloaded();
-                return ControlAdmission.Overloaded;
-            }
-
-            writeSignal.Writer.TryWrite(0);
-            return ControlAdmission.Enqueued;
+            return IsStarted && _revocation is null ? EnqueueControlUnderGate(frame) : ControlAdmission.Stopped;
         }
+    }
+
+    // 仅启动方可在发布 IsStarted 前补排 0x12；所有入口共用故障、容量和唤醒逻辑。
+    private ControlAdmission EnqueueControlUnderGate(OutboundControlFrame frame)
+    {
+        // 故障封写后队列可能尚未排空，不能把拒写误判为过载。
+        if (WriteFailureCount != 0 || controlQueue.Reader.Completion.IsCompleted)
+        {
+            return ControlAdmission.WriterClosed;
+        }
+
+        if (writeLoop.IsCompleted)
+        {
+            return ControlAdmission.Stopped;
+        }
+
+        if (!controlQueue.Writer.TryWrite(frame))
+        {
+            FailOverloaded();
+            return ControlAdmission.Overloaded;
+        }
+
+        writeSignal.Writer.TryWrite(0);
+        return ControlAdmission.Enqueued;
     }
 
     /// <summary>
     /// 发送 SessionClose（0x15，reason=hangUp），仅在写出成功后等待 Provider 的 Closed。
-    /// 写确认与读循环共用 6 秒总预算。
+    /// 在途启动、写确认与读循环共用 6 秒总预算。
     /// </summary>
     private partial async Task HangUpCoreAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        // 启动前 writeLoop 为已完成任务，不能给将来启动的会话遗留挂断帧。
-        if (writeLoop.IsCompleted || BusinessRevoked.IsCancellationRequested)
+        if (BusinessRevoked.IsCancellationRequested)
         {
             return;
         }
@@ -201,21 +199,22 @@ public sealed partial class RealtimeProviderProcessHost
         using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(ct, BusinessRevoked);
         deadlineCts.CancelAfter(TimeSpan.FromSeconds(6));
 
-        var payload = new SessionClosePayload
-        {
-            SessionId = sessionId,
-            Reason = "hangUp",
-        };
-        var json = JsonSerializer.SerializeToUtf8Bytes(payload, RealtimeJsonContext.Default.SessionClosePayload);
-        var pending = new OutboundControlFrame(RealtimeFrameCodec.Encode(RealtimeFrameType.SessionClose, json));
-        ct.ThrowIfCancellationRequested();
-        if (EnqueueControl(pending) != ControlAdmission.Enqueued)
-        {
-            return;
-        }
-
         try
         {
+            if (!await WaitForSessionOpenAsync(deadlineCts.Token).ConfigureAwait(false) || writeLoop.IsCompleted)
+            {
+                return;
+            }
+
+            var payload = new SessionClosePayload { SessionId = sessionId, Reason = "hangUp" };
+            var json = JsonSerializer.SerializeToUtf8Bytes(payload, RealtimeJsonContext.Default.SessionClosePayload);
+            var pending = new OutboundControlFrame(RealtimeFrameCodec.Encode(RealtimeFrameType.SessionClose, json));
+            ct.ThrowIfCancellationRequested();
+            if (EnqueueControl(pending) != ControlAdmission.Enqueued)
+            {
+                return;
+            }
+
             var written = await pending.Completion.Task.WaitAsync(deadlineCts.Token).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             if (!written)
@@ -231,6 +230,20 @@ public sealed partial class RealtimeProviderProcessHost
         {
             // 预算耗尽或宿主撤权均正常收尾；调用方取消向外传播。
             return;
+        }
+    }
+
+    private byte[]? TakeInputFrame()
+    {
+        lock (_eventGate)
+        {
+            if (_inputPhase == InputPhase.Stopped || !audioQueue.Reader.TryRead(out var frame))
+            {
+                return null;
+            }
+
+            _inputPhase = InputPhase.AwaitingWrite;
+            return frame;
         }
     }
 
@@ -253,7 +266,7 @@ public sealed partial class RealtimeProviderProcessHost
                     continue;
                 }
 
-                if (audioQueue.Reader.TryRead(out var frame))
+                if (TakeInputFrame() is { } frame)
                 {
                     await WriteFrameAsync(frame, ct).ConfigureAwait(false);
                     continue;
@@ -304,6 +317,11 @@ public sealed partial class RealtimeProviderProcessHost
             if (WriteFailureCount != 0)
             {
                 throw new IOException($"实时会话 {sessionId} 写入通道已关闭");
+            }
+
+            if (frame[0] == RealtimeFrameType.InputAudio && !TryBeginInputWrite())
+            {
+                return;
             }
 
             if (FrameWriteOverride is { } writeFrame)
