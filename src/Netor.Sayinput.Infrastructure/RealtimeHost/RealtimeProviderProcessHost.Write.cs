@@ -18,8 +18,10 @@ public sealed partial class RealtimeProviderProcessHost
     /// <summary>每个 InputAudio 帧的样本数（640 字节 PCM16 / 2）。</summary>
     private const int InputPcmSamples = RealtimeFrameType.InputPcmBytes / 2;
 
-    private readonly Channel<OutboundControlFrame> controlQueue = Channel.CreateBounded<OutboundControlFrame>(
-        new BoundedChannelOptions(256) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+    // _eventGate 内限容，只有写泵取队首；撤回可原位删除失效工具帧、立即归还容量。
+    private const int ControlQueueCapacity = 256;
+    private readonly LinkedList<OutboundControlFrame> _controlQueue = new();
+    private bool _controlQueueClosed;
 
     // 两个入口只需合并唤醒一次；写泵每轮先检查两个队列，避免为另一侧遗留等待。
     private readonly Channel<byte> writeSignal = Channel.CreateBounded<byte>(
@@ -55,6 +57,19 @@ public sealed partial class RealtimeProviderProcessHost
 
     /// <summary>因队满或停送而丢弃的完整输入帧数（含已出队但尚未进入写入的帧）。</summary>
     internal long DroppedInputCount => Interlocked.Read(ref droppedInput);
+
+    internal TaskCompletionSource<byte>? WriteLockWaitProbe { get; set; }
+
+    // 写泵真实完成的信号。BeginWarming 把 OpenAndWriteAsync 登记为 writeLoop 后，
+    // 由 WriteLoopAsync 的进入与 finally 置位；未启动或未进入写泵时保持未完成，绝非占位已完成任务。
+    private readonly TaskCompletionSource _writePumpExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// 写泵真实退出的任务，仅在 WriteLoopAsync 的 finally 置位。仅供测试作尾帧屏障：
+    /// 完成后队列已封、在途帧已结清，不再有新的上行写入。会话未启动、Open 首写失败
+    /// 或因故未进入 WriteLoopAsync 时永不完成；调用方须自带超时，且仅在会话已激活后等待。
+    /// </summary>
+    internal Task WritePumpCompletion => _writePumpExited.Task;
 
     /// <summary>打断直写与写泵共享的 stdin 故障次数，每个会话至多记一次。</summary>
     internal long WriteFailureCount => Interlocked.Read(ref writeFailureCount);
@@ -101,6 +116,11 @@ public sealed partial class RealtimeProviderProcessHost
                 if (audioQueue.Writer.TryWrite(RealtimeFrameCodec.EncodeInputAudio(sessionId, pcmBuffer)))
                 {
                     writeSignal.Writer.TryWrite(0);
+                }
+                else
+                {
+                    // 转换期间封队：整帧未入队，不会再被排空或 DropOldest 计数。
+                    Interlocked.Increment(ref droppedInput);
                 }
 
                 pcmBufferLength = 0;
@@ -152,36 +172,44 @@ public sealed partial class RealtimeProviderProcessHost
 
     private enum ControlAdmission { Enqueued, Stopped, WriterClosed, Overloaded }
 
-    private ControlAdmission EnqueueControl(OutboundControlFrame frame)
-    {
-        lock (_eventGate)
-        {
-            return IsStarted ? EnqueueControlUnderGate(frame) : ControlAdmission.Stopped;
-        }
-    }
-
-    // Opening 可补排 0x12 和收尾 0x15；所有入口共用故障、容量和唤醒逻辑。
+    // Opening 可补排 0x12 和收尾 0x15；过期的 0x13 不占容量，也不触发过载。
     private ControlAdmission EnqueueControlUnderGate(OutboundControlFrame frame)
     {
-        // 故障封写后队列可能尚未排空，不能把拒写误判为过载。
-        if (WriteFailureCount != 0 || controlQueue.Reader.Completion.IsCompleted)
+        ControlAdmission rejected;
+        if (frame.Bytes[0] == RealtimeFrameType.ToolResult && (!IsStarted || _toolResultsRevoked))
         {
-            return ControlAdmission.WriterClosed;
+            rejected = ControlAdmission.Stopped;
         }
-
-        if (writeLoop.IsCompleted)
+        else if (WriteFailureCount != 0 || _controlQueueClosed)
         {
-            return ControlAdmission.Stopped;
+            rejected = ControlAdmission.WriterClosed;
         }
-
-        if (!controlQueue.Writer.TryWrite(frame))
+        else if (writeLoop.IsCompleted)
+        {
+            rejected = ControlAdmission.Stopped;
+        }
+        else if (_controlQueue.Count >= ControlQueueCapacity)
         {
             FailOverloadedUnderGate();
-            return ControlAdmission.Overloaded;
+            rejected = ControlAdmission.Overloaded;
+        }
+        else
+        {
+            _controlQueue.AddLast(frame);
+            writeSignal.Writer.TryWrite(0);
+            return ControlAdmission.Enqueued;
         }
 
-        writeSignal.Writer.TryWrite(0);
-        return ControlAdmission.Enqueued;
+        frame.Completion.TrySetResult(false);
+        return rejected;
+    }
+
+    private void CompleteControlsUnderGate(OutboundControlFrame? pending)
+    {
+        _controlQueueClosed = true;
+        pending?.Completion.TrySetResult(false);
+        foreach (var frame in _controlQueue) frame.Completion.TrySetResult(false);
+        _controlQueue.Clear();
     }
 
     /// <summary>
@@ -214,17 +242,19 @@ public sealed partial class RealtimeProviderProcessHost
         }
     }
 
-    private byte[]? TakeInputFrame()
+    private (OutboundControlFrame? Control, byte[]? Audio) TakeNextFrame()
     {
         lock (_eventGate)
         {
-            if (_inputPhase == InputPhase.Stopped || !audioQueue.Reader.TryRead(out var frame))
+            if (_controlQueue.First is { } first)
             {
-                return null;
+                _controlQueue.RemoveFirst();
+                return (first.Value, null);
             }
 
+            if (_inputPhase == InputPhase.Stopped || !audioQueue.Reader.TryRead(out var frame)) return default;
             _inputPhase = InputPhase.AwaitingWrite;
-            return frame;
+            return (null, frame);
         }
     }
 
@@ -239,15 +269,16 @@ public sealed partial class RealtimeProviderProcessHost
         {
             while (!ct.IsCancellationRequested && WriteFailureCount == 0)
             {
-                if (controlQueue.Reader.TryRead(out pending))
+                (pending, var frame) = TakeNextFrame();
+                if (pending is not null)
                 {
-                    await WriteQueuedControlAsync(pending.Bytes).ConfigureAwait(false);
-                    pending.Completion.TrySetResult(true);
+                    bool written = await WriteQueuedControlAsync(pending.Bytes).ConfigureAwait(false);
+                    pending.Completion.TrySetResult(written);
                     pending = null;
                     continue;
                 }
 
-                if (TakeInputFrame() is { } frame)
+                if (frame is not null)
                 {
                     await WriteFrameAsync(frame, BusinessRevoked).ConfigureAwait(false);
                     continue;
@@ -270,20 +301,18 @@ public sealed partial class RealtimeProviderProcessHost
             // 先封队再排空：并发入队要么被拒绝，要么必定有写出结果。
             lock (_eventGate)
             {
-                controlQueue.Writer.TryComplete();
-                // 在途挂断也要等封队后再唤醒，避免调用方立即回送时仍能入队。
-                pending?.Completion.TrySetResult(false);
-                while (controlQueue.Reader.TryRead(out var unwritten))
-                {
-                    unwritten.Completion.TrySetResult(false);
-                }
+                CompleteControlsUnderGate(pending);
             }
+            // 真实退出：位于清队之后，晚于任何上行写入调用。
+            _writePumpExited.TrySetResult();
         }
     }
 
-    private async Task WriteFrameAsync(byte[] frame, CancellationToken ct, bool closing = false)
+    private async Task<bool> WriteFrameAsync(byte[] frame, CancellationToken ct, bool closing = false)
     {
-        await stdinWriteLock.WaitAsync(ct).ConfigureAwait(false);
+        var wait = stdinWriteLock.WaitAsync(ct);
+        if (!wait.IsCompleted) WriteLockWaitProbe?.TrySetResult(frame[0]);
+        await wait.ConfigureAwait(false);
         try
         {
             // 已出队的帧仍可能在等写锁，取得写锁后重新检查权限。
@@ -294,23 +323,12 @@ public sealed partial class RealtimeProviderProcessHost
                 throw new IOException($"实时会话 {sessionId} 写入通道已关闭");
             }
 
-            if (frame[0] == RealtimeFrameType.InputAudio && !TryBeginInputWrite())
-            {
-                return;
-            }
-
             if (closing || frame[0] == RealtimeFrameType.SessionClose)
             {
                 ct = BeginCloseWrite(closing, ct);
             }
 
-            if (FrameWriteOverride is { } writeFrame)
-            {
-                await StartFlushAsync(frame, ct, writeFrame).ConfigureAwait(false);
-                return;
-            }
-
-            await WriteToStdinAsync(frame, ct).ConfigureAwait(false);
+            return await WriteToStdinAsync(frame, ct, FrameWriteOverride).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -340,7 +358,7 @@ public sealed partial class RealtimeProviderProcessHost
                 SealEventsUnderGate(cause, abort: true);
             }
 
-            controlQueue.Writer.TryComplete();
+            _controlQueueClosed = true;
             audioQueue.Writer.TryComplete();
             // 直写失败时写泵可能正空等；唤醒唯一读者，由它统一结清挂断。
             writeSignal.Writer.TryWrite(0);
@@ -356,7 +374,7 @@ public sealed partial class RealtimeProviderProcessHost
     /// <param name="ct">取消令牌。</param>
     public Task SendToolResultAsync(AssistantToolResult result, CancellationToken ct)
     {
-        if (BusinessRevoked.IsCancellationRequested)
+        if (_toolResultsRevoked || BusinessRevoked.IsCancellationRequested)
         {
             return Task.CompletedTask;
         }
@@ -377,7 +395,13 @@ public sealed partial class RealtimeProviderProcessHost
         };
         var json = JsonSerializer.SerializeToUtf8Bytes(payload, RealtimeJsonContext.Default.ToolResultPayload);
         var frame = new OutboundControlFrame(RealtimeFrameCodec.Encode(RealtimeFrameType.ToolResult, json));
-        return EnqueueControl(frame) == ControlAdmission.WriterClosed
+        ControlAdmission admission;
+        lock (_eventGate)
+        {
+            admission = EnqueueControlUnderGate(frame);
+        }
+
+        return admission == ControlAdmission.WriterClosed
             ? Task.FromException(new IOException($"实时会话 {sessionId} 写入通道已关闭，无法回送工具结果"))
             : Task.CompletedTask;
     }

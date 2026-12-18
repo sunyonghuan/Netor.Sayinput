@@ -99,29 +99,45 @@ public sealed partial class RealtimeProviderProcessHost
     // 在读泵启动前预留 stdin 首写位置。等待交写不持业务锁，读泵不等写入或刷新。
     private async Task OpenAndWriteAsync(byte[] open)
     {
+        if (!await TryWriteOpenAsync(open).ConfigureAwait(false))
+        {
+            // Ready 可能早于 Open 刷新。写泵没有接手时，已接纳的控制帧也须结清。
+            lock (_eventGate)
+            {
+                CompleteControlsUnderGate(null);
+            }
+            return;
+        }
+
+        // 允许 Opening 期间先送 StopInput。其余业务入口仍由 Active 限定。
+        await WriteLoopAsync(lifetimeCts.Token).ConfigureAwait(false);
+    }
+
+    private async Task<bool> TryWriteOpenAsync(byte[] open)
+    {
         try
         {
             await stdinWriteLock.WaitAsync(BusinessRevoked).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (BusinessRevoked.IsCancellationRequested)
         {
-            return;
+            return false;
         }
 
         try
         {
-            if (!await _openHandoff.Task.ConfigureAwait(false)) return;
+            if (!await _openHandoff.Task.ConfigureAwait(false)) return false;
             lock (_eventGate)
             {
                 if (_phase == SessionPhase.Opening)
                 {
-                    if (CheckInterruptionUnderGate()) return;
+                    if (CheckInterruptionUnderGate()) return false;
                 }
                 else
                 {
                     // 同一批下行可紧接 0x91；Active 仍须完成唯一一次首写。
                     if (IsStarted && _hangUpTimestamp.HasValue) UpdateCloseTimerUnderGate();
-                    if (!IsStarted) return;
+                    if (!IsStarted) return false;
                 }
             }
 
@@ -130,7 +146,7 @@ public sealed partial class RealtimeProviderProcessHost
             lock (_eventGate)
             {
                 _openFlushed.TrySetResult();
-                if (_phase == SessionPhase.Opening && _inputPhase == InputPhase.Stopped)
+                if (_phase == SessionPhase.Opening && _inputStopRequested)
                 {
                     EnqueueInputStoppedUnderGate();
                 }
@@ -141,18 +157,17 @@ public sealed partial class RealtimeProviderProcessHost
         catch (Exception ex)
         {
             SealFailedWriter(ex, open: true);
-            return;
+            return false;
         }
         finally
         {
             stdinWriteLock.Release();
         }
 
-        // 允许 Opening 期间先送 StopInput。其余业务入口仍由 Active 限定。
-        await WriteLoopAsync(lifetimeCts.Token).ConfigureAwait(false);
+        return true;
     }
 
-    private async Task WriteQueuedControlAsync(byte[] frame)
+    private async Task<bool> WriteQueuedControlAsync(byte[] frame)
     {
         bool cleanup;
         bool opening;
@@ -165,7 +180,7 @@ public sealed partial class RealtimeProviderProcessHost
 
         // 正常业务随 Failed 立即取消；本地放弃启动只排空已登记的停送和关闭。
         var token = cleanup ? lifetimeCts.Token : BusinessRevoked;
-        await WriteFrameAsync(frame, token, closing: cleanup).ConfigureAwait(false);
+        bool written = await WriteFrameAsync(frame, token, closing: cleanup).ConfigureAwait(false);
         if (opening || cleanup)
         {
             lock (_eventGate)
@@ -174,6 +189,8 @@ public sealed partial class RealtimeProviderProcessHost
                 if (frame == _stoppedClose?.Bytes) UpdateCloseTimerUnderGate();
             }
         }
+
+        return written;
     }
 
     private void OnReadyFrame(byte[] payload)
@@ -204,7 +221,7 @@ public sealed partial class RealtimeProviderProcessHost
             }
 
             // Ready 可能先于本地 Flush 续体。由两者中先到的一方补排，确保先于挂断。
-            if (!OpenFlushed.IsCompletedSuccessfully && _inputPhase == InputPhase.Stopped)
+            if (!OpenFlushed.IsCompletedSuccessfully && _inputStopRequested)
             {
                 EnqueueInputStoppedUnderGate();
                 if (_phase != SessionPhase.Opening) return;

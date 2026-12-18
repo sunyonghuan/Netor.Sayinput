@@ -282,6 +282,8 @@ public sealed partial class RealtimeProviderProcessHostOpeningTests
         private byte? _heldType;
         private byte _writing;
 
+        public Action<byte>? BeforeWrite { get; set; }
+        public TaskCompletionSource<byte>? FlushProbe { get; set; }
         public Task? CloseFlushGate { get; set; }
         public TaskCompletionSource<Task> CloseFlushStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource CloseFlushed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -298,6 +300,7 @@ public sealed partial class RealtimeProviderProcessHostOpeningTests
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
         {
             _writing = buffer.Span[0];
+            BeforeWrite?.Invoke(_writing);
             var pending = _writing switch
             {
                 RealtimeFrameType.SessionOpen => ReleaseOpen.Task.WaitAsync(ct),
@@ -325,6 +328,7 @@ public sealed partial class RealtimeProviderProcessHostOpeningTests
         {
             // MemoryStream 同步完成刷新，直接交还底层原任务。
             var flush = base.FlushAsync(cancellationToken);
+            if (flush.IsCompletedSuccessfully) FlushProbe?.TrySetResult(_writing);
             if (_writing == RealtimeFrameType.SessionClose && flush.IsCompletedSuccessfully) CloseFlushed.TrySetResult();
             return flush;
         }
@@ -334,6 +338,12 @@ public sealed partial class RealtimeProviderProcessHostOpeningTests
             // 仅对照组异步挂起，不响应传输取消，测试 finally 才允许完成。
             await gate;
             await FlushNowAsync(cancellationToken);
+        }
+
+        public async Task<byte> PeekTypeAsync()
+        {
+            await _writes.Reader.WaitToReadAsync().AsTask().WaitAsync(Guard);
+            return _writes.Reader.TryPeek(out var frame) ? frame[0] : throw new InvalidOperationException("No pending frame.");
         }
 
         public async Task<ReadOnlyMemory<byte>> PayloadAsync(byte expected)

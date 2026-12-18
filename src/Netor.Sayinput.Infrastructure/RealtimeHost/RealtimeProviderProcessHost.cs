@@ -21,6 +21,7 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
     // 写泵一次只取一帧。状态转移都在 _eventGate 内；采集线程只需观察终止状态。
     private enum InputPhase { Open, AwaitingWrite, Stopped }
     private volatile InputPhase _inputPhase;
+    private bool _inputStopRequested;
     private readonly Channel<byte[]> audioQueue;
     private readonly string sessionId;
     private readonly string providerId;
@@ -210,27 +211,9 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
         // Stopped 永久锁存。与启动发布互斥：先停由启动方补排，后停由本次排入，重复调用不再发送。
         lock (_eventGate)
         {
-            if (_inputPhase == InputPhase.Stopped)
-            {
-                return;
-            }
-
-            int dropped = _inputPhase == InputPhase.AwaitingWrite ? 1 : 0;
-            _inputPhase = InputPhase.Stopped;
-            lock (pcmBufferLock)
-            {
-                // 让正在转换的最后一帧归入本次清理；不足一帧的残余不补发。
-                pcmBufferLength = 0;
-                Array.Clear(pcmBuffer);
-                audioQueue.Writer.TryComplete();
-            }
-
-            while (audioQueue.Reader.TryRead(out _))
-            {
-                dropped++;
-            }
-
-            Interlocked.Add(ref droppedInput, dropped);
+            if (_inputStopRequested) return;
+            _inputStopRequested = true;
+            StopAudioUnderGate();
             if (IsStarted || (_phase == SessionPhase.Opening && OpenFlushed.IsCompletedSuccessfully))
             {
                 EnqueueInputStoppedUnderGate();
@@ -256,13 +239,6 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
         return RealtimeFrameCodec.Encode(RealtimeFrameType.SessionClose, json);
     }
 
-    private async Task WriteToStdinAsync(byte[] frame, CancellationToken ct)
-    {
-        var stdin = _stdin ?? throw new IOException("Realtime stdin is unavailable.");
-        await stdin.WriteAsync(frame, ct).ConfigureAwait(false);
-        await StartFlushAsync(frame, ct).ConfigureAwait(false);
-    }
-
     // 启动前挂断不能给未来的会话遗留关闭帧。已在途时只等本次启动，不把启动错误转给挂断方。
     private async Task<bool> WaitForSessionOpenAsync(CancellationToken ct)
     {
@@ -275,21 +251,6 @@ public sealed partial class RealtimeProviderProcessHost : IRealtimeConversationS
         }
 
         return phase == SessionPhase.Active;
-    }
-
-    // 已持有 stdinWriteLock。此处放行后才算在途，绝不持 _eventGate 做 I/O。
-    private bool TryBeginInputWrite()
-    {
-        lock (_eventGate)
-        {
-            if (_inputPhase != InputPhase.AwaitingWrite || !CanAcceptInput)
-            {
-                return false;
-            }
-
-            _inputPhase = InputPhase.Open;
-            return true;
-        }
     }
 
     /// <inheritdoc />
