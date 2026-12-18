@@ -12,17 +12,6 @@ namespace Netor.Sayinput.Providers.MossLiveRealtime;
 /// </summary>
 internal sealed partial class RealtimeSession
 {
-    /// <summary>会话状态：Ready = 进程就绪但无会话；Open = SessionOpen 已受理。</summary>
-    private enum SessionState
-    {
-        /// <summary>进程 ready，等待 SessionOpen；此态 InputAudio 直接丢弃。</summary>
-        Ready,
-
-        /// <summary>会话已开启，可受理音频与控制帧。</summary>
-        Open,
-    }
-
-    /// <summary>serve 配置快照：只存内存，不落日志、不进 ProcessState.message（05 §3）。</summary>
     private sealed record ProviderConfig(
         string? Endpoint,
         string? ApiKey,
@@ -33,24 +22,9 @@ internal sealed partial class RealtimeSession
     private readonly RealtimeFrameWriter _writer;
     private readonly RealtimeIdMapper _idMapper = new();
     private ProviderConfig? _config;
-    private SessionState _state = SessionState.Ready;
-    private long _inputDropped;
+    private InputLedger? _input;
     private long _outputDropped;
-
-    /// <summary>上行合块大小：5 × 640 B = 3200 B，即 16 kHz PCM16 单声道 100 ms，与官方建议的上行片长一致。</summary>
-    private const int UplinkChunkBytes = 3200;
-
-    /// <summary>上行合块缓冲：IPC 仍是 640 B/20 ms 帧，这里累积到 3200 B 再整块上送，避免每 20 ms 一个 WebSocket 消息拉长上游 VAD 端点判定。</summary>
-    private byte[] _uplinkBuffer = new byte[UplinkChunkBytes];
-
-    /// <summary>合块缓冲已填字节数。</summary>
-    private int _uplinkFilled;
-
-    /// <summary>当前会话上游客户端；SessionOpen 建连成功后非 null。</summary>
     private MossUpstreamClient? _client;
-
-    /// <summary>当前本地会话 id，供上游异步回调组帧。</summary>
-    private string _sessionId = "";
 
     private RealtimeSession(RealtimeFrameWriter writer)
     {
@@ -113,8 +87,7 @@ internal sealed partial class RealtimeSession
             if (headerRead == 0)
             {
                 // 干净 EOF：先关闭上游连接再正常退出。
-                await CloseUpstreamAsync().ConfigureAwait(false);
-                await StopPlaybackAsync().ConfigureAwait(false);
+                await FinishPreviousAsync().ConfigureAwait(false);
                 return 0; // 主程序关闭 stdin：干净 EOF。
             }
 
@@ -216,10 +189,10 @@ internal sealed partial class RealtimeSession
         }
 
         // MOSS 侧 IdMapper.Reset 无参（sessionId 合法性已在本方法上方校验，映射器不另存凭据）。
+        await FinishPreviousAsync().ConfigureAwait(false);
+        var input = new InputLedger(open.SessionId);
+        _input = input;
         _idMapper.Reset();
-        _sessionId = open.SessionId;
-        _state = SessionState.Open;
-        _inputDropped = 0;
         _outputDropped = 0;
         _outputEnabled = open.OutputEnabledEffective;
         ResetPlayback();
@@ -227,7 +200,7 @@ internal sealed partial class RealtimeSession
         // a-2 接缝：经 partial 分部的 OpenUpstreamAsync 建上游连接；
         // 建连失败已发 Failed+Closed，不发 Ready。
         StartPlayback(); // 8b：启动本地播放（离线骨架模式也启动，sink 不支持时入队侧计数丢弃）。
-        if (_config is not null && !await OpenUpstreamAsync(open, ct).ConfigureAwait(false))
+        if (_config is not null && !await OpenUpstreamAsync(open, input, ct).ConfigureAwait(false))
         {
             return 0;
         }
@@ -238,17 +211,6 @@ internal sealed partial class RealtimeSession
             Capabilities = new RealtimeCapabilitiesPayload { InputAudio = true, OutputAudio = true },
         }, ctx.ReadyPayload, ct).ConfigureAwait(false);
         return 0;
-    }
-
-    /// <summary>
-    /// 清空上行合块缓冲（残余不补发）：仅在会话关闭与上游断连收尾时调用。
-    /// 打断（0x14 InterruptOutput）只撤销目标输出，录音与上行推送不中断，故不在此调用（05 L118）。
-    /// 未满 3200 B 的残余若在收尾时补发，上游会收到一块不完整的音频。
-    /// </summary>
-    private void ClearUplinkBuffer()
-    {
-        _uplinkFilled = 0;
-        Array.Clear(_uplinkBuffer);
     }
 
     /// <summary>
@@ -264,27 +226,9 @@ internal sealed partial class RealtimeSession
             return await FailAsync(error ?? "InputAudio 载荷非法").ConfigureAwait(false);
         }
 
-        if (_state == SessionState.Open)
-        {
-            if (_client is not null)
-            {
-                // IPC 帧仍是 640 B/20 ms；子进程内累积到 3200 B（100 ms）再整块上送。
-                // 累积块交给异步发送后不再复用，所以满块时换新数组（每 100 ms 一次分配，开销可忽略）。
-                payload.AsSpan(frame.PcmOffset, frame.PcmLength).CopyTo(_uplinkBuffer.AsSpan(_uplinkFilled));
-                _uplinkFilled += frame.PcmLength;
-                if (_uplinkFilled >= UplinkChunkBytes)
-                {
-                    var chunk = _uplinkBuffer;
-                    _uplinkBuffer = new byte[UplinkChunkBytes];
-                    _uplinkFilled = 0;
-                    _ = SafeSendAsync(_client.SendAudioAsync(chunk, CancellationToken.None));
-                }
-            }
-            else
-            {
-                _inputDropped++;
-            }
-        }
+        var client = _client;
+        _ = _input?.Append(payload.AsSpan(frame.PcmOffset, frame.PcmLength),
+            client is null ? null : chunk => client.SendAudioAsync(chunk, CancellationToken.None));
 
         return 0;
     }
@@ -300,7 +244,7 @@ internal sealed partial class RealtimeSession
             return await FailAsync("InterruptOutput 载荷不是合法 JSON").ConfigureAwait(false);
         }
 
-        if (_state == SessionState.Open)
+        if (_input is { IsOpen: true })
         {
             // MOSS 上游无显式取消 API，打断由持续上行语音自然触发。
             // 05 L118：插话只撤销目标输出，录音与上行推送不中断，因此不清上行合块缓冲；
@@ -329,21 +273,17 @@ internal sealed partial class RealtimeSession
             return await FailAsync("SessionClose 载荷不是合法 JSON").ConfigureAwait(false);
         }
 
-        if (_state == SessionState.Open)
+        if (_input is { } input && input.SessionId == close.SessionId &&
+            await input.TrySealAsync().ConfigureAwait(false) is long dropped)
         {
-            // 先关闭上游 WebSocket 会话再发 Closed（CloseUpstreamAsync 在 partial 分部文件实现）。
-            await CloseUpstreamAsync().ConfigureAwait(false);
-            await StopPlaybackAsync().ConfigureAwait(false); // 8b：停播清队释放设备。
+            await ReleaseAsync(input).ConfigureAwait(false);
             await _writer.WriteJsonAsync(RealtimeFrameType.Closed, new ClosedPayload
             {
                 SessionId = close.SessionId,
                 Reason = "completed",
-                InputDropped = _inputDropped,
+                InputDropped = dropped,
                 OutputDropped = TotalOutputDropped,
             }, RealtimeJsonContext.Default.ClosedPayload, ct).ConfigureAwait(false);
-            _inputDropped = 0;
-            _outputDropped = 0;
-            _state = SessionState.Ready;
         }
 
         return 0;

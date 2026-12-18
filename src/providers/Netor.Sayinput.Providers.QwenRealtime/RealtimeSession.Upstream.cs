@@ -30,7 +30,7 @@ internal sealed partial class RealtimeSession
             return await FailAsync("ToolResult 载荷不是合法 JSON").ConfigureAwait(false);
         }
 
-        if (_state == SessionState.Open && _client is not null)
+        if (_input is { IsOpen: true } && _client is not null)
         {
             string outputJson;
             if (!string.IsNullOrEmpty(result.Output))
@@ -67,11 +67,11 @@ internal sealed partial class RealtimeSession
     /// stderr 记脱敏原因 → Failed(2003, 可恢复) → Closed(failed, 携丢弃计数) → 计数清零回 Ready → 停播释放设备 → 关上游。
     /// 全程 CancellationToken.None；管道已关的 IOException / ObjectDisposedException 吞掉。
     /// </summary>
-    private async Task OnUpstreamDisconnectedAsync(string reason)
+    private async Task OnUpstreamDisconnectedAsync(InputLedger input, string reason)
     {
-        if (_state != SessionState.Open)
+        if (await input.TrySealAsync().ConfigureAwait(false) is not long dropped)
         {
-            return; // 迟到断连：会话已关闭或从未开启，不重复发 Closed。
+            return;
         }
 
         try
@@ -79,25 +79,24 @@ internal sealed partial class RealtimeSession
             await Console.Error.WriteLineAsync("上游断连: " + reason).ConfigureAwait(false);
             await _writer.WriteJsonAsync(RealtimeFrameType.Failed, new FailedPayload
             {
-                SessionId = _sessionId, Code = 2003, Message = "上游连接断开", Recoverable = true,
+                SessionId = input.SessionId, Code = 2003, Message = "上游连接断开", Recoverable = true,
             }, RealtimeJsonContext.Default.FailedPayload, CancellationToken.None).ConfigureAwait(false);
             await _writer.WriteJsonAsync(RealtimeFrameType.Closed, new ClosedPayload
             {
-                SessionId = _sessionId,
+                SessionId = input.SessionId,
                 Reason = "failed",
-                InputDropped = _inputDropped,
+                InputDropped = dropped,
                 OutputDropped = TotalOutputDropped,
             }, RealtimeJsonContext.Default.ClosedPayload, CancellationToken.None).ConfigureAwait(false);
-            _inputDropped = 0;
-            _outputDropped = 0;
-            _state = SessionState.Ready;
-            await StopPlaybackAsync().ConfigureAwait(false); // 7b：断连停播释放设备。
-            await CloseUpstreamAsync().ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
             // 主程序已关管道：无法回帧，静默收尾。
             _ = ex;
+        }
+        finally
+        {
+            await ReleaseAsync(input).ConfigureAwait(false);
         }
     }
 
@@ -129,9 +128,6 @@ internal sealed partial class RealtimeSession
     /// <summary>关闭并释放上游连接（SessionClose / EOF / 建连失败收尾共用）；异常吞掉，幂等。</summary>
     private async Task CloseUpstreamAsync()
     {
-        // 收尾先清上行合块缓冲：未满块残余不得在关闭时补发，也不得跨会话残留。
-        ClearUplinkBuffer();
-
         if (_client is null)
         {
             return;
