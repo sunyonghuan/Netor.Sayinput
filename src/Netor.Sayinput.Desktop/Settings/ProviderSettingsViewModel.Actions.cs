@@ -374,6 +374,7 @@ public sealed partial class ProviderSettingsViewModel
             }
 
             row.ApplyChoices(result.Choices);
+            await PersistChoiceLabelsAsync(choice.Registered.Descriptor, row.Key, result.Choices).ConfigureAwait(true);
             StatusFailed = false;
             StatusText = ProviderSettingsText.ChoicesFetched(result.Choices.Count);
         }
@@ -388,6 +389,26 @@ public sealed partial class ProviderSettingsViewModel
         finally
         {
             Busy = false;
+        }
+    }
+
+    /// <summary>
+    /// 把拉取到的 {id:名称} 对照表并入供应商 config.json 的保留键，重启后下拉才能显示名称（05 §5.5）。
+    /// 对照表只是显示辅助：写盘失败不影响拉取成功的状态行；本类没有日志器，静默跳过。
+    /// </summary>
+    private async Task PersistChoiceLabelsAsync(
+        ProviderDescriptor descriptor,
+        string fieldKey,
+        IReadOnlyList<ProviderEnumOption> choices)
+    {
+        try
+        {
+            var merged = ProviderChoiceLabels.Merge(_store.Read(descriptor).Values, fieldKey, choices);
+            await Task.Run(() => _store.TryWrite(descriptor, merged, out _)).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 静默跳过：保留键写不进去只影响重启后的显示名，不能覆盖「拉取成功」的状态。
         }
     }
 }

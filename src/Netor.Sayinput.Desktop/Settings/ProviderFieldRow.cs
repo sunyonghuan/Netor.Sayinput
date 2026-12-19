@@ -21,7 +21,12 @@ public sealed partial class ProviderFieldRow : Bindable
     private ProviderEnumOption? _selected;
     private string _error = string.Empty;
 
-    public ProviderFieldRow(ProviderField field, object? value)
+    /// <param name="value">已存配置值或 manifest 默认值。</param>
+    /// <param name="choiceLabels">
+    /// 可选：provider config.json 保留键里的 {fieldKey:{id:名称}} 对照表（读回时为 JsonElement），
+    /// 用于把动态下拉的 id 还原成显示名。
+    /// </param>
+    public ProviderFieldRow(ProviderField field, object? value, object? choiceLabels = null)
     {
         ArgumentNullException.ThrowIfNull(field);
         Field = field;
@@ -31,7 +36,7 @@ public sealed partial class ProviderFieldRow : Bindable
         Placeholder = field.Placeholder ?? string.Empty;
         IsAdvanced = field.Advanced;
         Group = string.IsNullOrWhiteSpace(field.Group) ? DefaultGroup : field.Group!;
-        LoadOptions(value as string);
+        LoadOptions(value as string, choiceLabels);
         Apply(value);
     }
 

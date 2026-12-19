@@ -80,8 +80,10 @@ public sealed partial class ProviderFieldRow
     /// <summary>
     /// 初始化下拉选项：<c>enum</c> 用 <c>constraints.options</c>；
     /// 动态下拉在手动拉取前只展示当前值，没有名称时用原值作标签。
+    /// <paramref name="choiceLabels"/> 是 provider config.json 保留键里的 {fieldKey:{id:名称}} 对照表，
+    /// 能查到名称时用名称作标签，查不到回落为 id。
     /// </summary>
-    private void LoadOptions(string? value)
+    private void LoadOptions(string? value, object? choiceLabels)
     {
         if (Field.Constraints?.Options is { Count: > 0 } declared)
         {
@@ -102,7 +104,8 @@ public sealed partial class ProviderFieldRow
 
         if (!string.IsNullOrWhiteSpace(current))
         {
-            _options = [new ProviderEnumOption { Value = current, Label = current }];
+            var label = ProviderChoiceLabels.TryResolve(choiceLabels, Key, current) ?? current;
+            _options = [new ProviderEnumOption { Value = current, Label = label }];
         }
     }
 }

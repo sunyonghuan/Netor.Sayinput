@@ -15,13 +15,19 @@ public static class ProviderFormBuilder
     /// <summary>
     /// 生成分组：先普通组、后「高级」组；组按首次出现顺序；组内 <c>order</c> 升序，
     /// <c>order</c> 相同按声明顺序；<c>required</c> 且无默认值的字段在相同 <c>order</c> 时置顶。
+    /// <paramref name="choiceLabels"/> 是 config.json 保留键里的候选名称对照表，可省略：省略时从
+    /// <paramref name="values"/> 的保留键读取，用于把动态下拉的 id 还原成显示名。
     /// </summary>
     public static IReadOnlyList<ProviderFieldGroup> Build(
         IReadOnlyList<ProviderField> fields,
-        IReadOnlyDictionary<string, object?> values)
+        IReadOnlyDictionary<string, object?> values,
+        object? choiceLabels = null)
     {
         ArgumentNullException.ThrowIfNull(fields);
         ArgumentNullException.ThrowIfNull(values);
+
+        // 保留键属于未知键，从磁盘读回时就是 JsonElement（对象）。
+        var labels = choiceLabels ?? values.GetValueOrDefault(ProviderChoiceLabels.Key);
 
         var normal = new List<(ProviderField Field, int DeclaredIndex, ProviderFieldRow Row)>();
         var advanced = new List<(ProviderField Field, int DeclaredIndex, ProviderFieldRow Row)>();
@@ -30,7 +36,7 @@ public static class ProviderFormBuilder
         {
             var field = fields[index];
             var value = values.TryGetValue(field.Key, out var stored) ? stored : ReadDefault(field);
-            var row = new ProviderFieldRow(field, value);
+            var row = new ProviderFieldRow(field, value, labels);
 
             if (field.Advanced)
             {

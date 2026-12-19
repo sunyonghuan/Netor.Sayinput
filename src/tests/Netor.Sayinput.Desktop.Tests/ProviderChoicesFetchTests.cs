@@ -24,13 +24,13 @@ public sealed class ProviderChoicesFetchTests
         var (providers, cli, store) = await CreateAsync();
 
         var voiceRow = providers.Groups.SelectMany(g => g.Rows).Single(r => r.Key == "voiceId");
-        Assert.AreEqual(1, voiceRow.Options.Count);
+        Assert.AreEqual(0, voiceRow.Options.Count, "空值不造空白候选");
         Assert.AreEqual(string.Empty, voiceRow.Text, "首次使用时音色为空");
         Assert.IsFalse(voiceRow.Validate(), "空音色必须校验失败");
         Assert.AreEqual("至少 1 个字符", voiceRow.Error);
         await FetchAsync(providers);
 
-        Assert.AreEqual(1, store.Writes.Count, "拉取前先把其它字段落盘，子进程才能读到最新配置");
+        Assert.AreEqual(2, store.Writes.Count, "拉取前先把其它字段落盘，拉取后再写名称对照表");
         Assert.IsTrue(cli.Calls.Contains("voices"), "拉取命令必须真正执行");
         Assert.AreEqual(ProviderSettingsText.ChoicesFetched(2), providers.StatusText);
         Assert.IsFalse(providers.StatusFailed);
@@ -43,7 +43,8 @@ public sealed class ProviderChoicesFetchTests
 
         await FetchAsync(providers);
 
-        var written = store.Writes.Single();
+        // 拉取流程会写盘两次：先把表单值落盘（子进程才能读到最新配置），拉取成功后再写名称对照表。
+        var written = store.Writes[0];
         Assert.IsFalse(written.ContainsKey("voiceId"), "音色为空时不得把空值写进配置");
         Assert.AreEqual("k", written["apiKey"], "其它字段照常写盘");
     }

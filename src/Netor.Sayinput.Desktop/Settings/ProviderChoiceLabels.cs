@@ -9,7 +9,7 @@ namespace Netor.Sayinput.Desktop.Settings;
 /// 下拉候选由 <c>fields[].choices</c> 命令在运行期拉取，磁盘上只有 id 没有名称；
 /// 这里把对照表存进 provider config.json 的保留键，重启后用它把 id 还原成显示名。
 /// </summary>
-internal static class ProviderChoiceLabels
+internal static partial class ProviderChoiceLabels
 {
     /// <summary>
     /// 写入 provider config.json 的内部保留键，用于重启后还原显示名；
