@@ -43,6 +43,9 @@ internal sealed partial class RealtimeSession
     /// <summary>播放消费循环任务；null 表示循环未启动或已收尾。</summary>
     private Task? _playbackTask;
 
+    /// <summary>队空时阻塞消费循环；有帧入队或停止播放时 Release 唤醒，避免 10ms 轮询。</summary>
+    private SemaphoreSlim _playbackSignal = new(0);
+
     /// <summary>输出播放总开关；false 时下行音频计数丢弃（预留静音 / 降级配置用）。</summary>
     private bool _outputEnabled = true;
 
@@ -67,6 +70,7 @@ internal sealed partial class RealtimeSession
             if (_tails.Remove((runId, turnId), out var tail))
             {
                 _playbackQueue.Enqueue(tail); // 新数组未写入的后缀已为零。
+                _playbackSignal.Release();
             }
         }
     }
@@ -81,14 +85,18 @@ internal sealed partial class RealtimeSession
         if (_playbackTask is null)
         {
             _playbackCts = new CancellationTokenSource();
-            _playbackTask = Task.Run(() => PlaybackLoopAsync(_playbackCts.Token));
+            _playbackTask = Task.Factory.StartNew(
+                () => PlaybackLoopAsync(_playbackCts.Token),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach,
+                TaskScheduler.Default).Unwrap();
         }
     }
 
     /// <summary>
-    /// 播放消费循环：出队当前代次帧送 sink；队空时短延时轮询（10ms）。
+    /// 播放消费循环：队里有数据时连续写入设备（每轮最多 25 帧）；队空时用信号量等待唤醒。
     /// sink.Play 返回实际写入字节后按帧归属累计（回执由 tracker 判定）；未写入则计丢弃且不发回执；
-    /// sink 为 null 或不支持时帧已出队，只计丢弃不发回执（未实际播放不得伪造）。
+    /// sink 为 null 或不支持时帧已出队，只计丢弃不发回执（未实际播放不得伪造），且不计入本轮写入帧数。
     /// 取消（<see cref="OperationCanceledException"/>）为正常收尾，不向外抛。
     /// </summary>
     private async Task PlaybackLoopAsync(CancellationToken ct)
@@ -97,7 +105,8 @@ internal sealed partial class RealtimeSession
         {
             while (!ct.IsCancellationRequested)
             {
-                if (_playbackQueue.TryDequeue(out var frame))
+                var writtenFrames = 0;
+                while (writtenFrames < 25 && _playbackQueue.TryDequeue(out var frame))
                 {
                     var item = frame.Payload;
                     var sink = _sink;
@@ -115,10 +124,16 @@ internal sealed partial class RealtimeSession
                     }
 
                     _playbackTracker.OnFramePlayed(frame.Generation, item.RunId, item.TurnId, item.Parts, remaining);
+                    writtenFrames++;
+                }
+
+                if (writtenFrames == 0)
+                {
+                    await _playbackSignal.WaitAsync(ct).ConfigureAwait(false);
                 }
                 else
                 {
-                    await Task.Delay(10, ct).ConfigureAwait(false);
+                    await Task.Delay(20, ct).ConfigureAwait(false);
                 }
             }
         }
@@ -155,6 +170,7 @@ internal sealed partial class RealtimeSession
                 if (item.ValidBytes == item.Pcm.Length)
                 {
                     _playbackQueue.Enqueue(item);
+                    _playbackSignal.Release();
                     item = null;
                 }
             }
@@ -204,6 +220,7 @@ internal sealed partial class RealtimeSession
         if (_playbackCts is not null)
         {
             _playbackCts.Cancel();
+            _playbackSignal.Release();
         }
 
         if (_playbackTask is not null)
@@ -229,6 +246,8 @@ internal sealed partial class RealtimeSession
 
         _sink?.Dispose();
         _sink = null;
+        _playbackSignal.Dispose();
+        _playbackSignal = new SemaphoreSlim(0);
     }
 
     /// <summary>累计输出丢弃帧数：会话级丢弃 + 队列侧丢弃（Closed 终帧汇总用）。</summary>
