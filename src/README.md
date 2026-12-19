@@ -18,6 +18,7 @@
 | `Netor.Sayinput.Cli/` | 无界面宿主 | 控制台冒烟宿主，用于 M2/M3 里程碑的无界面验证 | → Application、Domain |
 | [`providers/`](./providers/README.md) | 语音供应商 | Echo、Mosslive、QianwenAsr 子进程 | → Domain |
 | [`tools/`](./tools/README.md) | 软件集成扩展 | 每个工具项目对接相应软件，可声明多项工具 | 遵守软件工具契约 |
+| [Netor.Model3D.DreamStudio/](./Netor.Model3D.DreamStudio/README.md) | 独立创作工具 T-DS01 | 三维角色、换装和动画工作台（目录已建） | 与生产工程互不引用 |
 | `tests/` | — | 单元 / 组件 / 架构 / 集成测试工程，与被测层同名加 `Tests` 后缀 | 引用被测层 |
 
 依赖方向固定为 `Desktop → Application → Domain`；`Infrastructure` 只实现 `Domain` 定义的接口，且**仅允许在 `CompositionRoot` 注册**。禁止循环引用，禁止 `Domain` 反向引用上层。

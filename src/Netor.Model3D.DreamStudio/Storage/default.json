@@ -1,0 +1,775 @@
+{
+  "schemaVersion": 1,
+  "rig": "q-v1",
+  "startCharacter": "jiangxue",
+  "characters": [
+    {
+      "id": "jiangxue",
+      "name": "绛雪",
+      "body": {
+        "height": 1.0,
+        "headScale": 1.0,
+        "faceWidth": 1.0
+      },
+      "wear": []
+    },
+    {
+      "id": "xiaoyue",
+      "name": "小月",
+      "body": {
+        "headScale": 1.02,
+        "faceWidth": 0.93,
+        "height": 1.04,
+        "calfLength": 1.1,
+        "faceLength": 1.05,
+        "eyeSize": 0.9
+      },
+      "wear": []
+    }
+  ],
+  "parts": [
+    {
+      "id": "pin-camellia-l",
+      "slots": [
+        "head.pin.L"
+      ],
+      "shape": "camellia",
+      "color": "#DD4146",
+      "name": "山茶金钗"
+    },
+    {
+      "id": "pin-jade-l",
+      "slots": [
+        "head.pin.L"
+      ],
+      "shape": "jadePin",
+      "color": "#3EAAA0",
+      "name": "玉簪"
+    },
+    {
+      "id": "wide-l",
+      "slots": [
+        "arm.sleeve.L"
+      ],
+      "shape": "sleeve",
+      "width": 0.62,
+      "color": "#FFF6D9",
+      "name": "月白广袖"
+    },
+    {
+      "id": "wide-r",
+      "slots": [
+        "arm.sleeve.R"
+      ],
+      "shape": "sleeve",
+      "width": 0.62,
+      "color": "#FFF6D9",
+      "name": "月白广袖"
+    },
+    {
+      "id": "slim-l",
+      "slots": [
+        "arm.sleeve.L"
+      ],
+      "shape": "sleeve",
+      "width": 0.32,
+      "color": "#B4E9DB",
+      "name": "薄荷窄袖"
+    },
+    {
+      "id": "slim-r",
+      "slots": [
+        "arm.sleeve.R"
+      ],
+      "shape": "sleeve",
+      "width": 0.32,
+      "color": "#B4E9DB",
+      "name": "薄荷窄袖"
+    },
+    {
+      "id": "red-top",
+      "slots": [
+        "upper.body"
+      ],
+      "shape": "bodice",
+      "color": "#FFF6D9",
+      "name": "月白交领"
+    },
+    {
+      "id": "red-skirt",
+      "slots": [
+        "lower.body"
+      ],
+      "shape": "pleatedSkirt",
+      "pleats": 12,
+      "color": "#A31E37",
+      "name": "绛红褶裙"
+    },
+    {
+      "id": "moon-dress",
+      "slots": [
+        "upper.body",
+        "lower.body"
+      ],
+      "shape": "dress",
+      "color": "#DFEBFA",
+      "name": "月影连衣裙"
+    },
+    {
+      "id": "bell-l",
+      "slots": [
+        "face.ear.L"
+      ],
+      "shape": "earring",
+      "color": "#F7B354",
+      "name": "金铃"
+    },
+    {
+      "id": "jade-l",
+      "slots": [
+        "hand.wrist.L"
+      ],
+      "shape": "bangle",
+      "color": "#3D9F88",
+      "name": "翡翠镯"
+    },
+    {
+      "id": "fan-l",
+      "slots": [
+        "hand.held.L"
+      ],
+      "shape": "fan",
+      "color": "#F3A19D",
+      "name": "团扇"
+    },
+    {
+      "id": "short-l",
+      "slots": [
+        "sock.L"
+      ],
+      "shape": "sock",
+      "color": "#FFF3DC",
+      "name": "云白袜"
+    },
+    {
+      "id": "long-l",
+      "slots": [
+        "sock.L"
+      ],
+      "shape": "stocking",
+      "color": "#79AAA7",
+      "name": "青黛长袜"
+    },
+    {
+      "id": "silk-l",
+      "slots": [
+        "shoe.L"
+      ],
+      "shape": "slipper",
+      "color": "#AF2545",
+      "name": "绣鞋"
+    },
+    {
+      "id": "boots-l",
+      "slots": [
+        "shoe.L"
+      ],
+      "shape": "boot",
+      "color": "#45314C",
+      "name": "乌皮靴"
+    },
+    {
+      "id": "pin-camellia-r",
+      "slots": [
+        "head.pin.R"
+      ],
+      "shape": "camellia",
+      "color": "#DD4146",
+      "name": "山茶金钗"
+    },
+    {
+      "id": "pin-jade-r",
+      "slots": [
+        "head.pin.R"
+      ],
+      "shape": "jadePin",
+      "color": "#3EAAA0",
+      "name": "玉簪"
+    },
+    {
+      "id": "bell-r",
+      "slots": [
+        "face.ear.R"
+      ],
+      "shape": "earring",
+      "color": "#F7B354",
+      "name": "金铃"
+    },
+    {
+      "id": "jade-r",
+      "slots": [
+        "hand.wrist.R"
+      ],
+      "shape": "bangle",
+      "color": "#3D9F88",
+      "name": "翡翠镯"
+    },
+    {
+      "id": "fan-r",
+      "slots": [
+        "hand.held.R"
+      ],
+      "shape": "fan",
+      "color": "#F3A19D",
+      "name": "团扇"
+    },
+    {
+      "id": "short-r",
+      "slots": [
+        "sock.R"
+      ],
+      "shape": "sock",
+      "color": "#FFF3DC",
+      "name": "云白袜"
+    },
+    {
+      "id": "long-r",
+      "slots": [
+        "sock.R"
+      ],
+      "shape": "stocking",
+      "color": "#79AAA7",
+      "name": "青黛长袜"
+    },
+    {
+      "id": "silk-r",
+      "slots": [
+        "shoe.R"
+      ],
+      "shape": "slipper",
+      "color": "#AF2545",
+      "name": "绣鞋"
+    },
+    {
+      "id": "boots-r",
+      "slots": [
+        "shoe.R"
+      ],
+      "shape": "boot",
+      "color": "#45314C",
+      "name": "乌皮靴"
+    },
+    {
+      "id": "night",
+      "slots": [
+        "head.hair"
+      ],
+      "shape": "buns",
+      "color": "#342439",
+      "name": "双髻"
+    },
+    {
+      "id": "lake",
+      "slots": [
+        "head.hair"
+      ],
+      "shape": "longHair",
+      "color": "#254458",
+      "name": "披发"
+    },
+    {
+      "id": "stone",
+      "slots": [
+        "neck.jewel"
+      ],
+      "shape": "pendant",
+      "color": "#18A297",
+      "name": "玉坠"
+    },
+    {
+      "id": "cape",
+      "slots": [
+        "shoulder.cape"
+      ],
+      "shape": "cape",
+      "color": "#8F3355",
+      "name": "霞披"
+    },
+    {
+      "id": "sea-top",
+      "slots": [
+        "upper.body"
+      ],
+      "shape": "bodice",
+      "color": "#308C93",
+      "name": "碧水衫"
+    },
+    {
+      "id": "rose",
+      "slots": [
+        "lower.body"
+      ],
+      "shape": "shortSkirt",
+      "color": "#CB5364",
+      "name": "蔷薇短裙"
+    },
+    {
+      "id": "trousers",
+      "slots": [
+        "lower.body"
+      ],
+      "shape": "trousers",
+      "color": "#2E5474",
+      "name": "藏蓝裤"
+    },
+    {
+      "id": "sash",
+      "slots": [
+        "waist.belt"
+      ],
+      "shape": "belt",
+      "color": "#B7294A",
+      "name": "绛红腰封"
+    },
+    {
+      "id": "blue",
+      "slots": [
+        "waist.belt"
+      ],
+      "shape": "belt",
+      "color": "#338687",
+      "name": "青玉腰封"
+    }
+  ],
+  "outfits": [
+    {
+      "id": "moon",
+      "wear": [
+        "pin-jade-l",
+        "slim-l",
+        "slim-r",
+        "moon-dress",
+        "lake",
+        "blue",
+        "long-l",
+        "long-r",
+        "boots-l",
+        "boots-r",
+        "fan-r"
+      ],
+      "name": "月影流光"
+    },
+    {
+      "id": "snow",
+      "name": "绛雪山茶",
+      "wear": [
+        "pin-camellia-l",
+        "wide-l",
+        "wide-r",
+        "red-top",
+        "red-skirt",
+        "night",
+        "stone",
+        "sash",
+        "short-l",
+        "short-r",
+        "silk-l",
+        "silk-r",
+        "bell-r",
+        "jade-r"
+      ]
+    },
+    {
+      "id": "garden",
+      "name": "竹林轻装",
+      "wear": [
+        "slim-l",
+        "slim-r",
+        "sea-top",
+        "trousers",
+        "blue",
+        "boots-l",
+        "boots-r"
+      ]
+    }
+  ],
+  "clips": [
+    {
+      "id": "wave",
+      "durationMs": 2460,
+      "tracks": [
+        {
+          "channel": "wave",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              810,
+              1
+            ],
+            [
+              1500,
+              0.6
+            ],
+            [
+              2460,
+              0
+            ]
+          ]
+        },
+        {
+          "channel": "smile",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              810,
+              0.65
+            ],
+            [
+              2460,
+              0
+            ]
+          ]
+        }
+      ],
+      "name": "挥袖"
+    },
+    {
+      "id": "bow",
+      "name": "行礼",
+      "durationMs": 2860,
+      "tracks": [
+        {
+          "channel": "bow",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              1200,
+              1
+            ],
+            [
+              1610,
+              0.92
+            ],
+            [
+              2860,
+              0
+            ]
+          ]
+        },
+        {
+          "channel": "blink",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              980,
+              0.1
+            ],
+            [
+              1110,
+              1
+            ],
+            [
+              1760,
+              1
+            ],
+            [
+              1980,
+              0
+            ],
+            [
+              2860,
+              0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "listen",
+      "name": "倾听",
+      "durationMs": 2650,
+      "tracks": [
+        {
+          "channel": "listen",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              900,
+              0.92
+            ],
+            [
+              1650,
+              1
+            ],
+            [
+              2650,
+              0
+            ]
+          ]
+        },
+        {
+          "channel": "brow",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              750,
+              0.65
+            ],
+            [
+              2650,
+              0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "talk",
+      "name": "无声说话",
+      "durationMs": 2200,
+      "tracks": [
+        {
+          "channel": "jaw",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              240,
+              0.91
+            ],
+            [
+              420,
+              0.2
+            ],
+            [
+              720,
+              0.81
+            ],
+            [
+              900,
+              0
+            ],
+            [
+              1150,
+              0.92
+            ],
+            [
+              1300,
+              0.5
+            ],
+            [
+              1480,
+              0
+            ],
+            [
+              1700,
+              0.65
+            ],
+            [
+              1890,
+              0.15
+            ],
+            [
+              2200,
+              0
+            ]
+          ]
+        },
+        {
+          "channel": "spread",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              410,
+              1
+            ],
+            [
+              810,
+              0
+            ],
+            [
+              1570,
+              1
+            ],
+            [
+              2200,
+              0
+            ]
+          ]
+        },
+        {
+          "channel": "round",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              190,
+              0
+            ],
+            [
+              700,
+              1
+            ],
+            [
+              1110,
+              0
+            ],
+            [
+              2200,
+              0
+            ]
+          ]
+        },
+        {
+          "channel": "press",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              1250,
+              0
+            ],
+            [
+              1470,
+              1
+            ],
+            [
+              1680,
+              0
+            ],
+            [
+              2200,
+              0
+            ]
+          ]
+        },
+        {
+          "channel": "smile",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              1600,
+              0.9
+            ],
+            [
+              2200,
+              0
+            ]
+          ]
+        },
+        {
+          "channel": "blink",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              750,
+              0
+            ],
+            [
+              860,
+              1
+            ],
+            [
+              975,
+              0
+            ],
+            [
+              2200,
+              0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hop",
+      "name": "小跳",
+      "durationMs": 1200,
+      "tracks": [
+        {
+          "channel": "hop",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              200,
+              0
+            ],
+            [
+              410,
+              0.8
+            ],
+            [
+              550,
+              1
+            ],
+            [
+              685,
+              0.8
+            ],
+            [
+              920,
+              0
+            ],
+            [
+              1200,
+              0
+            ]
+          ]
+        },
+        {
+          "channel": "smile",
+          "keys": [
+            [
+              0,
+              0
+            ],
+            [
+              555,
+              1
+            ],
+            [
+              1200,
+              0
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

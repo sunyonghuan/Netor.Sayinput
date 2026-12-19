@@ -1,0 +1,38 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Unicode;
+using Netor.Model3D.DreamStudio.Model;
+
+namespace Netor.Model3D.DreamStudio.Storage;
+
+[JsonSerializable(typeof(StudioPackage))]
+[JsonSerializable(typeof(Character))]
+[JsonSerializable(typeof(Character[]))]
+[JsonSerializable(typeof(Part))]
+[JsonSerializable(typeof(Part[]))]
+[JsonSerializable(typeof(Outfit))]
+[JsonSerializable(typeof(Outfit[]))]
+[JsonSerializable(typeof(Clip))]
+[JsonSerializable(typeof(Clip[]))]
+[JsonSerializable(typeof(Track))]
+[JsonSerializable(typeof(Track[]))]
+[JsonSerializable(typeof(double[][]))]
+[JsonSerializable(typeof(double[]))]
+[JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(Dictionary<string, double>))]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+internal sealed partial class StudioJsonContext : JsonSerializerContext
+{
+    public static readonly StudioJsonContext Strict = new(new JsonSerializerOptions
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
+    });
+}

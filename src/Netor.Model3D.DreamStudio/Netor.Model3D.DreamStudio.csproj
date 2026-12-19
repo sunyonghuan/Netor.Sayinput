@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="TKCode.Arc.Graphics3D.Controls" Version="1.3.0" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="TKCode.Arc" />
+    <PackageReference Include="TKCode.Arc.Graphics3D.Controls" />
+    <EmbeddedResource Include="Storage/default.json" LogicalName="default.json" />
+    <InternalsVisibleTo Include="Netor.Model3D.DreamStudio.Tests" />
+  </ItemGroup>
+</Project>
