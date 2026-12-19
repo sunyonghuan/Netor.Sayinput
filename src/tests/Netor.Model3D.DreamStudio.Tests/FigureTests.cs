@@ -28,10 +28,10 @@ public sealed class FigureTests
     private static Vector3 At(Figure figure, string name) => figure.Root.Find(name)!.WorldPosition;
 
     [TestMethod]
-    public void EmptyWear_BothCharactersHaveOnlyUnpaintedPlaster()
+    public void EmptyWear_DefaultCharacterHasOnlyUnpaintedPlaster()
     {
-        foreach (var actor in _pack.Characters)
         {
+            var actor = _pack.Character;
             using var figure = Build(actor);
             var plaster = (PhongMaterial)MeshOf(figure, "body").Material;
             Assert.IsFalse(plaster.VertexColors);
@@ -53,7 +53,7 @@ public sealed class FigureTests
     [TestMethod]
     public void SelectEachPart_OnlyOccupiedSlotsAppearAndBodyIsUnchanged()
     {
-        var actor = _pack.Characters[0];
+        var actor = _pack.Character;
         using var bare = Build(actor);
         var positions = Points(bare, "body");
         foreach (var part in _pack.Parts)
@@ -71,7 +71,7 @@ public sealed class FigureTests
     {
         var player = new Playback();
         player.Seek(_pack.Clips.Single(c => c.Id == "wave"), 810);
-        var actor = _pack.Characters[0];
+        var actor = _pack.Character;
         using var figure = Build(actor);
         figure.Pose(player);
         var wrist = At(figure, "wrist.L");
@@ -113,7 +113,7 @@ public sealed class FigureTests
     [TestMethod]
     public void Standing_DefaultMeshMatchesScaleAndAdultLandmarks()
     {
-        using var figure = Build(_pack.Characters[0]);
+        using var figure = Build(_pack.Character);
         var body = Points(figure, "body");
         var head = Points(figure, "face");
         float height = head.Max(p => p.Y);
@@ -134,7 +134,7 @@ public sealed class FigureTests
     {
         foreach (bool high in new[] { true, false })
         {
-            var actor = _pack.Characters[0];
+            var actor = _pack.Character;
             foreach (string key in PackageRules.Dimensions)
             {
                 var range = PackageRules.Range(key);
@@ -155,7 +155,7 @@ public sealed class FigureTests
     [TestMethod]
     public void Pose_BentAndRaisedArmsKeepCuffsAndJointLengthsAfterResizing()
     {
-        var actor = _pack.Characters[0].Resize("upperArmLength", .88).Resize("forearmLength", 1.16)
+        var actor = _pack.Character.Resize("upperArmLength", .88).Resize("forearmLength", 1.16)
             .Resize("shoulderWidth", .86).Resize("height", 1.08) with { Wear = ["slim-l", "jade-l", "fan-l"] };
         var rig = new CharacterRig(actor);
         using var figure = Build(actor);
@@ -194,7 +194,7 @@ public sealed class FigureTests
     public void Outfit_ScaledAndAnimatedTracksWaistBothCuffsAndFeet(string id)
     {
         var wear = _pack.Outfits.Single(o => o.Id == id).Wear;
-        var actor = _pack.Characters[1].Resize("torsoLength", 1.15).Resize("waistWidth", .87)
+        var actor = _pack.Character.Resize("torsoLength", 1.15).Resize("waistWidth", .87)
             .Resize("forearmLength", 1.13).Resize("footLength", .88) with { Wear = wear };
         using var figure = Build(actor);
         var player = new Playback();
@@ -225,7 +225,7 @@ public sealed class FigureTests
     [TestMethod]
     public void Body_SharesAllEdgesAcrossPelvisShouldersAndWrists()
     {
-        using var figure = Build(_pack.Characters[0]);
+        using var figure = Build(_pack.Character);
         var geometry = MeshOf(figure, "body").Geometry;
         var edges = new HashSet<(int From, int To)>();
         for (int i = 0; i < geometry.IndexCount; i += 3)

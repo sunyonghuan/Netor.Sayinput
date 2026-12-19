@@ -1,8 +1,9 @@
 namespace Netor.Model3D.DreamStudio.Model;
 
 // 快照中的数组、字典只读；编辑时仅替换从根到编辑项的路径。
-internal sealed record StudioPackage(int SchemaVersion, string Rig, string StartCharacter,
-    Character[] Characters, Part[] Parts, Outfit[] Outfits, Clip[] Clips);
+// schemaVersion 2：工作包只含一个角色；旧版（1）多角色包由 PackageCodec 读取时转换。
+internal sealed record StudioPackage(int SchemaVersion, string Rig, Character Character,
+    Part[] Parts, Outfit[] Outfits, Clip[] Clips);
 
 internal sealed record Character(string Id, string Name, string[] Wear, Dictionary<string, double>? Body = null)
 {

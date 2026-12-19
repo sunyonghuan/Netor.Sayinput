@@ -51,51 +51,42 @@ public sealed class BodyCatalogTests
     public void Defaults_EmbeddedV1_KeepsSparseBodiesAndEmptyWear()
     {
         var bytes = PackageCodec.Encode(_pack);
-        var read = PackageCodec.Decode(bytes);
+        var read = PackageCodec.Decode(bytes).Package;
 
-        Assert.AreEqual(1, read.SchemaVersion);
+        Assert.AreEqual(2, read.SchemaVersion);
         Assert.AreEqual("q-v1", read.Rig);
-        Assert.AreEqual("jiangxue", read.StartCharacter);
-        Assert.HasCount(2, read.Characters);
-        AssertBody(read.Characters[0], new() { ["height"] = 1, ["headScale"] = 1, ["faceWidth"] = 1 });
-        Assert.AreEqual("xiaoyue", read.Characters[1].Id);
-        AssertBody(read.Characters[1], new()
-        {
-            ["headScale"] = 1.02, ["faceWidth"] = .93, ["height"] = 1.04,
-            ["calfLength"] = 1.1, ["faceLength"] = 1.05, ["eyeSize"] = .9
-        });
-        foreach (var actor in read.Characters)
-        {
-            Assert.IsEmpty(actor.Wear);
-            foreach (var spec in Added) Assert.AreEqual(1f, actor.Size(spec.Key), spec.Key);
-        }
+        Assert.AreEqual("jiangxue", read.Character.Id);
+        AssertBody(read.Character, new() { ["height"] = 1, ["headScale"] = 1, ["faceWidth"] = 1 });
+        Assert.IsEmpty(read.Character.Wear);
+        foreach (var spec in Added) Assert.AreEqual(1f, read.Character.Size(spec.Key), spec.Key);
         CollectionAssert.AreEqual(bytes, PackageCodec.Encode(read));
     }
 
     [TestMethod]
     public void Decode_MissingAndSparseBody_PreservesExplicitWearWithoutFillingDefaults()
     {
-        var bare = _pack.Characters[0] with { Body = null };
-        var dressed = _pack.Characters[1] with
+        var bare = _pack.Character with { Body = null };
+        var dressed = new Character("dressed", "已穿戴", ["moon-dress", "wide-r", "bell-l"])
         {
-            Body = new() { ["headScale"] = 1.12, ["calfLength"] = .97123 },
-            Wear = ["moon-dress", "wide-r", "bell-l"]
+            Body = new() { ["headScale"] = 1.12, ["calfLength"] = .97123 }
         };
-        byte[] source = FixtureBytes(_pack with { Characters = [bare, dressed] });
+        byte[] source = FixtureBytes(_pack with { Character = bare });
         byte[] input = [.. source];
 
-        var editor = new StudioSession(PackageCodec.Decode(input));
-        var second = editor.Package.Characters[1];
+        var editor = new StudioSession(PackageCodec.Decode(input).Package);
 
         Assert.IsFalse(editor.Dirty);
         Assert.IsEmpty(editor.Actor.Wear);
         foreach (var spec in Bounds()) Assert.AreEqual(1f, editor.Actor.Size(spec.Key), spec.Key);
         Assert.IsNull(editor.Actor.Body);
+
+        // 另一份独立包：显式穿戴和稀疏体型必须原样读回，不补默认值。
+        var second = PackageCodec.Decode(FixtureBytes(_pack with { Character = dressed })).Package.Character;
         Assert.AreEqual(1f, second.Size("height"));
         foreach (var spec in Added) Assert.AreEqual(1f, second.Size(spec.Key), spec.Key);
-        AssertBody(second, dressed.Body);
+        AssertBody(second, dressed.Body!);
         CollectionAssert.AreEqual(dressed.Wear, second.Wear);
-        Assert.AreEqual("wide-r", Wardrobe.Bind(editor.Package.Parts, second.Wear)["arm.sleeve.R"].Id);
+        Assert.AreEqual("wide-r", Wardrobe.Bind(_pack.Parts, second.Wear)["arm.sleeve.R"].Id);
         CollectionAssert.AreEqual(source, input);
         CollectionAssert.AreEqual(source, PackageCodec.Encode(editor.Package));
     }
@@ -115,14 +106,12 @@ public sealed class BodyCatalogTests
     [DynamicData(nameof(Bounds))]
     public void RoundTrip_ClosedBounds_PreservesBothEndpoints(string key, double min, double max)
     {
-        var low = _pack.Characters[0].Resize(key, min);
-        var high = _pack.Characters[1].Resize(key, max);
-        var candidate = _pack with { Characters = [low, high] };
-
-        var read = PackageCodec.Decode(PackageCodec.Encode(candidate));
-
-        Assert.AreEqual(min, read.Characters[0].Body![key], key);
-        Assert.AreEqual(max, read.Characters[1].Body![key], key);
+        var low = _pack with { Character = _pack.Character.Resize(key, min) };
+        var high = _pack with { Character = _pack.Character.Resize(key, max) };
+        var read = PackageCodec.Decode(PackageCodec.Encode(low)).Package;
+        Assert.AreEqual(min, read.Character.Body![key], key);
+        read = PackageCodec.Decode(PackageCodec.Encode(high)).Package;
+        Assert.AreEqual(max, read.Character.Body![key], key);
         Assert.AreEqual((min, max), PackageRules.Range(key), key);
     }
 
@@ -130,32 +119,31 @@ public sealed class BodyCatalogTests
     public void Resize_SingleNewKey_RoundTripsWithoutMutatingSource()
     {
         byte[] original = PackageCodec.Encode(_pack);
-        var changed = _pack.Characters[0].Resize("shoulderSlope", 1.0625);
-        var copy = _pack with { Characters = [changed, _pack.Characters[1]] };
+        var changed = _pack.Character.Resize("shoulderSlope", 1.0625);
+        var copy = _pack with { Character = changed };
 
-        var read = PackageCodec.Decode(PackageCodec.Encode(copy));
+        var read = PackageCodec.Decode(PackageCodec.Encode(copy)).Package;
 
-        Assert.AreNotSame(_pack.Characters[0].Body, changed.Body);
-        Assert.AreEqual(1.0625, read.Characters[0].Body!["shoulderSlope"]);
+        Assert.AreNotSame(_pack.Character.Body, changed.Body);
+        Assert.AreEqual(1.0625, read.Character.Body!["shoulderSlope"]);
         CollectionAssert.AreEqual(original, PackageCodec.Encode(_pack));
     }
 
     [TestMethod]
     public void Decode_AllNewKeys_PreservesOffStepValuesAndWear()
     {
-        var actor = _pack.Characters[1];
-        var values = new Dictionary<string, double>(actor.Body!);
+        var values = new Dictionary<string, double>(_pack.Character.Body!);
         for (int i = 0; i < Added.Length; i++) values.Add(Added[i].Key, 1.000123 + i * .001);
-        var dressed = actor with { Body = values, Wear = ["night", "red-top", "slim-l"] };
-        byte[] source = FixtureBytes(_pack with { Characters = [_pack.Characters[0], dressed] });
+        var dressed = _pack.Character with { Body = values, Wear = ["night", "red-top", "slim-l"] };
+        byte[] source = FixtureBytes(_pack with { Character = dressed });
 
-        var decoded = PackageCodec.Decode(source);
-        var read = PackageCodec.Decode(PackageCodec.Encode(decoded));
+        var decoded = PackageCodec.Decode(source).Package;
+        var read = PackageCodec.Decode(PackageCodec.Encode(decoded)).Package;
 
-        Assert.AreEqual(1, read.SchemaVersion);
+        Assert.AreEqual(2, read.SchemaVersion);
         Assert.AreEqual("q-v1", read.Rig);
-        AssertBody(read.Characters[1], values);
-        CollectionAssert.AreEqual(dressed.Wear, read.Characters[1].Wear);
+        AssertBody(read.Character, values);
+        CollectionAssert.AreEqual(dressed.Wear, read.Character.Wear);
         CollectionAssert.AreEqual(source, PackageCodec.Encode(read));
     }
 
@@ -166,10 +154,10 @@ public sealed class BodyCatalogTests
     [DataRow("lip")]
     public void RoundTrip_BlackRgb_KeepsAllThreeZeros(string prefix)
     {
-        var actor = _pack.Characters[0].Resize(prefix + "R", 0).Resize(prefix + "G", 0).Resize(prefix + "B", 0);
-        var candidate = _pack with { Characters = [actor, _pack.Characters[1]] };
+        var actor = _pack.Character.Resize(prefix + "R", 0).Resize(prefix + "G", 0).Resize(prefix + "B", 0);
+        var candidate = _pack with { Character = actor };
 
-        var read = PackageCodec.Decode(PackageCodec.Encode(candidate)).Characters[0];
+        var read = PackageCodec.Decode(PackageCodec.Encode(candidate)).Package.Character;
 
         foreach (char channel in "RGB")
         {
@@ -177,7 +165,7 @@ public sealed class BodyCatalogTests
             Assert.AreEqual(0d, read.Body![key], key);
             Assert.AreEqual(0f, read.Size(key), key);
         }
-        Assert.HasCount(_pack.Characters[0].Body!.Count + 3, read.Body!);
+        Assert.HasCount(_pack.Character.Body!.Count + 3, read.Body!);
     }
 
     [TestMethod]
@@ -212,16 +200,16 @@ public sealed class BodyCatalogTests
     [TestMethod]
     public void Resize_LegLength_StoresOnlyProportionalSegments()
     {
-        var actor = _pack.Characters[0].Resize("thighLength", 1).Resize("calfLength", .9);
+        var actor = _pack.Character.Resize("thighLength", 1).Resize("calfLength", .9);
         var resized = actor.Resize("legLength", 1.05);
-        var candidate = _pack with { Characters = [resized, _pack.Characters[1]] };
+        var candidate = _pack with { Character = resized };
 
         byte[] bytes = PackageCodec.Encode(candidate);
         using var json = JsonDocument.Parse(bytes);
-        var read = PackageCodec.Decode(bytes).Characters[0];
+        var read = PackageCodec.Decode(bytes).Package.Character;
 
         Assert.DoesNotContain("legLength", PackageRules.Dimensions);
-        Assert.IsFalse(json.RootElement.GetProperty("characters")[0].GetProperty("body").TryGetProperty("legLength", out _));
+        Assert.IsFalse(json.RootElement.GetProperty("character").GetProperty("body").TryGetProperty("legLength", out _));
         Assert.DoesNotContain("legLength", read.Body!.Keys);
         Assert.AreEqual(1.10526, read.Body["thighLength"]);
         Assert.AreEqual(.99474, read.Body["calfLength"]);
@@ -245,8 +233,7 @@ public sealed class BodyCatalogTests
 
     private void AssertRejected(string key, double value)
     {
-        var second = _pack.Characters[1] with { Body = new() { [key] = value } };
-        var candidate = _pack with { Characters = [_pack.Characters[0], second] };
+        var candidate = _pack with { Character = _pack.Character with { Body = new() { [key] = value } } };
 
         AssertField(() => PackageRules.Validate(candidate));
         AssertField(() => PackageCodec.Encode(candidate));
@@ -259,7 +246,7 @@ public sealed class BodyCatalogTests
         void AssertField(Action action)
         {
             var error = Assert.Throws<InvalidDataException>(action, $"{key} = {value:R}");
-            Assert.Contains("characters[1]", error.Message);
+            Assert.Contains("character", error.Message);
             Assert.Contains($".body.{key}", error.Message);
         }
     }

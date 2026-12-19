@@ -7,6 +7,7 @@ using Netor.Model3D.DreamStudio.Model;
 namespace Netor.Model3D.DreamStudio.Storage;
 
 [JsonSerializable(typeof(StudioPackage))]
+[JsonSerializable(typeof(LegacyStudioPackage))]
 [JsonSerializable(typeof(Character))]
 [JsonSerializable(typeof(Character[]))]
 [JsonSerializable(typeof(Part))]
@@ -36,3 +37,7 @@ internal sealed partial class StudioJsonContext : JsonSerializerContext
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
     });
 }
+
+// schemaVersion 1 的只读结构，仅用于读取旧版多角色包并转换为单角色包。
+internal sealed record LegacyStudioPackage(int SchemaVersion, string Rig, string StartCharacter,
+    Character[] Characters, Part[] Parts, Outfit[] Outfits, Clip[] Clips);

@@ -62,19 +62,6 @@ public sealed class StudioSessionTests
     }
 
     [TestMethod]
-    public void CharacterSwitch_DoesNotSetStartupOrLosePreviousEdits()
-    {
-        var editor = Paused();
-        editor.Wear(["slim-l"]);
-        editor.Choose("xiaoyue");
-
-        Assert.AreEqual("jiangxue", editor.Package.StartCharacter);
-        Assert.AreEqual(PlayState.Idle, editor.Player.State);
-        editor.Choose("jiangxue");
-        Assert.Contains("slim-l", editor.Actor.Wear);
-    }
-
-    [TestMethod]
     public void BadReload_PreservesHistoryAndHeldPose()
     {
         var editor = Paused();
@@ -145,7 +132,7 @@ public sealed class StudioSessionTests
         editor.Undo();
         Assert.AreEqual(.65f, editor.Player.Weight("smile"));
         editor.Redo();
-        var reopened = new StudioSession(PackageCodec.Decode(PackageCodec.Encode(editor.Package)));
+        var reopened = new StudioSession(PackageCodec.Decode(PackageCodec.Encode(editor.Package)).Package);
 
         Assert.AreEqual(PlayState.Idle, reopened.Player.State);
         reopened.Player.Seek(reopened.Package.Clips[0], 810);

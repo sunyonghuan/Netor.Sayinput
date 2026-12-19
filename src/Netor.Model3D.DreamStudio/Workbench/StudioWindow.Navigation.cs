@@ -72,7 +72,8 @@ internal sealed partial class StudioWindow
             });
             tab.Styles.Add(new Style(s => s.OfType<Arc.TabItem>().Class(":selected"))
             {
-                Setters = { new Setter(TemplatedControl.BackgroundProperty, Selected) }
+                // Selected 是 StudioWindow.Animation 中的 Clip 属性，会遮蔽同名画刷，必须显式限定
+                Setters = { new Setter(TemplatedControl.BackgroundProperty, StudioPalette.Selected) }
             });
             AutomationProperties.SetName(tab, _titles[i]);
             ToolTip.SetTip(tab, _titles[i]);
@@ -141,19 +142,9 @@ internal sealed partial class StudioWindow
 
     private static Arc.Button NavigationTool(string title, Geometry icon, Action? action = null)
     {
-        var button = Tool(title, icon, action);
+        var button = FlatTool(title, icon, action);
         button.Width = button.Height = 32;
-        button.Background = Brushes.Transparent;
-        button.BorderBrush = Brushes.Transparent;
         button.Foreground = Ink;
-        // Arc Text 的按下态默认降低整个按钮透明度，栏目必须始终保持实色字。
-        button.Opacity = 1;
-        button.IsPressScaleEnabled = false;
-        button.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == IsPointerOverProperty || e.Property == Avalonia.Controls.Button.IsPressedProperty)
-                button.Background = button.IsPointerOver || button.IsPressed ? Highlight : Brushes.Transparent;
-        };
         return button;
     }
 

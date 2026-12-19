@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -39,32 +40,54 @@ internal sealed partial class StudioWindow
 
     private void AddGroup(BodyGroup group)
     {
+        // 折叠卡片：Arc.AccordionItem 负责卡片外观与展开动效，标题右侧保留“复原本组参数”图标。
         var section = new ShapeSection(group);
-        var reset = Tool($"复原{GroupName(group)}组参数", Arc.ArcIcons.RotateCcw, () => ResetGroup(group));
-        var block = Stack(Columns("*,Auto", section.Toggle, reset), section.Rows);
-        block.Spacing = 4;
-        section.SetExpanded(false);
-        if (_activeGroup == group) ExpandGroup(section);
-        section.Toggle.Click += (_, _) => ToggleGroup(section);
-        block.DetachedFromVisualTree += (_, _) =>
+        var reset = FlatTool($"复原{GroupName(group)}组参数", Arc.ArcIcons.RotateCcw, () => ResetGroup(group));
+        var body = new StackPanel { Spacing = 4, Margin = new Thickness(12, 4, 12, 12) };
+        body.Children.Add(section.Rows);
+        section.Card = new Arc.AccordionItem();
+        var header = Columns("*,Auto", section.Title, reset);
+        header.Margin = new Thickness(12, 0, 4, 0);
+        section.Card.Header = header;
+        section.Card.Content = body;
+        section.Card.IsExpanded = _activeGroup == group;
+        body.DetachedFromVisualTree += (_, _) =>
         {
             if (_shape != section) return;
             _shape = null;
             _editor.EndGesture();
         };
-        Add(block);
+        section.Card.ExpandedChanged += (_, _) =>
+        {
+            bool expanded = section.Card.IsExpanded;
+            if (_syncing || expanded == (_activeGroup == group)) return;
+            ToggleGroup(section);
+        };
+        if (_activeGroup == group) ExpandGroup(section);
+        else section.SetExpanded(false);
+        Add(section.Card);
     }
+
+    // _syncing 防止 SetExpanded 写回 IsExpanded 时再次触发 ExpandedChanged。
+    private bool _syncing;
 
     private void ToggleGroup(ShapeSection section)
     {
+        if (_syncing) return;
         EndShapeGesture();
         var previous = _activeGroup;
-        _shape?.SetExpanded(false);
+        bool opening = previous != section.Group;
+        _syncing = true;
+        try
+        {
+            _shape?.SetExpanded(false);
+        }
+        finally { _syncing = false; }
         _shape = null;
-        _activeGroup = previous == section.Group ? null : section.Group;
-        if (_activeGroup is null) return;
+        _activeGroup = opening ? section.Group : null;
+        if (!opening) return;
 
-        // 页面重建也会调用 ExpandGroup，只有组头的鼠标或键盘激活才切镜。
+        // 页面重建也会调用 ExpandGroup，只有用户主动展开才切镜。
         ExpandGroup(section);
         if (FocusOnEnter(previous, section.Group, userInitiated: true) is { } target)
             _scene.Focus(target);
@@ -224,7 +247,8 @@ internal sealed partial class StudioWindow
     private sealed class ShapeSection(BodyGroup group)
     {
         public BodyGroup Group { get; } = group;
-        public Arc.Button Toggle { get; } = ActionButton(GroupName(group), null);
+        public Arc.AccordionItem Card { get; set; } = null!;
+        public TextBlock Title { get; } = Label(GroupName(group), 14, true);
         public StackPanel Rows { get; } = new() { Spacing = 4 };
         public bool Filling { get; private set; }
         public event Action<string?>? Refill;
@@ -247,18 +271,12 @@ internal sealed partial class StudioWindow
                 Refill = null;
                 Rows.Children.Clear();
             }
-            string title = GroupName(Group);
-            var glyph = new Arc.ArcGlyph
+            Title.Foreground = open ? Teal : Ink;
+            if (Card is { } card && card.IsExpanded != open)
             {
-                Data = open ? Arc.ArcIcons.ChevronDown : Arc.ArcIcons.ChevronRight,
-                Size = 16, StrokeThickness = 1.75, VerticalAlignment = VerticalAlignment.Center
-            };
-            var text = Label(title, 14, true);
-            text.Foreground = open ? Teal : Ink;
-            Toggle.Variant = Arc.ButtonVariant.Text;
-            Toggle.HorizontalContentAlignment = HorizontalAlignment.Left;
-            Toggle.Content = Columns("16,Auto", glyph, text);
-            AutomationProperties.SetName(Toggle, (open ? "收起" : "展开") + title);
+                // 由代码设置时通知 ToggleGroup 跳过，避免回环。
+                Card.IsExpanded = open;
+            }
         }
     }
 }

@@ -18,19 +18,7 @@ internal sealed partial class StudioWindow
 
     private void ModelPage()
     {
-        Add(CameraTools("角色"));
-        var list = Choices("角色", Pack.Characters.Select(c => c.Name).ToArray(),
-            Array.IndexOf(Pack.Characters, Actor), i =>
-            {
-                string id = Pack.Characters[i].Id;
-                if (id == Actor.Id) return;
-                EndShapeGesture();
-                Change(() => _editor.Choose(id));
-            });
-        Add(list, ActionButton(Actor.Id == Pack.StartCharacter ? "当前为启动角色" : "设为启动角色", () =>
-        {
-            if (Actor.Id != Pack.StartCharacter) Change(() => _editor.Edit(Pack with { StartCharacter = Actor.Id }));
-        }));
+        Add(CameraTools("镜头"));
         AddGroup(BodyGroup.Form);
         AddGroup(BodyGroup.Trunk);
         AddGroup(BodyGroup.Arms);

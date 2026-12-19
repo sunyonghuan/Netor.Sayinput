@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Media;
 using Arc = TKCode.Arc;
 using static Netor.Model3D.DreamStudio.Workbench.StudioPalette;
@@ -64,6 +65,41 @@ internal static class PanelKit
         button.Padding = default;
         button.Variant = Arc.ButtonVariant.Text;
         ToolTip.SetTip(button, name);
+        return button;
+    }
+
+    // 扁平工具按钮：透明底、无圆角实底，仅在悬停或按下时显示高亮；用于标题区和导航。
+    public static Arc.Button FlatTool(string name, Geometry icon, Action? action = null)
+    {
+        var button = Tool(name, icon, action);
+        button.Background = Brushes.Transparent;
+        button.BorderBrush = Brushes.Transparent;
+        button.CornerRadius = new CornerRadius(0);
+        button.IsPressScaleEnabled = false;
+        button.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == InputElement.IsPointerOverProperty || e.Property == Button.IsPressedProperty)
+                button.Background = button.IsPointerOver || button.IsPressed
+                    ? new SolidColorBrush(Color.Parse("#26FFFFFF")) : Brushes.Transparent;
+        };
+        return button;
+    }
+
+    // 扁平文字按钮：与 FlatTool 同样的透明底，用于“保存”等需要文字的操作。
+    public static Arc.Button FlatAction(string text, Action? action = null)
+    {
+        var button = ActionButton(text, action);
+        button.Variant = Arc.ButtonVariant.Text;
+        button.Background = Brushes.Transparent;
+        button.BorderBrush = Brushes.Transparent;
+        button.CornerRadius = new CornerRadius(0);
+        button.IsPressScaleEnabled = false;
+        button.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == InputElement.IsPointerOverProperty || e.Property == Button.IsPressedProperty)
+                button.Background = button.IsPointerOver || button.IsPressed
+                    ? new SolidColorBrush(Color.Parse("#26FFFFFF")) : Brushes.Transparent;
+        };
         return button;
     }
 

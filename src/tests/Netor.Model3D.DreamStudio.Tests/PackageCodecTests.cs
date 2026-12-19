@@ -16,12 +16,13 @@ public sealed class PackageCodecTests
     {
         var pack = PackageCodec.Defaults();
         var bytes = PackageCodec.Encode(pack);
-        var read = PackageCodec.Decode(bytes);
+        var read = PackageCodec.Decode(bytes).Package;
 
         Assert.IsFalse(JsonSerializer.IsReflectionEnabledByDefault);
         CollectionAssert.AreEqual(bytes, PackageCodec.Encode(read));
-        Assert.AreEqual(1.0, read.Characters[0].Body!["headScale"]);
-        Assert.AreEqual(.93, read.Characters[1].Body!["faceWidth"]);
+        Assert.AreEqual(2, read.SchemaVersion);
+        Assert.AreEqual("jiangxue", read.Character.Id);
+        Assert.AreEqual(1.0, read.Character.Body!["headScale"]);
         Assert.AreEqual(.65, read.Clips[0].Tracks[1].Keys[1][1]);
         Assert.IsFalse(Encoding.UTF8.GetString(bytes).Contains("position", StringComparison.OrdinalIgnoreCase));
     }
@@ -30,30 +31,108 @@ public sealed class PackageCodecTests
     public void MinimalExternalPackage_DoesNotMergeBuiltins()
     {
         var data = """
-            {"schemaVersion":1,"rig":"q-v1","startCharacter":"cat","characters":[{"id":"cat","name":"猫","wear":[]}],
+            {"schemaVersion":2,"rig":"q-v1","character":{"id":"cat","name":"猫","wear":[]},
             "parts":[],"outfits":[],"clips":[]}
             """;
-        var read = PackageCodec.Decode(Encoding.UTF8.GetBytes("\uFEFF" + data));
+        var read = PackageCodec.Decode(Encoding.UTF8.GetBytes("\uFEFF" + data)).Package;
 
-        Assert.AreEqual(1, read.Characters.Length);
-        Assert.AreEqual(1f, read.Characters[0].Size("headScale"));
+        Assert.AreEqual("cat", read.Character.Id);
+        Assert.AreEqual(1f, read.Character.Size("headScale"));
         Assert.IsEmpty(read.Parts);
         Assert.IsEmpty(read.Clips);
     }
 
     [TestMethod]
-    [DataRow("\"schemaVersion\": 1", "\"schemaVersion\": 1, \"schemaVersion\": 1")]
+    public void LegacySingleCharacterPackage_ReadsWithoutDiscard()
+    {
+        const string json = """
+            {"schemaVersion":1,"rig":"q-v1","startCharacter":"cat","characters":[{"id":"cat","name":"猫","wear":[]}],
+            "parts":[],"outfits":[],"clips":[]}
+            """;
+        var decoded = PackageCodec.Decode(Encoding.UTF8.GetBytes(json));
+
+        Assert.AreEqual(2, decoded.Package.SchemaVersion);
+        Assert.AreEqual("cat", decoded.Package.Character.Id);
+        Assert.IsEmpty(decoded.Discarded);
+    }
+
+    [TestMethod]
+    public void LegacyMultiCharacterPackage_KeepsStartCharacterAndReportsDiscarded()
+    {
+        const string json = """
+            {"schemaVersion":1,"rig":"q-v1","startCharacter":"b","characters":[
+              {"id":"a","name":"甲","wear":[]},{"id":"b","name":"乙","wear":[]},{"id":"c","name":"丙","wear":[]}],
+            "parts":[],"outfits":[],"clips":[]}
+            """;
+        var decoded = PackageCodec.Decode(Encoding.UTF8.GetBytes(json));
+
+        Assert.AreEqual("b", decoded.Package.Character.Id);
+        CollectionAssert.AreEqual(new[] { "甲", "丙" }, decoded.Discarded);
+    }
+
+    [TestMethod]
+    public void Decode_ReportsTheVersionWrittenInTheFile()
+    {
+        // 来源版本用于“保存前确认升级”：只有文件本身是 v1 才提示。
+        const string legacy = """"{"schemaVersion":1,"rig":"q-v1","startCharacter":"cat","characters":[{"id":"cat","name":"猫","wear":[]}],"parts":[],"outfits":[],"clips":[]}"""";
+        Assert.AreEqual(1, PackageCodec.Decode(Encoding.UTF8.GetBytes(legacy)).SourceVersion);
+
+        byte[] current = PackageCodec.Encode(PackageCodec.Defaults());
+        Assert.AreEqual(2, PackageCodec.Decode(current).SourceVersion);
+    }
+
+    [TestMethod]
+    public void UpgradedPackage_EncodesAsVersion2()
+    {
+        const string legacy = """"{"schemaVersion":1,"rig":"q-v1","startCharacter":"cat","characters":[{"id":"cat","name":"猫","wear":[]}],"parts":[],"outfits":[],"clips":[]}"""";
+        var decoded = PackageCodec.Decode(Encoding.UTF8.GetBytes(legacy));
+
+        var saved = PackageCodec.Decode(PackageCodec.Encode(decoded.Package));
+
+        Assert.AreEqual(2, saved.SourceVersion);
+        Assert.AreEqual("cat", saved.Package.Character.Id);
+    }
+
+    [TestMethod]
+    [DataRow("{\"schemaVersion\":1,\"rig\":\"q-v1\",\"startCharacter\":\"missing\",\"characters\":[{\"id\":\"a\",\"name\":\"甲\",\"wear\":[]}],\"parts\":[],\"outfits\":[],\"clips\":[]}", "startCharacter")]
+    [DataRow("{\"schemaVersion\":1,\"rig\":\"q-v1\",\"startCharacter\":\"a\",\"characters\":[],\"parts\":[],\"outfits\":[],\"clips\":[]}", "characters")]
+    [DataRow("{\"schemaVersion\":3,\"rig\":\"q-v1\",\"character\":{\"id\":\"a\",\"name\":\"甲\",\"wear\":[]},\"parts\":[],\"outfits\":[],\"clips\":[]}", "schemaVersion")]
+    [DataRow("{\"schemaVersion\":2,\"rig\":\"q-v1\",\"parts\":[],\"outfits\":[],\"clips\":[]}", "character", "json")]
+    public void InvalidPackage_LocatesTheOffendingField(string json, string field, string kind = "data")
+    {
+        // 缺少 character 时在反序列化阶段即被拒绝（JsonException）；其余由校验定位（InvalidDataException）。
+        if (kind == "json")
+        {
+            Assert.Throws<JsonException>(() => PackageCodec.Decode(Encoding.UTF8.GetBytes(json)));
+            return;
+        }
+        var error = Assert.Throws<InvalidDataException>(() => PackageCodec.Decode(Encoding.UTF8.GetBytes(json)));
+        StringAssert.Contains(error.Message, field);
+    }
+
+    [TestMethod]
+    public void NewPackage_StillRejectsLegacyCharactersField()
+    {
+        const string json = """
+            {"schemaVersion":2,"rig":"q-v1","character":{"id":"a","name":"甲","wear":[]},"characters":[],
+            "parts":[],"outfits":[],"clips":[]}
+            """;
+        Assert.Throws<JsonException>(() => PackageCodec.Decode(Encoding.UTF8.GetBytes(json)).Package);
+    }
+
+    [TestMethod]
+    [DataRow("\"schemaVersion\": 2", "\"schemaVersion\": 2, \"schemaVersion\": 2")]
     [DataRow("\"rig\": \"q-v1\"", "\"unknown\": 3")]
     [DataRow("\"rig\": \"q-v1\"", "\"rig\": null")]
     [DataRow("\"headScale\": 1", "\"headScale\": 1, \"headScale\": 0.95")]
-    [DataRow("\"characters\": [", "\"characters\": null, \"ignored\": [")]
+    [DataRow("\"character\": {", "\"character\": null, \"ignored\": [")]
     public void InvalidJsonMember_RejectsWholePackage(string from, string to)
     {
         string json = Encoding.UTF8.GetString(PackageCodec.Encode(PackageCodec.Defaults()));
         byte[] bytes = Encoding.UTF8.GetBytes(json.Replace(from, to));
 
         Assert.AreNotEqual(json, Encoding.UTF8.GetString(bytes));
-        Assert.Throws<JsonException>(() => PackageCodec.Decode(bytes));
+        Assert.Throws<JsonException>(() => PackageCodec.Decode(bytes).Package);
     }
 
     [TestMethod]
@@ -73,14 +152,14 @@ public sealed class PackageCodecTests
         var p = PackageCodec.Defaults();
         var invalid = field switch
         {
-            "version" => p with { SchemaVersion = 2 },
-            "start" => p with { StartCharacter = "JiangXue" },
+            "version" => p with { SchemaVersion = 1 },
+            "start" => p with { Character = p.Character with { Id = "Jiang\u0001xue" } },
             "rig" => p with { Rig = "q-v2" },
             "slot" => p with { Parts = [.. p.Parts, new Part("u", ["shoe.R"], "sleeve", "#123ABC")] },
             "width" => p with { Parts = [.. p.Parts, new Part("u", ["arm.sleeve.L"], "sleeve", "#123ABC", double.NaN)] },
             "color" => p with { Parts = [.. p.Parts, new Part("u", ["head.hair"], "buns", "#12ZABC")] },
-            "body" => p with { Characters = [p.Characters[0].Resize("palmWidth", .02)] },
-            "wear" => p with { Characters = [p.Characters[0] with { Wear = ["missing"] }] },
+            "body" => p with { Character = p.Character.Resize("palmWidth", .02) },
+            "wear" => p with { Character = p.Character with { Wear = ["missing"] } },
             "overlap" => p with { Outfits = [new Outfit("bad", ["moon-dress", "red-top"])] },
             "duplicates" => p with { Clips = [.. p.Clips, p.Clips[0]] },
             _ => p with { Parts = [null!] }

@@ -8,12 +8,12 @@ internal sealed class StudioPackageStore
     public static string FileName => Path.Combine(Folder, "studio.json");
     private byte[]? _lastRead;
 
-    public StudioPackage Read()
+    public PackageCodec.Decoded Read()
     {
         var bytes = ReadBytes();
-        var candidate = PackageCodec.Decode(bytes);
+        var decoded = PackageCodec.Decode(bytes);
         _lastRead = bytes;
-        return candidate;
+        return decoded;
     }
 
     private static byte[] ReadBytes()

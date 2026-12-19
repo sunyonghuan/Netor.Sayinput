@@ -21,28 +21,16 @@ internal sealed class StudioSession
         PackageRules.Validate(package);
         Package = package;
         _saved = unsaved ? null : package;
-        Actor = package.Characters.Single(c => c.Id == package.StartCharacter);
-    }
-
-    public void Choose(string id)
-    {
-        Actor = Package.Characters.Single(c => c.Id == id);
-        Player.Stop();
-        EndGesture();
+        Actor = package.Character;
     }
 
     public void Reload(StudioPackage candidate)
     {
         PackageRules.Validate(candidate);
-        bool same = candidate.Characters.Any(c => c.Id == Actor.Id);
         Package = candidate;
-        if (!same) Choose(candidate.StartCharacter);
-        else
-        {
-            Actor = candidate.Characters.Single(c => c.Id == Actor.Id);
-            Player.Preview.Clear();
-            Player.Rebind(candidate.Clips);
-        }
+        Actor = candidate.Character;
+        Player.Preview.Clear();
+        Player.Rebind(candidate.Clips);
         _undo.Clear();
         _redo.Clear();
         MarkSaved();
@@ -59,14 +47,13 @@ internal sealed class StudioSession
     private void Apply(StudioPackage candidate)
     {
         Package = candidate;
-        Actor = Package.Characters.Single(c => c.Id == Actor.Id);
+        Actor = Package.Character;
         Player.Rebind(Package.Clips);
     }
 
     public void Edit(StudioPackage candidate, string? gesture = null)
     {
         PackageRules.Validate(candidate);
-        PackageRules.Require(candidate.Characters.Any(c => c.Id == Actor.Id), Actor.Id);
         if (gesture == null || gesture != _merge)
         {
             if (_undo.Count >= 80) _undo.RemoveAt(0);
@@ -77,10 +64,7 @@ internal sealed class StudioSession
         Apply(candidate);
     }
 
-    public void EditActor(Character changed, string? gesture = null) => Edit(Package with
-    {
-        Characters = Package.Characters.Select(c => c.Id == Actor.Id ? changed : c).ToArray()
-    }, gesture);
+    public void EditActor(Character changed, string? gesture = null) => Edit(Package with { Character = changed }, gesture);
 
     public void EditClip(Clip changed) => Edit(Package with
     {

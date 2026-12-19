@@ -1,32 +1,16 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "rig": "q-v1",
-  "startCharacter": "jiangxue",
-  "characters": [
-    {
-      "id": "jiangxue",
-      "name": "绛雪",
-      "body": {
-        "height": 1.0,
-        "headScale": 1.0,
-        "faceWidth": 1.0
-      },
-      "wear": []
+  "character": {
+    "id": "jiangxue",
+    "name": "绛雪",
+    "body": {
+      "height": 1.0,
+      "headScale": 1.0,
+      "faceWidth": 1.0
     },
-    {
-      "id": "xiaoyue",
-      "name": "小月",
-      "body": {
-        "headScale": 1.02,
-        "faceWidth": 0.93,
-        "height": 1.04,
-        "calfLength": 1.1,
-        "faceLength": 1.05,
-        "eyeSize": 0.9
-      },
-      "wear": []
-    }
-  ],
+    "wear": []
+  },
   "parts": [
     {
       "id": "pin-camellia-l",

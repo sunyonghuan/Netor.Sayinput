@@ -37,13 +37,21 @@ internal static class PackageRules
 
     public static void Validate(StudioPackage pack)
     {
-        Require(pack.SchemaVersion == 1, $"schemaVersion: {pack.SchemaVersion}");
+        Require(pack.SchemaVersion == 2, $"schemaVersion: {pack.SchemaVersion}");
         Require(pack.Rig == "q-v1", $"rig: {pack.Rig}");
-        Entries(pack.Characters, "characters", c => c.Id, 64);
         Entries(pack.Parts, "parts", p => p.Id, 512);
         Entries(pack.Outfits, "outfits", o => o.Id, 128);
         Entries(pack.Clips, "clips", c => c.Id, 128);
-        Require(pack.Characters.Any(c => c.Id == pack.StartCharacter), $"startCharacter: {pack.StartCharacter}");
+        // 单角色：角色本身必须存在且 Id 合法。
+        // Character 在反序列化缺失时为 null（RespectNullableAnnotations 不覆盖记录主构造参数）。
+        if (pack.Character is not { } who)
+        {
+            Require(false, "character");
+            return;
+        }
+        Require(!string.IsNullOrWhiteSpace(who.Id) && who.Id.Length <= 80 && !who.Id.Any(char.IsControl),
+            $"character.id: {who.Id}");
+        Require(who.Name is not null && ValidName(who.Name), "character.name");
         for (int i = 0; i < pack.Parts.Length; i++)
         {
             var part = pack.Parts[i];
@@ -54,20 +62,15 @@ internal static class PackageRules
             Require(part.Width is null || part.Shape == "sleeve" && part.Width is >= .20 and <= .75, $"{path}.width");
             Require(part.Pleats is null || part.Shape is "pleatedSkirt" or "shortSkirt" or "dress" && part.Pleats is >= 4 and <= 32, $"{path}.pleats");
         }
-        for (int i = 0; i < pack.Characters.Length; i++)
+        var actor = pack.Character;
+        foreach (var (key, value) in actor.Body ?? [])
         {
-            var character = pack.Characters[i];
-            string path = $"characters[{i}] ({character.Id})";
-            Require(character.Name != null && ValidName(character.Name), path + ".name");
-            foreach (var (key, value) in character.Body ?? [])
-            {
-                string field = $"characters[{i}].body.{key} ({character.Id})";
-                Require(BodyCatalog.TryGet(key, out var spec), field);
-                Require(double.IsFinite(value) && value >= spec.Min && value <= spec.Max,
-                    $"{field} [{spec.Min}–{spec.Max}]");
-            }
-            Wardrobe.Bind(pack.Parts, character.Wear, $"characters[{i}].wear");
+            string field = $"character.body.{key} ({actor.Id})";
+            Require(BodyCatalog.TryGet(key, out var spec), field);
+            Require(double.IsFinite(value) && value >= spec.Min && value <= spec.Max,
+                $"{field} [{spec.Min}–{spec.Max}]");
         }
+        Wardrobe.Bind(pack.Parts, actor.Wear, "character.wear");
         for (int i = 0; i < pack.Outfits.Length; i++)
         {
             Require(ValidName(pack.Outfits[i].Name), $"outfits[{i}].name");

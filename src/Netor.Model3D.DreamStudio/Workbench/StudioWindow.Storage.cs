@@ -16,8 +16,12 @@ internal sealed partial class StudioWindow
     {
         try
         {
-            var session = new StudioSession(_store.Read());
+            var decoded = _store.Read();
+            var session = new StudioSession(decoded.Package);
             _origin = External;
+            RememberSource(decoded);
+            if (decoded.Discarded is { Length: > 0 })
+                Notice($"工作包包含多个角色，已保留「{session.Actor.Name}」，未载入：{string.Join("、", decoded.Discarded)}", true);
             return session;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
@@ -30,6 +34,12 @@ internal sealed partial class StudioWindow
             _origin = "内置包 · 外部包异常";
             return new StudioSession(PackageCodec.Defaults());
         }
+    }
+
+    private void RememberSource(PackageCodec.Decoded decoded)
+    {
+        _sourceVersion = decoded.SourceVersion;
+        _sourceDiscarded = decoded.Discarded;
     }
 
     private async Task<int> Ask(string prompt, string accept, string? discard = null)
@@ -64,9 +74,18 @@ internal sealed partial class StudioWindow
         {
             bool force = _store.NeedsConfirmation();
             if (force && await Ask("磁盘包已改变或无法载入。保留备份并覆盖 studio.json？", "备份并保存") != 1) return false;
+            if (_sourceVersion < 2)
+            {
+                // 首次保存会把文件升级为 schemaVersion 2：旧版程序无法再打开，其他角色不再保留。
+                string others = _sourceDiscarded is { Length: > 0 }
+                    ? $"，另外 {_sourceDiscarded.Length} 个角色（{string.Join("、", _sourceDiscarded)}）将不再保留" : "";
+                if (await Ask($"当前文件是旧版格式。保存后将升级为新格式{others}，旧版程序将无法打开。", "升级并保存") != 1) return false;
+            }
             _store.Save(Pack, force);
             _editor.MarkSaved();
             _origin = External;
+            _sourceVersion = 2;
+            _sourceDiscarded = [];
             Notice(_trial == null ? "工作包已保存" : "已保存，未包含试穿");
             Refresh(false);
             return true;
@@ -91,12 +110,15 @@ internal sealed partial class StudioWindow
         try
         {
             string? previous = Player.Current?.Id;
-            var candidate = _store.Read();
-            _editor.Reload(candidate);
+            var decoded = _store.Read();
+            _editor.Reload(decoded.Package);
             _origin = External;
             _trial = null;
+            RememberSource(decoded);
             Refresh();
             Notice(previous != null && Player.Current == null ? "原动作不可用，已回待机" : "工作包已重载");
+            if (decoded.Discarded is { Length: > 0 })
+                Notice($"工作包包含多个角色，已保留「{_editor.Actor.Name}」，未载入：{string.Join("、", decoded.Discarded)}", true);
         }
         catch (Exception ex) when (DataError(ex))
         {
@@ -111,6 +133,8 @@ internal sealed partial class StudioWindow
         _selected = null;
         _origin = "内置包";
         _trial = null;
+        _sourceVersion = 2;
+        _sourceDiscarded = [];
         Notice("已恢复内置包，保存后才替换磁盘文件");
         Refresh();
     }

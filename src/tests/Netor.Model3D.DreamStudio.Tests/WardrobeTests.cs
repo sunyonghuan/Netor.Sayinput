@@ -13,15 +13,13 @@ public sealed class WardrobeTests
     public void Defaults_BothStartEmptyWithPreviousLooksSelectable()
     {
         var pack = PackageCodec.Defaults();
-        Assert.AreEqual(2, pack.Characters.Length);
+        Assert.AreEqual(2, pack.SchemaVersion);
+        Assert.AreEqual("jiangxue", pack.Character.Id);
         Assert.AreEqual(34, pack.Parts.Length);
         Assert.AreEqual(3, pack.Outfits.Length);
         Assert.AreEqual(5, pack.Clips.Length);
-        foreach (var actor in pack.Characters)
-        {
-            Assert.IsEmpty(actor.Wear);
-            Assert.IsEmpty(Wardrobe.Bind(pack.Parts, actor.Wear));
-        }
+        Assert.IsEmpty(pack.Character.Wear);
+        Assert.IsEmpty(Wardrobe.Bind(pack.Parts, pack.Character.Wear));
         string[] snow = ["pin-camellia-l", "wide-l", "wide-r", "red-top", "red-skirt", "night", "stone", "sash",
             "short-l", "short-r", "silk-l", "silk-r", "bell-r", "jade-r"];
         string[] moon = ["pin-jade-l", "slim-l", "slim-r", "moon-dress", "lake", "blue", "long-l", "long-r",
@@ -51,12 +49,9 @@ public sealed class WardrobeTests
     }
 
     [TestMethod]
-    public void ClearAll_OneUndoPreservesHeldPoseShapeOtherActorAndLibrary()
+    public void ClearAll_OneUndoPreservesHeldPoseShapeAndLibrary()
     {
         var editor = new StudioSession(PackageCodec.Defaults());
-        editor.Choose("xiaoyue");
-        editor.Wear(["fan-l"]);
-        editor.Choose("jiangxue");
         editor.EditActor(editor.Actor.Resize("forearmLength", 1.06));
         editor.Wear(editor.Package.Outfits.Single(o => o.Id == "moon").Wear);
         var before = editor.Actor;
@@ -71,23 +66,22 @@ public sealed class WardrobeTests
         Assert.AreEqual(PlayState.Held, editor.Player.State);
         Assert.AreEqual(810, editor.Player.Milliseconds);
         Assert.AreEqual(.2f, editor.Player.Weight("smile"));
-        var reopened = new StudioSession(PackageCodec.Decode(PackageCodec.Encode(editor.Package)));
+        var reopened = new StudioSession(PackageCodec.Decode(PackageCodec.Encode(editor.Package)).Package);
         Assert.IsEmpty(reopened.Actor.Wear);
         Assert.AreEqual(1.06f, reopened.Actor.Size("forearmLength"));
         Assert.AreEqual(3, reopened.Package.Outfits.Length);
-        reopened.Choose("xiaoyue");
-        CollectionAssert.AreEqual(new[] { "fan-l" }, reopened.Actor.Wear);
+        Assert.AreEqual(1.06f, reopened.Actor.Size("forearmLength"));
     }
 
     [TestMethod]
-    public void Reopen_V1WithOriginalHeadScaleAndSavedParts_DoesNotRewriteOrMerge()
+    public void Reopen_SavedPackageWithHeadScaleAndParts_DoesNotRewriteOrMerge()
     {
         var pack = PackageCodec.Defaults();
-        var actor = pack.Characters[0].Resize("headScale", 1.12) with { Wear = ["moon-dress", "wide-r", "bell-l"] };
-        var bytes = PackageCodec.Encode(pack with { Characters = [actor], Outfits = [] });
-        var editor = new StudioSession(PackageCodec.Decode(bytes));
+        var actor = pack.Character.Resize("headScale", 1.12) with { Wear = ["moon-dress", "wide-r", "bell-l"] };
+        var bytes = PackageCodec.Encode(pack with { Character = actor, Outfits = [] });
+        var editor = new StudioSession(PackageCodec.Decode(bytes).Package);
         Assert.IsFalse(editor.Dirty);
-        Assert.AreEqual(1, editor.Package.SchemaVersion);
+        Assert.AreEqual(2, editor.Package.SchemaVersion);
         Assert.AreEqual("q-v1", editor.Package.Rig);
         Assert.AreEqual(1.12f, editor.Actor.Size("headScale"));
         CollectionAssert.AreEqual(actor.Wear, editor.Actor.Wear);

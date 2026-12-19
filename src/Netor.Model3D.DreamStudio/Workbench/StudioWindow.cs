@@ -38,6 +38,10 @@ internal sealed partial class StudioWindow : Window
     private string _origin = "内置包";
     private Point? _drag;
     private bool _closing, _modal;
+    // 当前会话来源文件的 schemaVersion；旧版（1）文件保存前需确认升级。
+    private int _sourceVersion = 2;
+    private string[] _sourceDiscarded = [];
+    private readonly Border _dirtyDot = new();
     private Character? _trial;
 
     public StudioWindow()
@@ -50,16 +54,20 @@ internal sealed partial class StudioWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         _editor = LoadStartup();
         Background = Brushes.Black;
-        _open = ActionButton("展开", Fold);
+        _open = FlatTool("展开工作台 (F6)", Arc.ArcIcons.PanelLeft, Fold);
         ToolTip.SetTip(_open, "展开工作台 (F6)");
         _open.IsVisible = false;
-        _open.VerticalAlignment = VerticalAlignment.Center;
+        _open.VerticalAlignment = VerticalAlignment.Top;
         _open.HorizontalAlignment = HorizontalAlignment.Right;
-        _open.Margin = new Thickness(0, 0, 10, 0);
-        _undo = Tool("撤销 (Ctrl+Z)", Arc.ArcIcons.Undo2, () => Change(_editor.Undo));
-        _redo = Tool("重做 (Ctrl+Y)", Arc.ArcIcons.Redo2, () => Change(_editor.Redo));
+        _open.Margin = new Thickness(0, 8, 8, 0);
+        _undo = FlatTool("撤销 (Ctrl+Z)", Arc.ArcIcons.Undo2, () => Change(_editor.Undo));
+        _redo = FlatTool("重做 (Ctrl+Y)", Arc.ArcIcons.Redo2, () => Change(_editor.Redo));
         CreatePanel();
-        Content = new Grid { Children = { _scene.View, _scene.Coordinates, _panel, _open } };
+        // 右侧抽屉容器：面板与拖动条同层，覆盖在视口上方。
+        var drawer = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Stretch };
+        drawer.Children.Add(_panel);
+        drawer.Children.Add(_resizer);
+        Content = new Grid { Children = { _scene.View, _scene.Coordinates, drawer, _open } };
         ConnectViewport();
         AddHandler(KeyDownEvent, Hotkey, RoutingStrategies.Tunnel);
         Closing += ClosingWindow;
