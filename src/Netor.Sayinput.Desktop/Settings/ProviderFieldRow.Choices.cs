@@ -79,18 +79,30 @@ public sealed partial class ProviderFieldRow
 
     /// <summary>
     /// 初始化下拉选项：<c>enum</c> 用 <c>constraints.options</c>；
-    /// 声明了 <c>choices</c> 的字段先只有「当前值」一个候选，等命令拉回真实列表再替换。
+    /// 动态下拉在手动拉取前只展示当前值，没有名称时用原值作标签。
     /// </summary>
-    private void LoadOptions(ProviderField field)
+    private void LoadOptions(string? value)
     {
-        if (field.Constraints?.Options is { Count: > 0 } declared)
+        if (Field.Constraints?.Options is { Count: > 0 } declared)
         {
             _options = declared;
             return;
         }
 
-        _options = HasChoices && field.Default is { ValueKind: System.Text.Json.JsonValueKind.String } element
-            ? [new ProviderEnumOption { Value = element.GetString() ?? string.Empty, Label = element.GetString() ?? string.Empty }]
-            : [];
+        if (!HasChoices)
+        {
+            return;
+        }
+
+        var current = Type == ProviderFieldType.String ? value : null;
+        if (string.IsNullOrWhiteSpace(current) && Field.Default is { ValueKind: System.Text.Json.JsonValueKind.String } element)
+        {
+            current = element.GetString();
+        }
+
+        if (!string.IsNullOrWhiteSpace(current))
+        {
+            _options = [new ProviderEnumOption { Value = current, Label = current }];
+        }
     }
 }

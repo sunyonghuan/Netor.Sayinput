@@ -31,7 +31,7 @@ public sealed partial class ProviderFieldRow : Bindable
         Placeholder = field.Placeholder ?? string.Empty;
         IsAdvanced = field.Advanced;
         Group = string.IsNullOrWhiteSpace(field.Group) ? DefaultGroup : field.Group!;
-        LoadOptions(field);
+        LoadOptions(value as string);
         Apply(value);
     }
 

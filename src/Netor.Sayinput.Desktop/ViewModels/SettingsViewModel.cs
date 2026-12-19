@@ -62,18 +62,19 @@ public sealed partial class SettingsViewModel : Bindable
         InitEdition(edition, hasLocalRuntime);
         _startupPolish = settings.Current.Polish;
         ProviderSettings = providers;
-        providers?.Refresh();
-        // 在下拉里选中某个供应商后，把引擎下拉同步成「语音供应商」：
-        // 否则会出现「已选用 mosslive」与「引擎：进程内」同时成立的矛盾界面。
         if (providers is not null)
         {
-            providers.SelectionRequested += (_, _) =>
+            providers.SetWorkMode(Draft.IsAssistantMode, rescan: true);
+            providers.SelectionRequested += (_, _) => ApplyProviderSelectionToDraft();
+            providers.PropertyChanged += (_, e) =>
             {
-                ApplyProviderSelectionToDraft();
-                // 供应商换了，声明也换了：实时能力说明与预览开关跟着变。
-                NotifyRealtimeCapability();
+                if (e.PropertyName == nameof(ProviderSettingsViewModel.Selected))
+                {
+                    NotifyRealtimeCapability();
+                }
             };
         }
+
         if (host is not null)
         {
             // 必须走 UiDispatch：本类在 Avalonia 初始化之前就被构造，
@@ -94,8 +95,10 @@ public sealed partial class SettingsViewModel : Bindable
                 OnPropertyChanged(nameof(ShowsLocalModelLoadHint));
                 OnPropertyChanged(nameof(ShowProviderPanel));
             }
-            if (e.PropertyName is nameof(SettingsDraft.WorkModeIndex) or nameof(SettingsDraft.AssistantEnabled))
+            // 两个入口更新 AssistantEnabled 与 WorkModeIndex 的先后不同，只在模式索引已就绪时恢复一次。
+            if (e.PropertyName == nameof(SettingsDraft.IsAssistantMode))
             {
+                ProviderSettings?.SetWorkMode(Draft.IsAssistantMode);
                 OnPropertyChanged(nameof(AssistantUnavailable));
                 OnPropertyChanged(nameof(AssistantUnavailableText));
                 OnPropertyChanged(nameof(ShowProviderPanel));

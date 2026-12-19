@@ -23,6 +23,75 @@ public sealed class ProviderFieldRowChoicesTests
 
     private static ProviderEnumOption Option(string value) => new() { Value = value, Label = value };
 
+    private static ProviderFieldRow BuildVoiceRow(IReadOnlyDictionary<string, object?> values, string defaultVoice = "")
+    {
+        var field = ModelField(defaultVoice) with
+        {
+            Key = "voiceId",
+            Label = "Voice",
+            Required = true,
+            Choices = new ProviderFieldChoices { Command = "voices" },
+        };
+
+        return ProviderFormBuilder.Build([field], values).Single().Rows.Single();
+    }
+
+    [TestMethod]
+    public void Build_EmptyVoiceDefaultAndNoSavedValue_LeavesPickerEmpty()
+    {
+        var values = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        var row = BuildVoiceRow(values);
+
+        Assert.IsNull(row.Selected, "An unset voice must have no selection.");
+        Assert.AreEqual(0, row.Options.Count, "An empty default must not create a blank option.");
+        Assert.AreEqual(string.Empty, (string?)row.ReadValue(), "First use must not assign a voice ID.");
+    }
+
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("voice-a")]
+    public void Build_AfterSavingSecondVoice_RestoresOnlySavedIdBeforeFetch(string defaultVoice)
+    {
+        var values = new Dictionary<string, object?>(StringComparer.Ordinal);
+        var row = BuildVoiceRow(values, defaultVoice);
+        row.ApplyChoices([Option("voice-a"), new ProviderEnumOption { Value = "voice-b", Label = "Willow" }]);
+        row.Selected = row.Options[1];
+        values[row.Key] = row.ReadValue();
+
+        var restored = BuildVoiceRow(values, defaultVoice);
+
+        Assert.AreEqual("voice-b", (string?)values["voiceId"], "Save the second ID, not its label or the first ID.");
+        Assert.AreEqual(1, restored.Options.Count, "Reopening must restore only the saved voice.");
+        Assert.AreSame(restored.Options[0], restored.Selected, "The single option must be selected before fetching.");
+        Assert.AreEqual("voice-b", restored.Selected?.Value, "The saved ID must take precedence over the default.");
+        Assert.AreEqual("voice-b", ProviderSettingsText.OptionText(restored.Selected), "Show the ID until a name is fetched.");
+        Assert.IsFalse(restored.IsEmptyChoice(), "A restored voice must not be skipped as empty.");
+        Assert.IsTrue(restored.Validate(), restored.Error);
+        Assert.AreEqual("voice-b", (string?)restored.ReadValue(), "Saving without fetching must preserve the ID.");
+    }
+
+    [TestMethod]
+    public void ApplyChoices_SavedVoiceInResults_KeepsIdAndShowsNameAcrossEmptyRefresh()
+    {
+        var values = new Dictionary<string, object?>(StringComparer.Ordinal) { ["voiceId"] = "voice-b" };
+        var row = BuildVoiceRow(values, defaultVoice: "voice-a");
+        var voice = new ProviderEnumOption { Value = "voice-b", Label = "Willow" };
+
+        row.ApplyChoices([Option("voice-a"), voice]);
+
+        Assert.AreEqual(2, row.Options.Count, "Manual refresh must replace the single restored option.");
+        Assert.AreEqual(voice, row.Selected, "Keep the saved voice even when it is not first.");
+        Assert.AreEqual(voice.Label, ProviderSettingsText.OptionText(row.Selected), "Show the fetched name.");
+        Assert.AreEqual(voice.Value, (string?)row.ReadValue(), "The display name must not replace the saved ID.");
+
+        row.ApplyChoices([]);
+
+        Assert.AreEqual(2, row.Options.Count, "An empty refresh must keep the available voices.");
+        Assert.AreEqual(voice, row.Selected, "An empty refresh must keep the selected ID and name.");
+        Assert.AreEqual(voice.Value, (string?)row.ReadValue(), "An empty refresh must not erase the saved ID.");
+    }
+
     [TestMethod]
     public void 声明choices的字段渲染为下拉而非文本框()
     {

@@ -12,27 +12,12 @@ namespace Netor.Sayinput.Desktop.Settings;
 public sealed partial class ProviderSettingsViewModel
 {
     /// <summary>
-    /// 页面底部「保存」按下时调用：校验并写入供应商配置文件，回传选中的 id。
-    /// <para>
-    /// 供应商区不再有自己的「保存配置」「选用」两个按钮：两者各自只写一半状态
-    /// （一个存参数、一个存 <c>provider.active.asr</c>），用户分不清该点哪个，
-    /// 点错就是「参数存了但没选中」或「选中了但参数没存」。现在只有一个保存入口。
-    /// </para>
-    /// <para>
-    /// 本方法只写供应商自己的 config.json，不动 <c>AppOptions</c>：
-    /// <c>provider.active.asr</c> 与 <c>asr.engine</c> 必须和设置页其它字段
-    /// 在同一次 <c>SaveAsync</c> 里写入，否则先写选择、后写引擎时
-    /// <c>ProviderSelectionCleanup</c> 会把刚写进去的选择当成残留清掉。
-    /// </para>
+    /// 配置落盘后让子进程带新配置重启。保存路径传入已提交的听写项，不跟随当前下拉。
     /// </summary>
+    public Task RestartSubprocessAsync() => RestartIfAvailableAsync(_selected);
 
-    /// <summary>
-    /// 配置已随页面保存落盘后，按 05 §6.2 让子进程带新配置重启。
-    /// 重启失败不抛：配置本身已经写入，失败原因只进状态行。
-    /// </summary>
-    public async Task RestartSubprocessAsync()
+    private async Task RestartIfAvailableAsync(ProviderChoice? choice, PendingDraft? saved = null)
     {
-        var choice = _selected;
         if (choice is null || !choice.Availability.IsAvailable)
         {
             return;
@@ -42,7 +27,7 @@ public sealed partial class ProviderSettingsViewModel
 
         try
         {
-            await RestartSubprocessAsync(choice).ConfigureAwait(true);
+            await RestartSubprocessAsync(choice, saved).ConfigureAwait(true);
         }
         finally
         {
@@ -50,64 +35,67 @@ public sealed partial class ProviderSettingsViewModel
         }
     }
 
-
-
-    private async Task LoadSelectedAsync()
+    private async Task LoadSelectedAsync(ProviderChoice choice, SlotDraft draft, long version)
     {
-        var choice = _selected;
-
-        if (choice is null)
-        {
-            Groups = [];
-            return;
-        }
-
-        if (!choice.Availability.IsAvailable)
-        {
-            Groups = [];
-            StatusFailed = true;
-            StatusText = choice.Availability.Reason ?? ProviderSettingsText.UnavailableFallback;
-            return;
-        }
-
-        Loading = true;
-
         try
         {
             var descriptor = choice.Registered.Descriptor;
             var snapshot = await Task.Run(() => _store.Read(descriptor)).ConfigureAwait(true);
 
-            // 读取是异步的：用户可能已经切到另一家供应商。后到的旧读取若照样灌进表单，
-            // 输入框里会留着上一家的 API Key，保存时还会把它写进新供应商的配置——
-            // 两家看起来「密钥一样」就是这么来的。当前选择已换人时丢弃本次结果。
-            if (!ReferenceEquals(_selected, choice))
+            // A → B → A 可能复用同一个下拉项，引用相等不能证明读取属于当前表单。
+            if (version != Volatile.Read(ref _selectionVersion))
             {
                 return;
             }
 
-            Groups = ProviderFormBuilder.Build(descriptor.Fields, snapshot.Values);
-            WireChoicesCommands(choice);
+            var groups = ProviderFormBuilder.Build(descriptor.Fields, snapshot.Values);
+            UpdateCurrentForm(version, () =>
+            {
+                WireChoicesCommands(choice, groups);
+                draft.Attach(groups);
+                Groups = groups;
+            });
 
-            StatusFailed = snapshot.WasReset;
-            StatusText = snapshot.WasReset
-                ? ProviderSettingsText.ConfigReset(snapshot.BackupPath)
-                : snapshot.Existed ? string.Empty : ProviderSettingsText.DefaultsGenerated;
+            // Groups 通知可能同步引起下一次切换。
+            UpdateCurrentForm(version, () =>
+            {
+                StatusFailed = snapshot.WasReset;
+                StatusText = snapshot.WasReset
+                    ? ProviderSettingsText.ConfigReset(snapshot.BackupPath)
+                    : snapshot.Existed ? string.Empty : ProviderSettingsText.DefaultsGenerated;
+            });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Groups = [];
-            StatusFailed = true;
-            StatusText = ProviderSettingsText.ReadFailed(ex.Message);
+            UpdateCurrentForm(version, () =>
+            {
+                string error = ProviderSettingsText.ReadFailed(ex.Message);
+                draft.ReadError = error;
+                StatusFailed = true;
+                StatusText = error;
+            });
         }
         finally
         {
-            Loading = false;
+            UpdateCurrentForm(version, () => Loading = false);
+        }
+    }
+
+    // 构造期可能还没有 UI 同步上下文。只保护代次校验与发布，读盘、构造表单均在锁外。
+    private void UpdateCurrentForm(long version, Action update)
+    {
+        lock (_formGate)
+        {
+            if (version == _selectionVersion)
+            {
+                update();
+            }
         }
     }
 
     /// <summary>
     /// 命令按钮与拉取候选值前的隐式落盘：只写参数并重启子进程，不动供商选择。
-    /// 页面底部「保存」走 <see cref="CommitAsync"/>，两者不重复实现落盘逻辑。
+    /// 页面底部「保存」走 <see cref="WritePageDraftsAsync"/>，两者不重复实现落盘逻辑。
     /// </summary>
     private async Task SaveDraftAndRestartAsync()
     {
@@ -147,10 +135,29 @@ public sealed partial class ProviderSettingsViewModel
     /// </param>
     private bool WriteDraft(ProviderChoice choice, string? skipKey = null)
     {
-        var values = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (!ReferenceEquals(_selected, choice))
+        {
+            return false;
+        }
+
+        string? error = CollectDraft(_groups, skipKey, out var values) ?? WriteDraft(choice.Registered.Descriptor, values);
+        if (error is null)
+        {
+            return true;
+        }
+
+        StatusFailed = true;
+        StatusText = error;
+        return false;
+    }
+
+    private static string? CollectDraft(IReadOnlyList<ProviderFieldGroup> groups, string? skipKey,
+        out Dictionary<string, object?> values)
+    {
+        values = new Dictionary<string, object?>(StringComparer.Ordinal);
         var invalid = new List<string>();
 
-        foreach (var row in _groups.SelectMany(group => group.Rows))
+        foreach (var row in groups.SelectMany(group => group.Rows))
         {
             if (string.Equals(row.Key, skipKey, StringComparison.Ordinal) && row.IsEmptyChoice())
             {
@@ -166,18 +173,16 @@ public sealed partial class ProviderSettingsViewModel
             values[row.Key] = row.ReadValue();
         }
 
-        if (invalid.Count > 0)
-        {
-            StatusFailed = true;
-            StatusText = string.Join("；", invalid);
-            return false;
-        }
+        return invalid.Count > 0 ? string.Join("；", invalid) : null;
+    }
 
+    private string? WriteDraft(ProviderDescriptor descriptor, IReadOnlyDictionary<string, object?> values)
+    {
         try
         {
             // 保留未知键（05 §7.1）：先读既有内容，再把表单值覆盖上去。
             var merged = new Dictionary<string, object?>(StringComparer.Ordinal);
-            foreach (var (key, value) in _store.Read(choice.Registered.Descriptor).Values)
+            foreach (var (key, value) in _store.Read(descriptor).Values)
             {
                 merged[key] = value;
             }
@@ -187,20 +192,12 @@ public sealed partial class ProviderSettingsViewModel
                 merged[key] = value;
             }
 
-            if (!_store.TryWrite(choice.Registered.Descriptor, merged, out var error))
-            {
-                StatusFailed = true;
-                StatusText = error ?? ProviderSettingsText.WriteFailedGeneric;
-                return false;
-            }
-
-            return true;
+            return _store.TryWrite(descriptor, merged, out var error)
+                ? null : error ?? ProviderSettingsText.WriteFailedGeneric;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            StatusFailed = true;
-            StatusText = ProviderSettingsText.WriteFailed(ex.Message);
-            return false;
+            return ProviderSettingsText.WriteFailed(ex.Message);
         }
     }
 
@@ -208,7 +205,7 @@ public sealed partial class ProviderSettingsViewModel
     /// 保存后 Kill 旧子进程并以新配置重启（04 §4.2.1「变更生效」）。
     /// 重启失败不抛给界面，只把原因写进状态行——配置本身已经落盘。
     /// </summary>
-    private async Task RestartSubprocessAsync(ProviderChoice choice)
+    private async Task RestartSubprocessAsync(ProviderChoice choice, PendingDraft? saved = null)
     {
         // 只有当前真的走供应商引擎时才需要拉起子进程。
         if (_settings.Current.Asr.Engine != AsrEngineKind.Provider)
@@ -223,20 +220,28 @@ public sealed partial class ProviderSettingsViewModel
             return;
         }
 
+        long version = _selectionVersion;
         try
         {
             await _stream.StopAsync(CancellationToken.None).ConfigureAwait(true);
             await _stream.StartAsync(choice.Registered.Descriptor, CancellationToken.None).ConfigureAwait(true);
 
-            StatusFailed = _stream.State != ProcessState.Ready;
-            StatusText = _stream.State == ProcessState.Ready
+            ReportRestart(_stream.State != ProcessState.Ready, _stream.State == ProcessState.Ready
                 ? ProviderSettingsText.SubprocessReady
-                : ProviderSettingsText.SubprocessNotReady(_stream.StatusMessage);
+                : ProviderSettingsText.SubprocessNotReady(_stream.StatusMessage));
         }
         catch (Exception ex) when (ex is SpeechStreamStartException or IOException or InvalidOperationException)
         {
-            StatusFailed = true;
-            StatusText = ProviderSettingsText.SubprocessRestartFailed(ex.Message);
+            ReportRestart(true, ProviderSettingsText.SubprocessRestartFailed(ex.Message));
+        }
+
+        void ReportRestart(bool failed, string text)
+        {
+            if (ReferenceEquals(_selected, choice) && version == _selectionVersion && (saved is null || IsCurrent(saved)))
+            {
+                StatusFailed = failed;
+                StatusText = text;
+            }
         }
     }
 
@@ -294,11 +299,11 @@ public sealed partial class ProviderSettingsViewModel
     /// 命令按名字在同一个 manifest 的 <c>commands[]</c> 里找，找不到就不注入——
     /// 校验规则 9 已拦住这种声明，这里只做防御。
     /// </summary>
-    private void WireChoicesCommands(ProviderChoice choice)
+    private void WireChoicesCommands(ProviderChoice choice, IReadOnlyList<ProviderFieldGroup> groups)
     {
         var commands = choice.Registered.Descriptor.Commands;
 
-        foreach (var row in _groups.SelectMany(group => group.Rows))
+        foreach (var row in groups.SelectMany(group => group.Rows))
         {
             if (!row.HasChoices)
             {
@@ -322,7 +327,8 @@ public sealed partial class ProviderSettingsViewModel
     private async Task FetchChoicesAsync(ProviderFieldRow row, ProviderCommand command)
     {
         var choice = _selected;
-        if (choice is null || !choice.Availability.IsAvailable)
+        long version = _selectionVersion;
+        if (choice is null || !choice.Availability.IsAvailable || !_groups.Any(group => group.Rows.Contains(row)))
         {
             return;
         }
@@ -344,6 +350,11 @@ public sealed partial class ProviderSettingsViewModel
                 .RunAsync(choice.Registered.Descriptor, command, value: null, progress: null, CancellationToken.None)
                 .ConfigureAwait(true);
 
+            if (version != _selectionVersion)
+            {
+                return;
+            }
+
             if (!result.Ok)
             {
                 StatusFailed = true;
@@ -364,8 +375,11 @@ public sealed partial class ProviderSettingsViewModel
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException)
         {
-            StatusFailed = true;
-            StatusText = ProviderSettingsText.CommandFailed(ex.Message);
+            UpdateCurrentForm(version, () =>
+            {
+                StatusFailed = true;
+                StatusText = ProviderSettingsText.CommandFailed(ex.Message);
+            });
         }
         finally
         {

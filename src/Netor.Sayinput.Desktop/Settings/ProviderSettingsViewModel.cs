@@ -19,7 +19,11 @@ public sealed partial class ProviderSettingsViewModel : Bindable
     private readonly ISpeechStreamClient _stream;
     private readonly IAppSettings _settings;
 
-    private IReadOnlyList<RegisteredProvider> _providers = [];
+    private readonly object _formGate = new();
+    private ProviderSlot? _pageSlot;
+    private bool _refreshing;
+    private readonly Dictionary<ProviderSlot, SlotDraft> _drafts = [];
+    private long _selectionVersion;
     private ProviderChoice? _selected;
     private IReadOnlyList<ProviderFieldGroup> _groups = [];
     private string _statusText = string.Empty;
@@ -66,9 +70,10 @@ public sealed partial class ProviderSettingsViewModel : Bindable
 
     /// <summary>
     /// 供应商选择行展示的配置键名：所选槽位是实时对话时为 <c>provider.active.realtime</c>，
-    /// 其余（含无选中项）为 <c>provider.active.asr</c>。
+    /// 未选中时显示页面目标槽的键，独立表单仍默认显示听写键。
     /// </summary>
-    public string ActiveKeyText => SelectedSlot == ProviderSlot.Realtime ? RealtimeActiveKey : AsrActiveKey;
+    public string ActiveKeyText =>
+        (HasSelection ? SelectedSlot : _pageSlot) == ProviderSlot.Realtime ? RealtimeActiveKey : AsrActiveKey;
 
     /// <summary>
     /// 用户在下拉里换了一个供应商。设置页主模型据此把引擎切到「语音供应商」，
@@ -81,20 +86,11 @@ public sealed partial class ProviderSettingsViewModel : Bindable
         get => _selected;
         set
         {
-            if (!SetField(ref _selected, value))
+            // 重绑 ItemsSource 时下拉可能先回写空值，这不是用户改选。
+            if (!_refreshing && !ReferenceEquals(_selected, value))
             {
-                return;
+                SelectProvider(value, requested: true);
             }
-
-            OnPropertyChanged(nameof(HasSelection));
-            OnPropertyChanged(nameof(CanEdit));
-            OnPropertyChanged(nameof(SelectedSlot));
-            OnPropertyChanged(nameof(ActiveKeyText));
-            OnPropertyChanged(nameof(SelectedTitle));
-            OnPropertyChanged(nameof(SelectedDetail));
-            OnPropertyChanged(nameof(Commands));
-            SelectionRequested?.Invoke(this, EventArgs.Empty);
-            _ = LoadSelectedAsync();
         }
     }
 
@@ -162,6 +158,7 @@ public sealed partial class ProviderSettingsViewModel : Bindable
             if (SetField(ref _statusText, value))
             {
                 OnPropertyChanged(nameof(HasStatus));
+                NotifyStatusVisibility();
             }
         }
     }
@@ -171,7 +168,19 @@ public sealed partial class ProviderSettingsViewModel : Bindable
     public bool StatusFailed
     {
         get => _statusFailed;
-        private set => SetField(ref _statusFailed, value);
+        private set
+        {
+            if (SetField(ref _statusFailed, value))
+            {
+                NotifyStatusVisibility();
+            }
+        }
+    }
+
+    private void NotifyStatusVisibility()
+    {
+        OnPropertyChanged(nameof(ShowStatusOk));
+        OnPropertyChanged(nameof(ShowStatusFailed));
     }
 
     public string CommandResultText
@@ -243,67 +252,113 @@ public sealed partial class ProviderSettingsViewModel : Bindable
         private set => SetField(ref _loading, value);
     }
 
-    /// <summary>重新扫描并保持当前选择（供应商目录可能刚被用户改过）。</summary>
+    internal void SetWorkMode(bool isAssistantMode, bool rescan = false)
+    {
+        var slot = isAssistantMode ? ProviderSlot.Realtime : ProviderSlot.Asr;
+        if (!rescan && _pageSlot == slot)
+        {
+            return;
+        }
+
+        _pageSlot = slot;
+        if (rescan)
+        {
+            ResetAsrSelection();
+            _pendingRestart = null;
+            Refresh();
+        }
+        else if (SelectedSlot != slot)
+        {
+            // 下拉允许先手动改选再切模式。已在编辑目标槽时保留这份草稿。
+            RestoreSelection(slot, _settings.Current);
+        }
+    }
+
+    /// <summary>重新扫描目录。系统页只按草稿模式恢复；独立表单仅在听写 ID 为空时查看实时槽。</summary>
     public void Refresh()
     {
-        _providers = _registry.Scan();
-        Providers = _providers
+        var current = _settings.Current;
+        var slot = _pageSlot ?? (string.IsNullOrWhiteSpace(current.Provider.ActiveFor(ProviderSlot.Asr))
+            ? ProviderSlot.Realtime
+            : ProviderSlot.Asr);
+
+        var providers = _registry.Scan()
             .Select(registered => new ProviderChoice(registered))
             .OrderBy(choice => choice.Availability.IsAvailable ? 0 : 1)
             .ThenBy(choice => choice.DisplayName, StringComparer.CurrentCulture)
             .ToArray();
 
-        OnPropertyChanged(nameof(Providers));
-
-        // 下拉同时承载两个槽位的选择：先认 asr，asr 未选时再认 realtime。
-        var asrId = _settings.Current.Provider.ActiveFor(ProviderSlot.Asr);
-        var realtimeId = asrId.Length > 0 ? string.Empty : _settings.Current.Provider.ActiveFor(ProviderSlot.Realtime);
-        var match = Providers.FirstOrDefault(choice =>
-            string.Equals(choice.Id, asrId, StringComparison.Ordinal)
-            || string.Equals(choice.Id, realtimeId, StringComparison.Ordinal));
-
-        if (match is not null)
+        _refreshing = true;
+        try
         {
-            // 用户选过的 id 仍存在（即使此刻不可用）就继续选中，方便看到原因。
-            Selected = match;
-            return;
+            Providers = providers;
+            if (_asrSelection is { Id: { } id } && FindChoice(ProviderSlot.Asr, id) is not { Availability.IsAvailable: true })
+            {
+                ResetAsrSelection();
+            }
+            OnPropertyChanged(nameof(Providers));
+            RestoreSelection(slot, current);
         }
-
-        if (asrId.Length > 0 || realtimeId.Length > 0)
+        finally
         {
-            StatusFailed = true;
-            StatusText = MissingSelectionText(asrId);
-            return;
+            _refreshing = false;
         }
-
-        ClearSelection();
     }
 
-    /// <summary>
-    /// 所选供应商不在目录里时的状态文案。只有「听写槽位缺失且引擎走语音供应商」才涉及回退语义，
-    /// 回退开关决定说回落到进程内推理还是直接报错；其余情形（仅实时槽位缺失、引擎不走供应商）用中性文案。
-    /// </summary>
-    private string MissingSelectionText(string asrId)
+    private void RestoreSelection(ProviderSlot slot, AppOptions current)
     {
-        if (asrId.Length == 0)
+        string id;
+        lock (_formGate)
         {
-            return ProviderSettingsText.SelectionMissingNeutral;
+            // 独立 Refresh 保留原先的听写优先规则，系统页才用当前槽的未提交选择。
+            id = slot == ProviderSlot.Asr && SelectionFor(current) is { } selection
+                ? selection.Id
+                : _pageSlot.HasValue && _drafts.TryGetValue(slot, out var draft) && draft.IsDirty
+                ? draft.Id : current.Provider.ActiveFor(slot);
         }
 
-        var asr = _settings.Current.Asr;
-        if (asr.Engine != AsrEngineKind.Provider)
-        {
-            return ProviderSettingsText.SelectionMissingNeutral;
-        }
+        bool configured = !string.IsNullOrWhiteSpace(id);
+        var match = configured ? FindChoice(slot, id) : null;
 
-        return asr.AllowLocalFallback
-            ? ProviderSettingsText.SelectionMissing
-            : ProviderSettingsText.SelectionMissingNoFallback;
+        var missing = configured && match is null ? MissingSelectionText(slot, current.Asr) : null;
+        SelectProvider(match, requested: false, missing: missing);
     }
 
-    private void ClearSelection()
+    private void SelectProvider(ProviderChoice? choice, bool requested, string? missing = null)
     {
-        _selected = null;
+        SlotDraft? draft;
+        bool keepForm;
+        long version;
+        lock (_formGate)
+        {
+            if (requested && choice is { Registered.Descriptor.Slot: ProviderSlot.Asr })
+            {
+                RequestAsrSelection(choice);
+            }
+
+            keepForm = !requested && choice is { Availability.IsAvailable: true }
+                && SelectedSlot == choice.Registered.Descriptor.Slot
+                && string.Equals(_selected?.Id, choice.Id, StringComparison.Ordinal)
+                && (Loading || (HasFields && _drafts[SelectedSlot].IsDirty));
+            version = keepForm ? _selectionVersion : ++_selectionVersion;
+            draft = keepForm ? null : OpenDraft(choice, requested);
+            _selected = choice;
+        }
+
+        if (!keepForm)
+        {
+            // 先撤销旧字段，避免 Selected 的订阅者把旧组提交给新供应商。
+            Groups = choice is { Availability.IsAvailable: true } && draft is not null ? draft.Groups : [];
+
+            CommandResultText = string.Empty;
+            CommandFailed = false;
+            Progress = 0;
+            bool unavailable = choice is { Availability.IsAvailable: false };
+            StatusFailed = missing is not null || unavailable;
+            StatusText = missing ?? (unavailable ? choice?.Availability.Reason ?? ProviderSettingsText.UnavailableFallback : string.Empty);
+            Loading = choice is { Availability.IsAvailable: true } && !HasFields;
+        }
+
         OnPropertyChanged(nameof(Selected));
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(CanEdit));
@@ -312,6 +367,33 @@ public sealed partial class ProviderSettingsViewModel : Bindable
         OnPropertyChanged(nameof(SelectedTitle));
         OnPropertyChanged(nameof(SelectedDetail));
         OnPropertyChanged(nameof(Commands));
-        Groups = [];
+        OnPropertyChanged(nameof(HasCommands));
+
+        if (keepForm || choice is null || version != _selectionVersion)
+        {
+            return;
+        }
+
+        if (requested)
+        {
+            SelectionRequested?.Invoke(this, EventArgs.Empty);
+        }
+
+        if (draft is not null && Loading && version == _selectionVersion)
+        {
+            _ = LoadSelectedAsync(choice, draft, version);
+        }
+    }
+
+    private static string MissingSelectionText(ProviderSlot slot, AsrOptions asr)
+    {
+        if (slot != ProviderSlot.Asr || asr.Engine != AsrEngineKind.Provider)
+        {
+            return ProviderSettingsText.SelectionMissingNeutral;
+        }
+
+        return asr.AllowLocalFallback
+            ? ProviderSettingsText.SelectionMissing
+            : ProviderSettingsText.SelectionMissingNoFallback;
     }
 }
