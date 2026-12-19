@@ -235,7 +235,7 @@ internal sealed partial class StudioWindow
                 CheckSegment(next, Thigh);
                 CheckSegment(next, Calf);
             }
-            _scene.Show(preview ?? next, Pack.Parts, Player);
+            _scene.Show(preview ?? next, Pack.Parts, Player, _store.CurrentBody);
             _editor.EditActor(next, gesture);
         }
         catch (Exception ex) when (ex is InvalidDataException or ArgumentException or InvalidOperationException or OverflowException)

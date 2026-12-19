@@ -6,20 +6,24 @@ namespace Netor.Model3D.DreamStudio.Rendering;
 
 internal sealed partial class Figure
 {
-    private const int LegSides = 48;
+    private const int LegSides = 72;
 
-    // 盆底内弧由双腿共用。一圈 32 条外弧边 + 16 条内弧边，各自收至大腿截面。
+    // 盆底内弧由双腿共用。一圈 TrunkSides/2 条外弧边 + (LegSides - TrunkSides/2) 条内弧边，各自收至大腿截面。
     private int[] Bridge(FigureSurface surface, int[] hip, uint tint, float ease)
     {
         const int count = LegSides - TrunkSides / 2;
         int[] bridge = new int[count + 1];
         bridge[0] = hip[TrunkSides / 2];
         bridge[count] = hip[0];
+        float hipDepth = Size("hipDepth");
+        float glute = Math.Clamp(_body.Sculpt.GluteFullness, 0f, 2f);
+        float zBack = -.027f - .005f * glute;
+        float depth = .326f * hipDepth + ease;
         for (int i = 1; i < count; i++)
         {
             float a = PI * i / count;
-            bridge[i] = surface.Point(new(0, _rig.Hip - .055f - (.185f + ease) * Sin(a),
-                -.042f - (.348f + ease) * Cos(a)), tint);
+            bridge[i] = surface.Point(new(0, _rig.Hip - .055f - (.175f + ease) * Sin(a),
+                zBack - depth * Cos(a)), tint);
         }
         return bridge;
     }
@@ -34,17 +38,29 @@ internal sealed partial class Figure
         }
         float x = Abs(_rig.HipPoint(side).X), kneeX = Abs(_rig.KneePoint(side).X);
         float knee = _rig.Knee, h = _rig.Thigh, widthScale = Size("thighWidth");
+        float smooth = Math.Clamp(_body.Sculpt.HipSmoothness, 0f, 2f);
+        float glute = Math.Clamp(_body.Sculpt.GluteFullness, 0f, 2f);
+        float hipDepth = Size("hipDepth");
+        // 大腿根部截面顺滑承接骨盆外侧与臀下后弧（随 glute/hipDepth 同步后延），消除臀下横向截断凹痕。
+        float topOuter = float.Lerp(x - .008f, (_rig.HipWidth - x) * .96f, .28f * Min(1f, smooth));
+        float topDepth = (.312f + .018f * glute) * float.Lerp(1f, hipDepth, .65f);
+        float topZ = -.046f - .014f * glute;
+        float secondDepth = (.296f + .010f * glute) * float.Lerp(1f, hipDepth, .35f);
+        float secondZ = -.024f - .008f * glute;
         var rows = new Section[]
         {
-            new(_rig.Hip - .173f, x - .003f, .318f, -.037f, x),
-            new(_rig.Hip - .29f, x - .007f, .30f, -.015f, x),
-            new(knee + h * .68f, x - .022f, .286f, .004f, x),
-            new(knee + h * .55f, .242f, .265f, .023f, float.Lerp(x, kneeX, .25f)),
-            new(knee + h * .41f, .214f, .238f, .038f, float.Lerp(x, kneeX, .55f)),
-            new(knee + h * .27f, .182f, .203f, .048f, float.Lerp(x, kneeX, .82f)),
+            new(_rig.Hip - .168f, Max(x - .010f, topOuter), topDepth, topZ, x),
+            new(_rig.Hip - .285f, x - .012f, secondDepth, secondZ, x),
+            new(knee + h * .68f, x - .024f, .278f, -.002f, x),
+            new(knee + h * .55f, .238f, .258f, .021f, float.Lerp(x, kneeX, .25f)),
+            new(knee + h * .41f, .212f, .234f, .036f, float.Lerp(x, kneeX, .55f)),
+            new(knee + h * .27f, .182f, .202f, .047f, float.Lerp(x, kneeX, .82f)),
+            new(knee + h * .20f, .169f, .186f, .052f, float.Lerp(x, kneeX, .93f)),
             new(knee + h * .15f, .161f, .174f, .055f, kneeX),
+            new(knee + h * .115f, .159f, .165f, .055f, kneeX - .003f),
             new(knee + h * .086f, .158f, .159f, .054f, kneeX - .005f),
             new(knee + .041f, .161f, .156f, .047f, kneeX - .004f),
+            new(knee + .02f, .159f, .156f, .043f, kneeX - .002f),
             new(knee, .157f, .157f, .039f, kneeX)
         };
         for (int j = 0; j < rows.Length; j++)
@@ -57,7 +73,7 @@ internal sealed partial class Figure
                 var p = row.At(angle, ease);
                 // 内侧略收，保留腿间负空间，避免腿距变小时两管相交。
                 if (j < 3) p.X = Max(.004f, p.X + ease * Max(0, -Sin(angle)));
-                if (j == 0) p.Y -= (.10f + ease) * Pow(Max(0, -Sin(angle)), 4);
+                if (j == 0) p.Y -= (.085f + ease) * Pow(Max(0, -Sin(angle)), 4);
                 if (j == 1) p.Y -= ease * Max(0, -Sin(angle));
                 p.X *= side;
                 return p;
@@ -68,10 +84,15 @@ internal sealed partial class Figure
         LowerLeg(surface, side, above, tint, ease);
     }
 
+    private const int CalfStockingStart = 1, CalfBootStart = 6, CalfShortSockStart = 9, CalfShoeStart = 13;
+
     private Section[] CalfSections()
     {
-        float x = _rig.LegX, k = Abs(_rig.KneePoint(1).X), y = CharacterRig.Ankle, h = _rig.Calf;
-        return [new(y + h * .95f, .15f, .148f, .023f, k),
+        float x = _rig.LegX, k = Abs(_rig.KneePoint(1).X), y = _rig.AnkleHeight, h = _rig.Calf;
+        return
+        [
+            new(y + h * .975f, .154f, .152f, .031f, k),
+            new(y + h * .95f, .15f, .148f, .023f, k),
             new(y + h * .885f, .148f, .147f, .012f, k + .002f),
             new(y + h * .81f, .162f, .165f, -.008f, k + .008f),
             new(y + h * .71f, .181f, .191f, -.037f, k + .016f),
@@ -80,8 +101,11 @@ internal sealed partial class Figure
             new(y + h * .43f, .148f, .158f, -.047f, x + .001f),
             new(y + h * .30f, .119f, .131f, -.033f, x + .003f),
             new(y + h * .18f, .1f, .118f, -.024f, x + .002f),
+            new(y + h * .13f, .095f, .115f, -.018f, x + .001f),
             new(y + h * .09f, .092f, .113f, -.013f, x),
-            new(y + h * .042f, .097f, .12f, -.007f, x), new(y, .109f, .137f, .002f, x)];
+            new(y + h * .042f, .097f, .12f, -.007f, x),
+            new(y, .105f, .132f, .002f, x)
+        ];
     }
 
     private void LowerLeg(FigureSurface surface, int side, int[]? above, uint tint, float ease, int start = 0)
@@ -90,7 +114,7 @@ internal sealed partial class Figure
         float widthScale = Size("calfWidth");
         for (int i = start; i < rows.Length; i++)
         {
-            float t = (rows[i].Y - CharacterRig.Ankle) / _rig.Calf;
+            float t = (rows[i].Y - _rig.AnkleHeight) / _rig.Calf;
             var row = rows[i].Widen(widthScale, Math.Clamp(Min(t, 1 - t) * 3, 0, 1));
             bool hem = tint != Plain && i == start && above is null;
             int[] loop = surface.Loop(LegSides, a =>
@@ -101,38 +125,110 @@ internal sealed partial class Figure
             }, hem ? Gold : tint);
             if (above is not null) surface.Join(loop, above, side < 0);
             above = loop;
-            if (start == 0 && tint != Plain && i == 8) return;
+            if (start == 0 && tint != Plain && i == CalfShortSockStart) return;
         }
         Foot(surface, side, above!, tint, ease);
     }
 
-    // 踵、脚背、跖骨至趾端：绕踝向下放大前弧。足弓只抬内侧中段，脚跟与前掌同在 Y=0。
+    // 踵、脚背、跖骨至趾端：绕踝向下修顺前弧。裸足且 DetailedToes 时前掌略收于跖趾关节，由 5 根独立圆润脚趾承接。
     private void Foot(FigureSurface surface, int side, int[] above, uint tint, float ease)
     {
         float length = _rig.FootLength, width = _rig.FootWidth;
+        bool bareToes = tint == Plain && _body.Sculpt.DetailedToes;
+        // 裸足启用独立五趾时，前掌包络收至跖趾线（约 0.87 倍长），避免脚趾埋在厚面包块里；穿鞋/袜保持完整平滑包覆。
+        float frontScale = bareToes ? .87f : 1.0f;
         var rows = new Section[]
         {
-            new(.207f, .107f, .217f, .036f), new(.177f, .107f, .276f, .081f),
-            new(.145f, width * .845f, .356f, .153f), new(.117f, width * .99f, .429f, .226f),
-            new(.099f, width * 1.06f, .471f, .268f), new(.076f, width * 1.085f, .493f, .29f),
-            new(.045f, width * 1.079f, .5f, .297f), new(.019f, width * 1.047f, .493f, .29f),
-            new(.005f, width * .99f, .47f, .272f), new(0, width * .88f, .446f, .253f)
+            new(.218f, .104f, .178f, .016f),
+            new(.201f, .103f, .208f, .032f),
+            new(.184f, .103f, .236f, .052f),
+            new(.166f, .104f, .265f, .074f),
+            new(.134f, width * .835f, .340f, .138f),
+            new(.106f, width * .975f, .408f, .204f),
+            new(.086f, width * 1.040f, .448f, .244f),
+            new(.064f, width * 1.065f, .468f, .266f),
+            new(.038f, width * 1.060f, .476f, .274f),
+            new(.016f, width * 1.030f, .470f, .268f),
+            new(.004f, width * .975f, .450f, .252f),
+            new(0, width * .87f, .428f, .234f)
         };
         foreach (var row in rows)
         {
             var loop = surface.Loop(LegSides, a =>
             {
                 float angle = a - PI / 6, u = Sin(angle), v = Cos(angle);
-                float fullness = Math.Clamp((.195f - row.Y) / .095f, 0, 1);
-                float taper = 1 + fullness * (.28f * v - .076f * Cos(4 * angle));
-                float z = (row.Z + row.Depth * v) * length + v * ease;
-                float x = u * (row.Width * taper + ease) + .104f * Max(0, z) - .05f * Pow(Max(0, v), 5) * fullness;
-                float arch = tint == Plain ? .027f * Max(-u, 0) * Math.Clamp(1 - row.Y / .1f, 0, 1) : 0;
-                return new(side * (_rig.LegX + x), row.Y + arch + ease * Sin(PI * row.Y / CharacterRig.Ankle), z);
+                float fullness = Math.Clamp((.185f - row.Y) / .095f, 0, 1);
+                float taper = 1 + fullness * (.26f * v - .072f * Cos(4 * angle));
+                float zRaw = (row.Z + row.Depth * v) * length;
+                float z = (zRaw > 0f ? zRaw * frontScale : zRaw) + v * ease;
+                float x = u * (row.Width * taper + ease) + .095f * Max(0, z) - .045f * Pow(Max(0, v), 5) * fullness;
+                float arch = tint == Plain ? .028f * Max(-u, 0) * Math.Clamp(1 - row.Y / .095f, 0, 1) : 0;
+                return new(side * (_rig.LegX + x), row.Y + arch + ease * Sin(PI * row.Y / _rig.AnkleHeight), z);
             }, tint);
             surface.Join(loop, above, side < 0);
             above = loop;
         }
-        surface.Cap(above, new(side * _rig.LegX, 0, length * .22f), side < 0, tint);
+        surface.Cap(above, new(side * _rig.LegX, 0, length * .20f), side < 0, tint);
+
+        // 裸足独立五趾：挂在 Root 下独立网格，既保持 body 主网格流形与 12k-18k 预算，又在穿鞋/穿袜时隐藏不穿模。
+        if (bareToes && Item("shoe" + SideKey(side)) is null && Item("sock" + SideKey(side)) is null)
+            BuildToes(side);
+    }
+
+    // 按 CharacterRig.ToePoint(side, 0..4) 生成 5 根独立圆润脚趾（大趾位于内侧粗壮圆润，二至五趾渐短微收自然贴地）。
+    private void BuildToes(int side)
+    {
+        const int toeSides = 12;
+        var surface = new FigureSurface();
+        float footLen = _rig.FootLength;
+        float footWidth = _rig.FootWidth;
+
+        // 0=大趾（严格位于内侧）.. 4=小趾（外侧）
+        ReadOnlySpan<float> lenRatio = [.218f, .202f, .174f, .146f, .118f];
+        ReadOnlySpan<float> radRatio = [.230f, .168f, .156f, .145f, .132f];
+        ReadOnlySpan<float> zShift = [-.095f, -.092f, -.096f, -.100f, -.105f];
+
+        for (int digit = 0; digit < 5; digit++)
+        {
+            var anchor = _rig.ToePoint(side, digit);
+            float toeLen = footLen * lenRatio[digit];
+            float baseRad = footWidth * radRatio[digit];
+            // 脚趾根平滑埋入前掌包络内，消除前掌与趾根之间的台阶与断层，趾底自然贴地（Y >= 0）。
+            var root = new Vector3(anchor.X, baseRad * .95f, anchor.Z + footLen * zShift[digit]);
+
+            Vector3 Center(float t)
+            {
+                float z = root.Z + toeLen * t;
+                // 趾背平滑微拱后自然落地，趾底贴近 Y=0。
+                float archY = root.Y - baseRad * .16f * t * t + baseRad * .08f * Sin(PI * t);
+                // 大脚趾笔直向前延伸（绝不向外歪斜），外侧趾极轻微顺前掌弧度内收。
+                float splayX = digit == 0 ? 0f : -side * (digit - 1) * .004f * footWidth * t;
+                return new Vector3(root.X + splayX, Max(baseRad * .52f, archY), z);
+            }
+
+            int[]? prev = null;
+            foreach (float t in new[] { 0f, .22f, .48f, .72f, .88f, .96f })
+            {
+                float profile = t < .22f ? 1.04f : t > .88f ? .66f : 1.0f - .14f * t;
+                float rx = baseRad * profile;
+                float ry = baseRad * profile * .84f; // 脚趾上下略扁更贴合真人足趾截面
+                var c = Center(t);
+                var loop = surface.Loop(toeSides, a =>
+                {
+                    float x = c.X + rx * Sin(a);
+                    float y = Max(0f, c.Y + ry * Cos(a));
+                    return new Vector3(x, y, c.Z);
+                });
+                // 绕序验证：a 从 0 (+Y) 向 PI/2 (+X)，沿 +Z 推进时 dP/da=(+X) 与 dP/dt=(+Z) 的叉积沿 -Y（朝内），
+                // 故 Join 需 reverse: true，根端 Cap 需 top: true（法线朝 -Z），尖端 Cap 需 top: false（法线朝 +Z）。
+                if (prev is null) surface.Cap(loop, root with { Z = root.Z - baseRad * .22f }, top: true);
+                else surface.Join(prev, loop, reverse: true);
+                prev = loop;
+            }
+            var tip = Center(1f);
+            surface.Cap(prev!, tip with { Z = tip.Z + baseRad * .26f }, top: false);
+        }
+
+        Mount(Root, surface, "toes" + SideKey(side));
     }
 }

@@ -41,15 +41,16 @@ internal sealed partial class Figure
         uint color = Dye(part);
         var cap = new FigureSurface();
         int[]? above = null;
-        for (int i = 1; i <= 24; i++)
+        const int hairColumns = 96, hairRows = 32;
+        for (int i = 1; i <= hairRows; i++)
         {
-            float t = i / 24f;
-            var loop = cap.Loop(64, a =>
+            float t = i / (float)hairRows;
+            var loop = cap.Loop(hairColumns, a =>
             {
                 float bottom = -.041f + .185f * Cos(a) + .02f * Sin(4 * a);
                 float y = float.Lerp(Pole, bottom, t * t);
                 var point = SkullPoint(y, a);
-                float lift = i == 24 ? -.004f : .044f + .007f * t * Cos(16 * a);
+                float lift = i == hairRows ? -.004f : .044f + .007f * t * Cos(16 * a);
                 return point + new Vector3(lift * Sin(a) * t, lift * (1 - t), lift * Cos(a) * t);
             }, color);
             if (above is null) cap.Cap(loop, new(0, Pole + .044f, -.05f), true, color);

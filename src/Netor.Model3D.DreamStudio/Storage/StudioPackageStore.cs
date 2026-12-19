@@ -15,6 +15,8 @@ internal sealed class StudioPackageStore
 
     public string Folder { get; private set; }
     public string FileName => Path.Combine(Folder, "studio.json");
+    public string BodyFileName => Path.Combine(Folder, "body.json");
+    public BodyProfile CurrentBody { get; private set; } = BodyProfile.Defaults();
     public string DisplayName
     {
         get
@@ -72,6 +74,13 @@ internal sealed class StudioPackageStore
                 wroteAny = true;
         }
 
+        if (!File.Exists(BodyFileName))
+        {
+            byte[] bodyData = JsonSerializer.SerializeToUtf8Bytes(BodyProfile.Defaults(), StudioJsonContext.Strict.BodyProfile);
+            if (WriteAtomicIfMissing(BodyFileName, bodyData))
+                wroteAny = true;
+        }
+
         if (SeedCatalogEntries(partsDir, seed.Parts, p => p.Id, StudioJsonContext.Strict.Part))
             wroteAny = true;
         if (SeedCatalogEntries(outfitsDir, seed.Outfits, o => o.Id, StudioJsonContext.Strict.Outfit))
@@ -84,8 +93,9 @@ internal sealed class StudioPackageStore
 
     public PackageCodec.Decoded Read()
     {
-        var (decoded, bytes, warnings) = ReadFromFolder(Folder);
+        var (decoded, bytes, body, warnings) = ReadFromFolder(Folder);
         _lastRead = bytes;
+        CurrentBody = body;
         _lastWarnings = warnings;
         return decoded;
     }
@@ -98,14 +108,46 @@ internal sealed class StudioPackageStore
         if (!Directory.Exists(normalized))
             throw new DirectoryNotFoundException($"文件夹不存在：{normalized}");
 
-        var (decoded, bytes, warnings) = ReadFromFolder(normalized);
+        var (decoded, bytes, body, warnings) = ReadFromFolder(normalized);
         Folder = normalized;
         _lastRead = bytes;
+        CurrentBody = body;
         _lastWarnings = warnings;
         return decoded;
     }
 
-    private static (PackageCodec.Decoded Decoded, byte[] StudioBytes, string[] Warnings) ReadFromFolder(string folder)
+    public BodyProfile ReadBody(string folder)
+    {
+        var warnings = new List<string>();
+        return ReadBody(folder, warnings);
+    }
+
+    private static BodyProfile ReadBody(string folder, List<string> warnings)
+    {
+        string bodyFile = Path.Combine(folder, "body.json");
+        if (!File.Exists(bodyFile))
+            return BodyProfile.Defaults();
+
+        try
+        {
+            byte[] raw = ReadCatalogBytes(bodyFile);
+            ReadOnlySpan<byte> span = raw;
+            if (span.StartsWith("\uFEFF"u8))
+                span = span[3..];
+            BodyProfile? parsed = JsonSerializer.Deserialize(span, StudioJsonContext.Strict.BodyProfile);
+            if (parsed is null)
+                throw new InvalidDataException("JSON 为 null");
+            BodyProfile.Validate(parsed);
+            return parsed;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            warnings.Add($"body.json: {ex.Message}");
+            return BodyProfile.Defaults();
+        }
+    }
+
+    private static (PackageCodec.Decoded Decoded, byte[] StudioBytes, BodyProfile Body, string[] Warnings) ReadFromFolder(string folder)
     {
         string studioFile = Path.Combine(folder, "studio.json");
         var bytes = ReadBytes(studioFile);
@@ -113,6 +155,8 @@ internal sealed class StudioPackageStore
 
         string catalogRoot = Path.Combine(folder, "catalog");
         var warnings = new List<string>();
+
+        BodyProfile body = ReadBody(folder, warnings);
 
         var catalogParts = LoadCatalogEntries(
             Path.Combine(catalogRoot, "parts"), "catalog/parts", MaxCatalogPartFiles,
@@ -130,7 +174,7 @@ internal sealed class StudioPackageStore
             StudioJsonContext.Strict.Clip, c => c.Id, ValidateCatalogClip, warnings);
 
         if (catalogParts.Count == 0 && catalogOutfits.Count == 0 && catalogClips.Count == 0)
-            return (decoded, bytes, [.. warnings]);
+            return (decoded, bytes, body, [.. warnings]);
 
         var mergedOutfits = MergeById(decoded.Package.Outfits, catalogOutfits, o => o.Id);
         var mergedClips = MergeById(decoded.Package.Clips, catalogClips, c => c.Id);
@@ -142,7 +186,7 @@ internal sealed class StudioPackageStore
             Clips = mergedClips
         };
         PackageRules.Validate(mergedPackage);
-        return (decoded with { Package = mergedPackage }, bytes, [.. warnings]);
+        return (decoded with { Package = mergedPackage }, bytes, body, [.. warnings]);
     }
 
     private static bool SeedCatalogEntries<T>(string directory, T[] items, Func<T, string> getId, JsonTypeInfo<T> typeInfo)

@@ -17,6 +17,7 @@ internal sealed partial class Figure : IDisposable
     private readonly Dictionary<uint, PhongMaterial> _materials = [];
     private readonly Dictionary<BufferGeometry, FigureSkin?> _owned = [];
     private readonly Dictionary<string, Part> _slots;
+    private readonly BodyProfile _body;
     private readonly CharacterRig _rig;
     private readonly Character _actor;
     private readonly FigureBone _waist;
@@ -24,15 +25,16 @@ internal sealed partial class Figure : IDisposable
     private readonly List<FigureBone> _bones = [];
     private readonly List<Action<Playback>> _pose = [];
     private readonly Dictionary<int, ArmChain> _arms = [];
-    private readonly SphereGeometry _sphere = new(1, 20, 12, 0, Tau, 0, PI);
+    private readonly SphereGeometry _sphere = new(1, 28, 16, 0, Tau, 0, PI);
     private PhongMaterial? _silk;
     private Vector4 _lastPose = new(float.NaN);
 
-    public Figure(Character actor, Dictionary<string, Part> slots)
+    public Figure(Character actor, Dictionary<string, Part> slots, BodyProfile? body = null)
     {
         _actor = actor;
         _slots = new(slots);
-        _rig = new(actor);
+        _body = body ?? BodyProfile.Defaults();
+        _rig = new(actor, _body);
         Root.Scale = new(_rig.Scale);
         _waist = Bone(null, new(0, _rig.Waist, 0), "waist");
         _head = Joint(_waist.Joint, new(0, _rig.HeadY, .025f), "head");

@@ -106,9 +106,6 @@ internal sealed partial class StudioWindow
         _workspace.MaxLines = 1;
         _workspace.TextWrapping = TextWrapping.NoWrap;
         _workspace.TextTrimming = TextTrimming.CharacterEllipsis;
-        var openFolder = FlatTool("打开文件夹 (Ctrl+O)", Arc.ArcIcons.FolderOpen, OpenFolderCommand);
-        openFolder.HorizontalAlignment = HorizontalAlignment.Right;
-        var workspaceBar = Columns("*,Auto", _workspace, openFolder);
         // 左组：保存、恢复素模、重载、恢复内置包；右组：撤销、重做、收起。全部为扁平图标按钮。
         var save = FlatTool("保存 (Ctrl+S)", Arc.ArcIcons.Download, SaveCommand);
         _dirtyDot.Width = _dirtyDot.Height = 7;
@@ -147,7 +144,7 @@ internal sealed partial class StudioWindow
             FlatTool("取消试穿", Arc.ArcIcons.X, CancelTrial));
         _trialBar.IsVisible = false;
         // 标题区放工作区条与操作按钮；竖向导航移到内容区左侧，与页面并排。
-        var header = Stack(workspaceBar, Columns("*,Auto", left, right), _trialBar);
+        var header = Stack(Columns("*,Auto", left, right), _trialBar);
         header.Margin = new Thickness(8, 6, 8, 0);
         header.Spacing = 6;
         return header;
@@ -156,14 +153,13 @@ internal sealed partial class StudioWindow
     private StackPanel Footer()
     {
         _renderer.IsVisible = false;
-        _message.IsVisible = !string.IsNullOrEmpty(_message.Text);
         _source.MaxLines = _clock.MaxLines = 1;
         _source.TextTrimming = _clock.TextTrimming = TextTrimming.CharacterEllipsis;
-        _message.MaxLines = _renderer.MaxLines = 2;
-        _message.TextTrimming = _renderer.TextTrimming = TextTrimming.CharacterEllipsis;
+        _renderer.MaxLines = 2;
+        _renderer.TextTrimming = TextTrimming.CharacterEllipsis;
         _renderer.Foreground = Error;
         _clock.IsVisible = false;
-        var footer = Stack(_renderer, _message);
+        var footer = Stack(_renderer);
         footer.Spacing = 4;
         footer.Margin = new Thickness(8, 0, 8, 6);
         return footer;
@@ -259,7 +255,7 @@ internal sealed partial class StudioWindow
 
     private void Refresh(bool rebuild = true)
     {
-        _scene.Show(_trial ?? Actor, Pack.Parts, Player);
+        _scene.Show(_trial ?? Actor, Pack.Parts, Player, _store.CurrentBody);
         if (rebuild) DrawPage();
         _undo.IsEnabled = _editor.CanUndo;
         _redo.IsEnabled = _editor.CanRedo;
@@ -280,10 +276,10 @@ internal sealed partial class StudioWindow
 
     private void Notice(string text = "", bool error = false)
     {
-        _message.Text = text;
-        _message.IsVisible = text.Length > 0;
-        _message.Foreground = error ? Error : Teal;
-        ToolTip.SetTip(_message, text);
+        if (text.Length == 0) return;
+        Arc.Toast.Show(this, text, error ? Arc.ToastKind.Error : Arc.ToastKind.Info, duration: TimeSpan.FromMilliseconds(1600));
+        if (Arc.ToastHost.GetStack(this) is { } stack)
+            stack.Position = Arc.ToastStackPosition.BottomRight;
     }
 
     private void Change(Action action, bool rebuild = true, string feedback = "")

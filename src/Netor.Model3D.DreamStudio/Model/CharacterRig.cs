@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Netor.Model3D.DreamStudio.Model;
 
 // q-v1 只标记包契约。+Z 为前，+X 为角色左侧；以下尺寸在绑定空间中，原点在双脚之间。
-internal sealed class CharacterRig(Character character)
+internal sealed class CharacterRig
 {
     public const float CentimetersPerUnit = 30;
     public const float BaseHeight = 168 / CentimetersPerUnit;
@@ -12,50 +12,99 @@ internal sealed class CharacterRig(Character character)
     public const float PalmLength = .32f;
     public const float NeckBase = .145f;
 
-    // 原颈侧环在肩关节上方 .197，肩峰外沿在 -.105 + .194；只把落差的变化传给肩关节。
-    private const float DefaultShoulderDrop = .197f - .089f;
     // 足部最宽前后弧的中心为 .297，半长为 .5；踝的 Z 为 0。
     private const float AnkleFraction = .5f - .297f;
 
-    public float Calf { get; } = 1.35f * character.Size("calfLength");
-    public float Thigh { get; } = 1.35f * character.Size("thighLength");
-    public float Knee => Ankle + Calf;
+    private readonly float _defaultLegX;
+    private readonly float _defaultHipWidth;
+    private readonly float _defaultShoulderDrop;
+
+    public CharacterRig(Character character, BodyProfile? body = null)
+    {
+        var p = (body ?? BodyProfile.Defaults()).Proportions;
+
+        BaseHeightUnits = p.BaseHeightCm / CentimetersPerUnit;
+        HeadHeightUnits = BaseHeightUnits / p.HeadRatio;
+        AnkleHeight = p.Ankle;
+        PalmLengthUnits = p.PalmLength;
+        NeckBaseUnits = p.NeckBase;
+        HipToWaist = p.HipToWaist;
+        _defaultLegX = p.LegX;
+        _defaultHipWidth = p.HipWidth;
+        _defaultShoulderDrop = p.ShoulderDrop;
+
+        Calf = p.Calf * character.Size("calfLength");
+        Thigh = p.Thigh * character.Size("thighLength");
+        LegX = p.LegX * character.Size("legSpacing");
+        HipWidth = (p.HipWidth + .5f * (LegX - _defaultLegX)) * character.Size("hipWidth");
+        HipDepth = p.HipDepth * character.Size("hipDepth");
+        WaistWidth = p.WaistWidth * character.Size("waistWidth");
+        WaistDepth = p.WaistDepth * character.Size("waistDepth");
+        Chest = p.ChestWidth * character.Size("chestWidth");
+        ChestDepth = p.ChestDepth * character.Size("chestDepth");
+        Torso = p.Torso * character.Size("torsoLength");
+        Shoulder = p.Shoulder * character.Size("shoulderWidth");
+        ShoulderDrop = p.ShoulderDrop * character.Size("shoulderSlope");
+        UpperArm = p.UpperArm * character.Size("upperArmLength");
+        Forearm = p.Forearm * character.Size("forearmLength");
+        PalmWidth = p.PalmWidth * character.Size("palmWidth");
+        FingerLength = p.FingerLength * character.Size("fingerLength");
+        FootLength = p.FootLength * character.Size("footLength");
+        FootWidth = p.FootWidth * character.Size("footWidth");
+        HeadScale = new Vector3(character.Size("headWidth"), character.Size("faceLength"), 1)
+            * character.Size("headScale");
+        float bodyBelowNeck = p.Ankle + p.Calf + p.Thigh + p.HipToWaist + p.Torso;
+        Neck = (BaseHeightUnits - bodyBelowNeck - HeadHeightUnits) * character.Size("neckLength");
+        _heightSize = character.Size("height");
+    }
+
+    private readonly float _heightSize;
+
+    public float BaseHeightUnits { get; }
+    public float HeadHeightUnits { get; }
+    public float AnkleHeight { get; }
+    public float PalmLengthUnits { get; }
+    public float NeckBaseUnits { get; }
+    public float HipToWaist { get; }
+
+    public float Calf { get; }
+    public float Thigh { get; }
+    public float Knee => AnkleHeight + Calf;
     public float Hip => Knee + Thigh;
-    public float Waist => Hip + .46f;
-    public float LegX { get; } = .295f * character.Size("legSpacing");
-    public float HipWidth => (.609f + .5f * (LegX - .295f)) * character.Size("hipWidth");
-    public float HipDepth { get; } = .37f * character.Size("hipDepth");
-    public float WaistWidth { get; } = .38f * character.Size("waistWidth");
-    public float WaistDepth { get; } = .30f * character.Size("waistDepth");
-    public float Chest { get; } = .484f * character.Size("chestWidth");
-    public float ChestDepth { get; } = .39f * character.Size("chestDepth");
-    public float Torso { get; } = 1.14f * character.Size("torsoLength");
-    public float Shoulder { get; } = .536f * character.Size("shoulderWidth");
-    public float ShoulderDrop { get; } = DefaultShoulderDrop * character.Size("shoulderSlope");
-    public float UpperArm { get; } = .99f * character.Size("upperArmLength");
-    public float Forearm { get; } = .827f * character.Size("forearmLength");
-    public float PalmWidth { get; } = .131f * character.Size("palmWidth");
-    public float FingerLength { get; } = .274f * character.Size("fingerLength");
-    public float FootLength { get; } = .807f * character.Size("footLength");
-    public float FootWidth { get; } = .158f * character.Size("footWidth");
-    public Vector3 HeadScale { get; } = new Vector3(character.Size("headWidth"), character.Size("faceLength"), 1)
-        * character.Size("headScale");
-    public float Neck { get; } = (BaseHeight - 4.54f - HeadHeight) * character.Size("neckLength");
-    public float HeadY => Torso + Neck + HeadHeight * HeadScale.Y / 2;
-    public float Crown => Waist + HeadY + HeadHeight * HeadScale.Y / 2;
+    public float Waist => Hip + HipToWaist;
+    public float LegX { get; }
+    public float HipWidth { get; }
+    public float HipDepth { get; }
+    public float WaistWidth { get; }
+    public float WaistDepth { get; }
+    public float Chest { get; }
+    public float ChestDepth { get; }
+    public float Torso { get; }
+    public float Shoulder { get; }
+    public float ShoulderDrop { get; }
+    public float UpperArm { get; }
+    public float Forearm { get; }
+    public float PalmWidth { get; }
+    public float FingerLength { get; }
+    public float FootLength { get; }
+    public float FootWidth { get; }
+    public Vector3 HeadScale { get; }
+    public float Neck { get; }
+    public float HeadY => Torso + Neck + HeadHeightUnits * HeadScale.Y / 2;
+    public float Crown => Waist + HeadY + HeadHeightUnits * HeadScale.Y / 2;
 
     // 局部参数改变各段占比，只有 height 改变标尺读数；整形以足底为中心做等比归一。
-    public float Scale => character.Size("height") * BaseHeight / Crown;
+    public float Scale => _heightSize * BaseHeightUnits / Crown;
 
     // 最宽髋、最窄肩和最短上臂组合需要约 .435 的横向分量，给垂腕留出胯侧余量。
     public float RestAngle => MathF.Asin(Math.Clamp((HipWidth + .092f - Shoulder) / UpperArm, .095f, .45f));
     public Vector3 ShoulderOffset(int side) =>
-        new(side * Shoulder, Torso + (DefaultShoulderDrop - ShoulderDrop), -.022f);
+        new(side * Shoulder, Torso + (_defaultShoulderDrop - ShoulderDrop), -.022f);
     public Vector3 ElbowOffset => new(0, -UpperArm, 0);
     public Vector3 WristOffset => new(0, -Forearm, 0);
-    public Vector3 AnklePoint(int side) => new(side * LegX, Ankle, 0);
+    public Vector3 AnklePoint(int side) => new(side * LegX, AnkleHeight, 0);
     public Vector3 KneePoint(int side) => new(side * (LegX - .032f), Knee, .039f);
-    public Vector3 HipPoint(int side) => new(side * (.296f + .45f * (LegX - .295f)), Hip, -.028f);
+    public Vector3 HipPoint(int side) => new(side * (_defaultLegX + .001f + .45f * (LegX - _defaultLegX)), Hip, -.028f);
 
     public Vector3 BallPoint(int side) => new(side * LegX, .076f, (.72f - AnkleFraction) * FootLength);
 
@@ -63,9 +112,12 @@ internal sealed class CharacterRig(Character character)
     {
         if (digit is < 0 or > 4) throw new ArgumentOutOfRangeException(nameof(digit));
 
-        // 趾根从内侧大趾向外排布，小趾一侧逐渐后收。两侧沿足中线镜像。
-        float lateral = (digit - 2) * .30f * FootWidth;
-        float forward = (.86f - .01f * digit - AnkleFraction) * FootLength;
+        // 趾根对齐前掌包络（含脚掌前缘 +.095*z 外偏），五趾从内侧大趾向外侧小趾紧密排布、按足趾弧线后收。
+        ReadOnlySpan<float> lateralNorm = [-.52f, -.13f, .20f, .50f, .77f];
+        ReadOnlySpan<float> forwardShift = [.000f, .005f, -.018f, -.044f, -.074f];
+        float forward = (.83f - AnkleFraction + forwardShift[digit]) * FootLength;
+        float forefootShift = .095f * MathF.Max(0f, forward * .87f);
+        float lateral = forefootShift + lateralNorm[digit] * FootWidth;
         return new(side * (LegX + lateral), .045f, forward);
     }
 }

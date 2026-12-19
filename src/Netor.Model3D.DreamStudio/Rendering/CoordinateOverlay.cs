@@ -36,7 +36,7 @@ internal sealed class CoordinateOverlay : Control
     public override void Render(DrawingContext context)
     {
         if (Bounds.Width < 1 || Bounds.Height < 1) return;
-        var center = new Point(62, 62);
+        var center = new Point(62, 92);
         foreach (var axis in _axes)
         {
             var view = Vector3.TransformNormal(axis.Direction, _camera.ViewMatrix);

@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Arc = TKCode.Arc;
 using Netor.Model3D.DreamStudio.Model;
 using static Netor.Model3D.DreamStudio.Workbench.PanelKit;
 using static Netor.Model3D.DreamStudio.Workbench.WardrobeThumbnail;
@@ -125,7 +124,6 @@ internal sealed partial class StudioWindow
 
     private void OutfitPage()
     {
-        Add(Label("点击套装试穿，保留未占用部位的搭配。确认后才会保存到角色。"));
         var rows = new List<WardrobeRow>();
         foreach (var outfit in Pack.Outfits)
         {
@@ -144,15 +142,6 @@ internal sealed partial class StudioWindow
             }));
         }
         if (rows.Count > 0) Add(WardrobeRow.List("套装试穿", rows));
-        var name = Field("新套装名称", "");
-        var create = FlatTool("另存为套装", Arc.ArcIcons.FilePlus, () => Change(() =>
-        {
-            string id = name.Text?.Trim() ?? "";
-            PackageRules.Require(id.Length > 0 && !Pack.Outfits.Any(o => o.Id == id), "套装名称不能为空或重复");
-            _editor.Edit(Pack with { Outfits = [.. Pack.Outfits, new Outfit(id, Actor.Wear, id)] });
-        }, feedback: "已添加套装，保存工作包后生效"));
-        create.IsEnabled = _trial is null;
-        Add(Columns("*,Auto", name, create));
     }
 
     private void ConfirmTrial()

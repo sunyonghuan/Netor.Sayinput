@@ -55,14 +55,16 @@ internal sealed partial class StudioWindow : Window
         MinWidth = 660;
         MinHeight = 510;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        WindowDecorations = WindowDecorations.None;
+        ExtendClientAreaToDecorationsHint = true;
+        Background = Brushes.Transparent;
         _editor = LoadStartup(customStartupFolder);
-        Background = Brushes.Black;
         _open = FlatTool("展开工作台 (F6)", Arc.ArcIcons.PanelLeft, Fold);
         ToolTip.SetTip(_open, "展开工作台 (F6)");
         _open.IsVisible = false;
         _open.VerticalAlignment = VerticalAlignment.Top;
         _open.HorizontalAlignment = HorizontalAlignment.Right;
-        _open.Margin = new Thickness(0, 8, 8, 0);
+        _open.Margin = new Thickness(0, 6, 132, 0);
         _undo = FlatTool("撤销 (Ctrl+Z)", Arc.ArcIcons.Undo2, () => Change(_editor.Undo));
         _redo = FlatTool("重做 (Ctrl+Y)", Arc.ArcIcons.Redo2, () => Change(_editor.Redo));
         CreatePanel();
@@ -73,12 +75,143 @@ internal sealed partial class StudioWindow : Window
         Grid.SetColumn(_resizer, 1);
         side.Children.Add(_panel);
         side.Children.Add(_resizer);
-        Content = new Grid { Children = { _scene.View, _scene.Coordinates, side, _open } };
+        var chrome = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 0,
+            Background = Brushes.Black,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        chrome.Children.Add(WindowButton("最小化", Arc.ArcIcons.Minus, () => WindowState = WindowState.Minimized));
+        chrome.Children.Add(WindowButton("最大化", Arc.ArcIcons.Square, ToggleWindow));
+        chrome.Children.Add(WindowButton("关闭", Arc.ArcIcons.X, Close));
+        // 只占标题栏空白，不盖住系统按钮、文件夹和工作区名称。
+        // 面板工具栏在标题栏下方，不在这一层之下。
+        var drag = new Border
+        {
+            Height = 32,
+            Margin = new Thickness(220, 0, 132, 0),
+            Background = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        drag.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(drag).Properties.IsLeftButtonPressed)
+                BeginMoveDrag(e);
+        };
+        drag.DoubleTapped += (_, _) => ToggleWindow();
+        var workspace = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(8, 2, 0, 0)
+        };
+        workspace.Children.Add(FlatTool("打开文件夹 (Ctrl+O)", Arc.ArcIcons.FolderOpen, OpenFolderCommand));
+        _workspace.VerticalAlignment = VerticalAlignment.Center;
+        _workspace.Margin = new Thickness(4, 0, 0, 0);
+        workspace.Children.Add(_workspace);
+        // 交互控件放在拖动层之后，避免标题栏空白抢走点击。
+        var shell = new Grid { Children = { _scene.View, _scene.Coordinates, drag, side, workspace, _open, chrome } };
+        var frame = new Border
+        {
+            Background = Brushes.Black,
+            CornerRadius = new CornerRadius(0),
+            ClipToBounds = false,
+            Margin = new Thickness(28),
+            BoxShadow = WindowShadow(),
+            Child = shell
+        };
+        Content = frame;
+        AddResizeEdges(shell);
         ConnectViewport();
         AddHandler(KeyDownEvent, Hotkey, RoutingStrategies.Tunnel);
         Closing += ClosingWindow;
         Closed += (_, _) => _scene.Dispose();
         Refresh();
+    }
+
+    private Arc.Button WindowButton(string name, Avalonia.Media.Geometry icon, Action action)
+    {
+        var button = FlatTool(name, icon, action);
+        button.Width = 42;
+        button.Height = 32;
+        button.CornerRadius = new CornerRadius(0);
+        button.Background = Brushes.Black;
+        button.BorderBrush = Brushes.Black;
+        button.BorderThickness = default;
+        return button;
+    }
+
+
+    private static BoxShadows WindowShadow() => new(new BoxShadow
+    {
+        OffsetX = 0,
+        OffsetY = 0,
+        Blur = 32,
+        Spread = 4,
+        Color = Color.FromArgb(210, 0, 0, 0)
+    });
+
+    private void AddResizeEdges(Grid shell)
+    {
+        const double edge = 6;
+        (WindowEdge dir, HorizontalAlignment h, VerticalAlignment v, double? w, double? hgt, Thickness margin)[] grips =
+        [
+            (WindowEdge.NorthWest, HorizontalAlignment.Left, VerticalAlignment.Top, edge, edge, default),
+            (WindowEdge.North, HorizontalAlignment.Stretch, VerticalAlignment.Top, null, edge, new Thickness(edge, 0)),
+            (WindowEdge.NorthEast, HorizontalAlignment.Right, VerticalAlignment.Top, edge, edge, default),
+            (WindowEdge.West, HorizontalAlignment.Left, VerticalAlignment.Stretch, edge, null, new Thickness(0, edge)),
+            (WindowEdge.East, HorizontalAlignment.Right, VerticalAlignment.Stretch, edge, null, new Thickness(0, edge)),
+            (WindowEdge.SouthWest, HorizontalAlignment.Left, VerticalAlignment.Bottom, edge, edge, default),
+            (WindowEdge.South, HorizontalAlignment.Stretch, VerticalAlignment.Bottom, null, edge, new Thickness(edge, 0)),
+            (WindowEdge.SouthEast, HorizontalAlignment.Right, VerticalAlignment.Bottom, edge, edge, default)
+        ];
+        foreach (var grip in grips)
+        {
+            var hit = new Border
+            {
+                Background = Brushes.Transparent,
+                HorizontalAlignment = grip.h,
+                VerticalAlignment = grip.v,
+                Margin = grip.margin,
+                Cursor = new Cursor(EdgeCursor(grip.dir)),
+                ZIndex = 20
+            };
+            if (grip.w is { } width) hit.Width = width;
+            if (grip.hgt is { } height) hit.Height = height;
+            var direction = grip.dir;
+            hit.PointerPressed += (_, e) =>
+            {
+                if (WindowState == WindowState.Maximized || !e.GetCurrentPoint(hit).Properties.IsLeftButtonPressed) return;
+                BeginResizeDrag(direction, e);
+                e.Handled = true;
+            };
+            shell.Children.Add(hit);
+        }
+    }
+
+    private static StandardCursorType EdgeCursor(WindowEdge edge) => edge switch
+    {
+        WindowEdge.North or WindowEdge.South => StandardCursorType.SizeNorthSouth,
+        WindowEdge.West or WindowEdge.East => StandardCursorType.SizeWestEast,
+        WindowEdge.NorthWest or WindowEdge.SouthEast => StandardCursorType.TopLeftCorner,
+        _ => StandardCursorType.TopRightCorner
+    };
+
+    private void ToggleWindow()
+    {
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        if (Content is Border frame)
+        {
+            bool max = WindowState == WindowState.Maximized;
+            frame.CornerRadius = new CornerRadius(0);
+            frame.Margin = new Thickness(max ? 0 : 28);
+            frame.BoxShadow = max ? default : WindowShadow();
+        }
     }
 
     private void ConnectViewport()

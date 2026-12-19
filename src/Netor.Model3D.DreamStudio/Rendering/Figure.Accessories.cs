@@ -20,14 +20,14 @@ internal sealed partial class Figure
         if (Item(sock) is { } cotton)
         {
             var surface = new FigureSurface();
-            LowerLeg(surface, side, null, Dye(cotton), .012f, cotton.Shape == "stocking" ? 1 : 8);
+            LowerLeg(surface, side, null, Dye(cotton), .012f, cotton.Shape == "stocking" ? CalfStockingStart : CalfShortSockStart);
             Mount(Root, surface, sock, true);
         }
         if (Item(shoe) is { } leather)
         {
             var surface = new FigureSurface();
             bool boot = leather.Shape == "boot";
-            LowerLeg(surface, side, null, Dye(leather), boot ? .047f : .031f, boot ? 5 : 11);
+            LowerLeg(surface, side, null, Dye(leather), boot ? .047f : .031f, boot ? CalfBootStart : CalfShoeStart);
             var mesh = Mount(Root, surface, shoe, true);
             if (!boot) Flower(mesh, new(side * (_rig.LegX + .04f), .149f, _rig.FootLength * .55f), .032f, Snow);
         }
@@ -36,9 +36,9 @@ internal sealed partial class Figure
         if (Item(jewel) is { } bangle)
         {
             var surface = new FigureSurface();
-            var low = surface.Loop(32, a => new Section(-.038f, .084f, .115f).At(a), Gold);
-            var middle = surface.Loop(32, a => new Section(-.008f, .089f, .12f).At(a), Dye(bangle));
-            var high = surface.Loop(32, a => new Section(.022f, .083f, .113f).At(a), Dye(bangle));
+            var low = surface.Loop(ArmSides, a => new Section(-.038f, .084f, .115f).At(a), Gold);
+            var middle = surface.Loop(ArmSides, a => new Section(-.008f, .089f, .12f).At(a), Dye(bangle));
+            var high = surface.Loop(ArmSides, a => new Section(.022f, .083f, .113f).At(a), Dye(bangle));
             surface.Join(low, middle);
             surface.Join(middle, high);
             Mount(wrist, surface, jewel, true);
@@ -52,9 +52,10 @@ internal sealed partial class Figure
     }
 
     // 重读包后 Slots 数组引用不同；只比较影响渲染的字段。空袖即移除，不能拿替代几何充当槽位。
-    public bool TrySleeves(Character actor, Dictionary<string, Part> slots)
+    public bool TrySleeves(Character actor, Dictionary<string, Part> slots, BodyProfile? body = null)
     {
-        if (actor.Id != _actor.Id || !PackageRules.Dimensions.All(k => actor.Size(k) == _actor.Size(k))) return false;
+        var targetBody = body ?? BodyProfile.Defaults();
+        if (!_body.ContentEquals(targetBody) || actor.Id != _actor.Id || !PackageRules.Dimensions.All(k => actor.Size(k) == _actor.Size(k))) return false;
         static bool SamePart(Part? a, Part? b) => ReferenceEquals(a, b) || a is not null && b is not null &&
             a.Id == b.Id && a.Shape == b.Shape && a.Width == b.Width && a.Color == b.Color && a.Pleats == b.Pleats;
         string[] changed = slots.Keys.Union(_slots.Keys).Where(k => !SamePart(Item(k), slots.GetValueOrDefault(k))).ToArray();

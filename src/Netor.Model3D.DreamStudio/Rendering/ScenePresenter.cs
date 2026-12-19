@@ -228,16 +228,16 @@ internal sealed class ScenePresenter : IDisposable
         Project();
     }
 
-    public void Show(Character actor, Part[] parts, Playback player)
+    public void Show(Character actor, Part[] parts, Playback player, BodyProfile? body = null)
     {
         var slots = Wardrobe.Bind(parts, actor.Wear);
-        if (_figure?.TrySleeves(actor, slots) == true)
+        if (_figure?.TrySleeves(actor, slots, body) == true)
         {
             Update(player);
             return;
         }
 
-        var candidate = new Figure(actor, slots);
+        var candidate = new Figure(actor, slots, body);
         try
         {
             candidate.Pose(player);

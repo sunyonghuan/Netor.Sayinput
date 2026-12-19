@@ -9,7 +9,6 @@ internal sealed partial class StudioWindow
 {
     private void ExpressionPage()
     {
-        Add(FlatTool("清除试表情", TKCode.Arc.ArcIcons.X, () => { Player.Preview.Clear(); Refresh(); }));
         foreach (string channel in new[] { "smile", "blink", "brow", "jaw", "round", "spread", "press" })
         {
             var label = Plain($"{_names[channel]}  {Player.Weight(channel):0.00}");

@@ -40,7 +40,8 @@ public sealed class BodyCatalogTests
         ("skinLight", .70, 1.30), ("skinWarmth", .80, 1.20), ("skinGloss", 0, 2),
         ("browR", 0, 1.30), ("browG", 0, 1.30), ("browB", 0, 1.30),
         ("irisR", 0, 1.30), ("irisG", 0, 1.30), ("irisB", 0, 1.30),
-        ("lipR", 0, 1.30), ("lipG", 0, 1.30), ("lipB", 0, 1.30)
+        ("lipR", 0, 1.30), ("lipG", 0, 1.30), ("lipB", 0, 1.30),
+        ("bustSize", .60, 1.50)
     ];
 
     private readonly StudioPackage _pack = PackageCodec.Defaults();
@@ -97,8 +98,8 @@ public sealed class BodyCatalogTests
         string[] expected = Bounds().Select(spec => spec.Key).ToArray();
 
         Assert.HasCount(23, Legacy);
-        Assert.HasCount(47, Added);
-        Assert.HasCount(70, expected.Distinct(StringComparer.Ordinal).ToArray());
+        Assert.HasCount(48, Added);
+        Assert.HasCount(71, expected.Distinct(StringComparer.Ordinal).ToArray());
         CollectionAssert.AreEqual(expected, PackageRules.Dimensions);
     }
 

@@ -42,8 +42,8 @@ internal sealed partial class Figure
     private void Skirt(Part part)
     {
         bool shortSkirt = part.Shape == "shortSkirt";
-        int pleats = part.Pleats ?? 16, sides = Math.Max(64, pleats * 6);
-        float hem = shortSkirt ? _rig.Knee + .36f * _rig.Thigh : CharacterRig.Ankle + .22f * _rig.Calf;
+        int pleats = part.Pleats ?? 16, sides = Math.Max(TrunkSides, pleats * 6);
+        float hem = shortSkirt ? _rig.Knee + .36f * _rig.Thigh : _rig.AnkleHeight + .22f * _rig.Calf;
         float hip = _rig.Hip, w = _rig.HipWidth, span = hip - hem;
         float flare = shortSkirt ? .211f : .379f;
         uint cloth = Dye(part);
@@ -91,7 +91,7 @@ internal sealed partial class Figure
     {
         // 肩孔与人体同相位，披肩随两臂分别弯曲。
         var surface = new FigureSurface();
-        UpperBody(surface, null, Dye(part), CapeEase, 5);
+        UpperBody(surface, null, Dye(part), CapeEase, ChestCapeHem);
         Mount(Root, surface, "shoulder.cape", true);
     }
 
@@ -101,12 +101,14 @@ internal sealed partial class Figure
         var rows = ChestSections();
         float ease = Item("shoulder.cape") is not null ? CapeEase : Item("upper.body") is not null ? ShirtEase : 0;
         Vector3 last = default;
+        int span = rows.Length - 1 - ChestOpening;
         foreach (int side in Sides)
         {
             last = rows[^1].At(side * 1.42f, ease + .01f);
-            for (int i = rows.Length - 2; i >= 7; i--)
+            for (int i = rows.Length - 2; i >= ChestOpening; i--)
             {
-                var target = rows[i].At(side * (i - 7) * .081f, ease + .014f);
+                float frac = (float)(i - ChestOpening) / span;
+                var target = rows[i].At(side * frac * .972f, ease + .014f);
                 int count = (int)Ceiling(Vector3.Distance(last, target) / .026f);
                 for (int k = 1; k <= count; k++)
                     Bead(joint, Vector3.Lerp(last, target, (float)k / count) - _waist.Rest, new(.014f), Gold);

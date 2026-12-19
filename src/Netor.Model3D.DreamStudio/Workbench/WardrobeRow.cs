@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Netor.Model3D.DreamStudio.Model;
@@ -28,34 +29,37 @@ internal sealed record WardrobeRow(Part[] Parts, string Name, string Detail, boo
     private Control Create()
     {
         var title = Plain(Name);
-        var detail = Label(string.IsNullOrEmpty(Detail) ? " " : Detail, 12);
+        var detail = Label(string.IsNullOrEmpty(Detail) ? " " : Detail, 11);
         title.MaxLines = detail.MaxLines = 1;
         title.TextTrimming = detail.TextTrimming = TextTrimming.CharacterEllipsis;
         var text = Stack(title, detail);
-        text.Spacing = 2;
+        text.Spacing = 1;
         text.VerticalAlignment = VerticalAlignment.Center;
         var content = Columns("48,*", new WardrobeThumbnail(Parts), text);
         content.IsHitTestVisible = false;
         content.Margin = new Thickness(8, 6);
-        var button = new Button
-        {
-            Background = Brushes.Transparent,
-            BorderThickness = default,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Padding = default
-        };
-        button.Click += (_, _) => Choose();
-        AutomationProperties.SetName(button, Name);
-        ToolTip.SetTip(button, Name);
-        return new Border
+        var row = new Border
         {
             Background = Active ? Selected : Brushes.Transparent,
             BorderBrush = Active ? Teal : Highlight,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(0),
             Margin = new Thickness(0, 0, 0, 6),
-            Child = new Grid { Children = { button, content } }
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = content
         };
+        row.PointerEntered += (_, _) =>
+        {
+            if (!Active) row.Background = Highlight;
+        };
+        row.PointerExited += (_, _) => row.Background = Active ? Selected : Brushes.Transparent;
+        row.PointerPressed += (_, e) =>
+        {
+            Choose();
+            e.Handled = true;
+        };
+        AutomationProperties.SetName(row, Name);
+        ToolTip.SetTip(row, Name);
+        return row;
     }
 }

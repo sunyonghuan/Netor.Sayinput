@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Netor.Model3D.DreamStudio.Animation;
 using Netor.Model3D.DreamStudio.Model;
 using static Netor.Model3D.DreamStudio.Workbench.PanelKit;
@@ -85,25 +86,29 @@ internal sealed partial class StudioWindow
         text.Spacing = 2;
         text.Margin = new Avalonia.Thickness(10, 6);
         text.IsHitTestVisible = false;
-        var button = new Avalonia.Controls.Button
-        {
-            Background = Avalonia.Media.Brushes.Transparent,
-            BorderThickness = default,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            Padding = default
-        };
-        button.Click += (_, _) => Play(clip);
-        Avalonia.Automation.AutomationProperties.SetName(button, clip.Name ?? clip.Id);
-        return new Avalonia.Controls.Border
+        var row = new Avalonia.Controls.Border
         {
             Background = playing ? StudioPalette.Selected : Avalonia.Media.Brushes.Transparent,
             BorderBrush = playing ? StudioPalette.Teal : StudioPalette.Highlight,
             BorderThickness = new Avalonia.Thickness(1),
             CornerRadius = new Avalonia.CornerRadius(0),
             Margin = new Avalonia.Thickness(0, 0, 0, 6),
-            Child = new Avalonia.Controls.Grid { Children = { button, text } }
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+            Child = text
         };
+        row.PointerEntered += (_, _) =>
+        {
+            if (!playing) row.Background = StudioPalette.Highlight;
+        };
+        row.PointerExited += (_, _) => row.Background = playing ? StudioPalette.Selected : Avalonia.Media.Brushes.Transparent;
+        row.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
+            Play(clip);
+            e.Handled = true;
+        };
+        Avalonia.Automation.AutomationProperties.SetName(row, clip.Name ?? clip.Id);
+        return row;
     }
 
     private void Step(Clip clip, bool next)

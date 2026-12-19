@@ -36,6 +36,7 @@ internal sealed partial class StudioWindow
         AddGroup(BodyGroup.Trunk);
         AddGroup(BodyGroup.Arms);
         AddGroup(BodyGroup.Legs);
+        AddGroup(BodyGroup.Skin);
     }
 
     private void FacePage()
@@ -46,7 +47,6 @@ internal sealed partial class StudioWindow
         AddGroup(BodyGroup.Brows);
         AddGroup(BodyGroup.Nose);
         AddGroup(BodyGroup.Lips);
-        AddGroup(BodyGroup.Skin);
         AddGroup(BodyGroup.BrowColor);
         AddGroup(BodyGroup.IrisColor);
         AddGroup(BodyGroup.LipColor);
@@ -76,7 +76,7 @@ internal sealed partial class StudioWindow
         "height" => "身高 (cm)", "headScale" => "头部大小",
         "neckLength" => "颈长", "torsoLength" => "躯干长",
         "shoulderWidth" => "肩宽", "shoulderSlope" => "肩斜度",
-        "chestWidth" => "胸廓宽度", "chestDepth" => "胸廓厚度",
+        "chestWidth" => "胸廓宽度", "chestDepth" => "胸廓厚度", "bustSize" => "胸部大小",
         "waistWidth" => "腰宽", "waistDepth" => "腰厚",
         "hipWidth" => "髋宽", "hipDepth" => "髋厚",
         "upperArmLength" => "上臂长", "upperArmWidth" => "上臂粗细",

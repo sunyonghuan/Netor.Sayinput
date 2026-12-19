@@ -77,7 +77,8 @@ internal static class BodyCatalog
         new("irisB", BodyGroup.IrisColor, 0, 1.30, Step),
         new("lipR", BodyGroup.LipColor, 0, 1.30, Step),
         new("lipG", BodyGroup.LipColor, 0, 1.30, Step),
-        new("lipB", BodyGroup.LipColor, 0, 1.30, Step)
+        new("lipB", BodyGroup.LipColor, 0, 1.30, Step),
+        new("bustSize", BodyGroup.Trunk, .60, 1.50, Step)
     ];
 
     private static readonly Dictionary<string, BodySpec> ByKey = All.ToDictionary(spec => spec.Key, StringComparer.Ordinal);
