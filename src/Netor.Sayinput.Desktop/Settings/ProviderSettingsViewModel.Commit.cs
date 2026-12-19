@@ -264,15 +264,21 @@ public sealed partial class ProviderSettingsViewModel
         _drafts.TryGetValue(item.Draft.Slot, out var current) && ReferenceEquals(current, item.Draft)
         && current.Revision == item.Revision;
 
-    private async Task CompletePageSaveAsync(PendingDraft[] pending, PendingDraft? asr,
+    private async Task<bool> CompletePageSaveAsync(PendingDraft[] pending, PendingDraft? asr,
         ProviderChoice? restart, Func<bool> valid)
     {
+        // 无需重启也算成功；只有子进程真的重启成功才清除意图。
+        bool restarted = true;
         if (valid() && restart is not null && (asr is null || IsCurrent(asr))
             && FindChoice(ProviderSlot.Asr, restart.Id) is { Availability.IsAvailable: true } current
             && _settings.Current.Provider.ActiveFor(ProviderSlot.Asr) == current.Id)
         {
-            _pendingRestart = null;
-            await RestartIfAvailableAsync(current, asr).ConfigureAwait(true);
+            // 只有重启成功才清除意图；失败或跳过时意图保留，同页再次保存会重试。
+            restarted = await RestartIfAvailableAsync(current, asr).ConfigureAwait(true);
+            if (restarted)
+            {
+                _pendingRestart = null;
+            }
         }
 
         lock (_formGate)
@@ -299,10 +305,12 @@ public sealed partial class ProviderSettingsViewModel
                 }
             }
         }
+
+        return restarted;
     }
 
     internal sealed record PageCommit(AppOptions Options, string? Error, Func<bool>? Valid = null,
-        Action<AppOptions>? Saved = null, Func<Task>? CompleteAsync = null);
+        Action<AppOptions>? Saved = null, Func<Task<bool>>? CompleteAsync = null);
 
     private sealed record PendingDraft(SlotDraft Draft, long Revision, ProviderChoice? Choice,
         IReadOnlyList<ProviderFieldGroup> Groups, string? ReadError);

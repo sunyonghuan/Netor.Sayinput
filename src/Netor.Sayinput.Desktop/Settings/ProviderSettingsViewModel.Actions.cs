@@ -16,18 +16,18 @@ public sealed partial class ProviderSettingsViewModel
     /// </summary>
     public Task RestartSubprocessAsync() => RestartIfAvailableAsync(_selected);
 
-    private async Task RestartIfAvailableAsync(ProviderChoice? choice, PendingDraft? saved = null)
+    private async Task<bool> RestartIfAvailableAsync(ProviderChoice? choice, PendingDraft? saved = null)
     {
         if (choice is null || !choice.Availability.IsAvailable)
         {
-            return;
+            return false;
         }
 
         Busy = true;
 
         try
         {
-            await RestartSubprocessAsync(choice, saved).ConfigureAwait(true);
+            return await RestartSubprocessAsync(choice, saved).ConfigureAwait(true);
         }
         finally
         {
@@ -204,20 +204,21 @@ public sealed partial class ProviderSettingsViewModel
     /// <summary>
     /// 保存后 Kill 旧子进程并以新配置重启（04 §4.2.1「变更生效」）。
     /// 重启失败不抛给界面，只把原因写进状态行——配置本身已经落盘。
+    /// 返回 true 表示无需重启或重启成功；false 表示尝试重启但失败。
     /// </summary>
-    private async Task RestartSubprocessAsync(ProviderChoice choice, PendingDraft? saved = null)
+    private async Task<bool> RestartSubprocessAsync(ProviderChoice choice, PendingDraft? saved = null)
     {
         // 只有当前真的走供应商引擎时才需要拉起子进程。
         if (_settings.Current.Asr.Engine != AsrEngineKind.Provider)
         {
-            return;
+            return true;
         }
 
         // 这里的子进程流是听写供应商（asr 槽位）的。选的是实时供应商时它由助理会话按需启动，
         // 不能拿实时供应商的描述符去启动听写流：那样要等听写子进程就绪才返回，保存会莫名卡住数秒。
         if (choice.Registered.Descriptor.Slot != ProviderSlot.Asr)
         {
-            return;
+            return true;
         }
 
         long version = _selectionVersion;
@@ -226,13 +227,16 @@ public sealed partial class ProviderSettingsViewModel
             await _stream.StopAsync(CancellationToken.None).ConfigureAwait(true);
             await _stream.StartAsync(choice.Registered.Descriptor, CancellationToken.None).ConfigureAwait(true);
 
-            ReportRestart(_stream.State != ProcessState.Ready, _stream.State == ProcessState.Ready
+            bool ready = _stream.State == ProcessState.Ready;
+            ReportRestart(!ready, ready
                 ? ProviderSettingsText.SubprocessReady
                 : ProviderSettingsText.SubprocessNotReady(_stream.StatusMessage));
+            return ready;
         }
         catch (Exception ex) when (ex is SpeechStreamStartException or IOException or InvalidOperationException)
         {
             ReportRestart(true, ProviderSettingsText.SubprocessRestartFailed(ex.Message));
+            return false;
         }
 
         void ReportRestart(bool failed, string text)

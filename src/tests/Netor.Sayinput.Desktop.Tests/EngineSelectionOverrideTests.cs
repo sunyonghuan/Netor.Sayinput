@@ -121,13 +121,25 @@ public sealed class EngineSelectionOverrideTests
             Task.FromResult(new ProviderCommandResult { Ok = true, ExitCode = 0, Message = string.Empty });
     }
 
+    /// <summary>
+    /// 语音供应商子进程替身。引擎选供应商的用例保存后会带新配置重启子进程（05 §6.2），
+    /// 新基线下重启后 State 非 Ready 即报保存失败；本类只验证选择照常写盘，
+    /// 因此默认按「重启后进入 Ready」模拟正常基线，需要时用 <see cref="NextState"/> 构造非 Ready 场景。
+    /// </summary>
     private sealed class FakeStream : ISpeechStreamClient
     {
-        public ProcessState State => ProcessState.Stopped;
+        /// <summary>下一次 <see cref="StartAsync"/> 之后进入的状态；默认 <see cref="ProcessState.Ready"/>。</summary>
+        public ProcessState NextState { get; set; } = ProcessState.Ready;
+
+        public ProcessState State { get; private set; } = ProcessState.Stopped;
 
         public string? StatusMessage => null;
 
-        public Task StartAsync(ProviderDescriptor provider, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StartAsync(ProviderDescriptor provider, CancellationToken cancellationToken)
+        {
+            State = NextState;
+            return Task.CompletedTask;
+        }
 
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 

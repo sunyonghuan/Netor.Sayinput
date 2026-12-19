@@ -52,13 +52,37 @@ public sealed partial class ProviderSlotSaveTests
             Task.FromResult(new ProviderCommandResult { Ok = true, ExitCode = 0, Message = string.Empty });
     }
 
+    /// <summary>
+    /// 语音供应商子进程替身。默认按「重启后进入 Ready」模拟正常基线，
+    /// 让槽位 / 模式 / 草稿持久化类用例不因重启失败而被误判为保存失败；
+    /// 重启相关用例通过 <see cref="NextState"/> 与 <see cref="ThrowOnStart"/> 构造失败场景。
+    /// </summary>
     private sealed class FakeStream : ISpeechStreamClient
     {
-        public ProcessState State => ProcessState.Stopped;
+        /// <summary>下一次 <see cref="StartAsync"/> 之后进入的状态；默认 <see cref="ProcessState.Ready"/>。</summary>
+        public ProcessState NextState { get; set; } = ProcessState.Ready;
 
-        public string? StatusMessage => null;
+        /// <summary>为 true 时 <see cref="StartAsync"/> 抛 <see cref="SpeechStreamStartException"/>。</summary>
+        public bool ThrowOnStart { get; set; }
 
-        public Task StartAsync(ProviderDescriptor provider, CancellationToken cancellationToken) => Task.CompletedTask;
+        /// <summary><see cref="StartAsync"/> 被调用的次数，用于断言重启只发生预期次数。</summary>
+        public int StartCount { get; private set; }
+
+        public ProcessState State { get; private set; } = ProcessState.Stopped;
+
+        public string? StatusMessage { get; set; }
+
+        public Task StartAsync(ProviderDescriptor provider, CancellationToken cancellationToken)
+        {
+            StartCount++;
+            if (ThrowOnStart)
+            {
+                throw new SpeechStreamStartException("子进程启动失败（测试）");
+            }
+
+            State = NextState;
+            return Task.CompletedTask;
+        }
 
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 

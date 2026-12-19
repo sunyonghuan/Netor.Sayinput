@@ -38,19 +38,28 @@ public sealed class SettingsDeviceSwitchTests
         Assert.AreEqual(0, capture.Switches.Count, "设备没变时不该打断正在进行的录音");
     }
 
+    /// <summary>
+    /// 设备切换失败的新基线：主配置已经落盘，但保存必须报 <see cref="SettingsViewModel.SaveFailed"/>，
+    /// 不能让用户以为「设备已生效」；同时保留用户选择，采集切换失败标记照常亮起。
+    /// 本页未接入供应商区（providers: null），重启分支不涉及；设备切换失败「不重启供应商」的断言见
+    /// <c>ProviderSlotSaveTests.RestartRetry.cs</c>。
+    /// </summary>
     [TestMethod]
-    public async Task 切换失败不算保存失败但会标记()
+    public async Task 切换失败报保存失败但保留设备选择()
     {
         var settings = new MemorySettings();
         var capture = new RecordingCapture { ThrowOnSwitch = true };
         var viewModel = Create(settings, capture);
+        int succeeded = 0;
+        viewModel.SaveSucceeded += (_, _) => succeeded++;
 
         viewModel.Draft.InputDevice = "mic-9";
         await viewModel.SaveCommand.ExecuteAsync(null);
 
-        Assert.IsFalse(viewModel.SaveFailed, "配置已经落盘，不能因为采集切不过去就当保存失败");
+        Assert.IsTrue(viewModel.SaveFailed, "主配置已保存但设备切换失败，必须报保存失败，不能报成功");
+        Assert.AreEqual(0, succeeded, "设备切换失败不得触发保存成功提示");
         Assert.IsTrue(viewModel.DeviceSwitchFailed);
-        Assert.AreEqual("mic-9", settings.Current.Audio.InputDevice, "用户的选择必须保留");
+        Assert.AreEqual("mic-9", settings.Current.Audio.InputDevice, "用户的选择必须保留在主配置里");
     }
 
     private static SettingsViewModel Create(IAppSettings settings, IAudioCapture capture) =>

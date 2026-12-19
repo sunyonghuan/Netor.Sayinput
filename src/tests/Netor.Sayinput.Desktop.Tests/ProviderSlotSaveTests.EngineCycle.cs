@@ -31,7 +31,6 @@ public sealed partial class ProviderSlotSaveTests
         var providers = page.ProviderSettings;
         Assert.IsNotNull(providers);
 
-        Assert.AreNotEqual(AsrId, OtherAsrId);
         ChangeAsrSelection(providers, OtherAsrId);
         AssertModeSelection(page, false, OtherAsrId);
         Assert.AreEqual("model-b", (await ReadRowAsync(providers, "model")).Text);
@@ -53,28 +52,19 @@ public sealed partial class ProviderSlotSaveTests
     }
 
     [TestMethod]
-    public async Task Save_InitiallyEmptyAsr_ExplicitClearPreventsRestoringFirstSelectionAsync()
+    public async Task Save_InitiallyEmptyAsr_WithoutSelectionStaysEmptyAfterEngineCycleAsync()
     {
         var settings = await CreateEmptyAsrSettingsAsync(RealtimeId);
         var store = new SlotFieldStore();
-        var page = await SelectFirstAsrAsync(settings, store);
-        await SaveInProcessAsync(page, settings, store);
+        var (page, providers) = OpenWithFields(settings, store);
 
-        var providers = page.ProviderSettings;
-        Assert.IsNotNull(providers);
-        Assert.AreEqual(AsrId, providers.Selected?.Id);
-        ChangeAsrSelection(providers, null);
-        Assert.IsNull(providers.Selected);
-        page.Draft.AsrEngine = AsrEngineKind.Provider;
-        Assert.IsNull(providers.Selected);
-        await page.SaveCommand.ExecuteAsync(null);
-
-        Assert.IsFalse(page.SaveFailed, page.SaveErrorMessage);
+        Assert.AreEqual(AsrEngineKind.InProcess, page.Draft.AsrEngine);
+        Assert.IsNull(providers.Selected, "空 ASR 槽不得因实时供应商或数据绑定重建而推断出供应商。");
         AssertEmptyAsr(settings.Current, store);
-        AssertEmptyAsr(settings.Reload(), store);
-        var (_, reopened) = OpenWithFields(settings, store);
-        Assert.IsNull(reopened.Selected, "已清空的选择不能由旧意图或已有参数恢复。");
-        AssertCycleFields(store);
+        Assert.AreEqual(string.Empty, settings.Current.Provider.ActiveFor(ProviderSlot.Asr));
+
+        await SaveEmptyInProcessAsync(page, settings, store);
+        await SaveEmptyProviderAndReopenAsync(page, settings, store);
     }
 
     private static async Task<SettingsViewModel> OpenPersistedAsrAsync(IAppSettings settings, SlotFieldStore store)
@@ -102,7 +92,7 @@ public sealed partial class ProviderSlotSaveTests
         return page;
     }
 
-    private static void ChangeAsrSelection(ProviderSettingsViewModel providers, string? id)
+    private static void ChangeAsrSelection(ProviderSettingsViewModel providers, string id)
     {
         Assert.AreNotEqual(providers.Selected?.Id, id);
         var notified = false;
@@ -117,7 +107,7 @@ public sealed partial class ProviderSlotSaveTests
         providers.PropertyChanged += OnChanged;
         try
         {
-            providers.Selected = id is null ? null : providers.Providers.Single(p => p.Id == id);
+            providers.Selected = providers.Providers.Single(p => p.Id == id);
         }
         finally
         {
@@ -132,6 +122,22 @@ public sealed partial class ProviderSlotSaveTests
     {
         Assert.AreEqual(AsrEngineKind.Provider, page.Draft.AsrEngine);
         page.Draft.AsrEngine = AsrEngineKind.InProcess;
+        await page.SaveCommand.ExecuteAsync(null);
+
+        Assert.IsFalse(page.SaveFailed, page.SaveErrorMessage);
+        Assert.AreEqual(AsrEngineKind.InProcess, settings.Current.Asr.Engine);
+        // Reload 会发出 Changed；两次保存之间不重载或重建页面。
+        AssertEmptyAsr(settings.Current, store);
+    }
+
+    /// <summary>
+    /// 「初始空 ASR 槽、全程未选供应商」用例的保存路径：按不复活空值的基线，引擎本就是进程内，
+    /// 不存在「先在供应商再切回」的切换，因此不像 <see cref="SaveInProcessAsync"/> 那样断言初始引擎为供应商；
+    /// 保存结果与空槽断言保持同等强度。
+    /// </summary>
+    private static async Task SaveEmptyInProcessAsync(SettingsViewModel page, IAppSettings settings, SlotFieldStore store)
+    {
+        Assert.AreEqual(AsrEngineKind.InProcess, page.Draft.AsrEngine, "空 ASR 槽不得推断出供应商，引擎应保持进程内。");
         await page.SaveCommand.ExecuteAsync(null);
 
         Assert.IsFalse(page.SaveFailed, page.SaveErrorMessage);
@@ -160,6 +166,27 @@ public sealed partial class ProviderSlotSaveTests
         AssertModeSelection(reopened, false, expectedId);
         Assert.AreEqual(AsrEngineKind.Provider, reopened.Draft.AsrEngine);
         Assert.AreEqual(model, (await ReadRowAsync(restored, "model")).Text);
+        AssertCycleFields(store);
+    }
+
+    private static async Task SaveEmptyProviderAndReopenAsync(SettingsViewModel page, IAppSettings settings, SlotFieldStore store)
+    {
+        var providers = page.ProviderSettings;
+        Assert.IsNotNull(providers);
+        page.Draft.AsrEngine = AsrEngineKind.Provider;
+        Assert.IsNull(providers.Selected, "未发生真实供应商选择时，同页切回不得凭空选中供应商。");
+        await page.SaveCommand.ExecuteAsync(null);
+
+        Assert.IsFalse(page.SaveFailed, page.SaveErrorMessage);
+        AssertEmptyAsr(settings.Current, store);
+        Assert.IsNull(providers.Selected);
+        AssertCycleFields(store);
+
+        // Reload 会重建配置状态；这里只核对持久化为空，不把 reload 结果解释成清除意图。
+        AssertEmptyAsr(settings.Reload(), store);
+        var (reopened, restored) = OpenWithFields(settings, store);
+        Assert.AreEqual(AsrEngineKind.Provider, reopened.Draft.AsrEngine);
+        Assert.IsNull(restored.Selected);
         AssertCycleFields(store);
     }
 

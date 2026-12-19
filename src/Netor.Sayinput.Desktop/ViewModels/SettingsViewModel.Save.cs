@@ -102,6 +102,15 @@ public sealed partial class SettingsViewModel
 
             ShowInferenceRestartHint = _startupNeedsHost != needsHostNow;
             await ApplyInputDeviceAsync(previousDevice, next.Audio.InputDevice ?? string.Empty).ConfigureAwait(true);
+            // 设备切换失败不能报保存成功，也不能让子进程带着没生效的设备重启。
+            // 设备没变时 ApplyInputDeviceAsync 直接返回、不会清掉上次的失败标记，所以只认本次真的尝试过切换的情况。
+            if (DeviceSwitchFailed && _capture is not null
+                && !string.Equals(previousDevice, next.Audio.InputDevice ?? string.Empty, StringComparison.Ordinal))
+            {
+                SaveErrorMessage = "主配置已保存，输入设备切换失败，未重启供应商子进程。";
+                SaveFailed = true;
+                return;
+            }
             var applied = _autostart.Apply(next.Autostart);
             if (!applied.Succeeded)
             {
@@ -125,11 +134,13 @@ public sealed partial class SettingsViewModel
             }
 
             // 配置已全部落盘，最后才让子进程带新配置重启（05 §6.2）。
-            // 重启失败不阻断保存：配置本身已经生效，失败原因由供应商区状态行展示。
+            // 重启失败不能报整体成功：主配置已生效，重启意图留在同页，再次保存会重试。
 
-            if (commit?.CompleteAsync is { } complete)
+            if (commit?.CompleteAsync is { } complete && !await complete().ConfigureAwait(true))
             {
-                await complete().ConfigureAwait(true);
+                SaveErrorMessage = "主配置已保存，供应商子进程重启失败，请重试。";
+                SaveFailed = true;
+                return;
             }
 
             SaveSucceeded?.Invoke(this, EventArgs.Empty);
