@@ -32,15 +32,24 @@ internal sealed partial class Figure : IDisposable
     private PhongMaterial? _silk;
     private Vector4 _lastPose = new(float.NaN);
 
-    public Figure(Character actor, Dictionary<string, Part> slots, BodyProfile? body = null)
+    private readonly bool _ownsTextures;
+
+    internal static TextureStore CreateTextures(string folder)
+    {
+        var store = new TextureStore(folder) { UseWorkspaceSkin = true };
+        if (!File.Exists(Path.Combine(folder, "skin.png")) && DefaultSkin.Png is { } png)
+            store.RegisterMemoryPng("skin", png);
+        return store;
+    }
+
+    public Figure(Character actor, Dictionary<string, Part> slots, BodyProfile? body = null, TextureStore? textures = null)
     {
         _actor = actor;
         _slots = new(slots);
         _body = body ?? BodyProfile.Defaults();
         _rig = new(actor, _body);
-        _textures = new TextureStore(Path.Combine(StudioPackageStore.ActiveFolder, "textures"));
-        byte[] skin = UvLayout.ExportDefaultSkinPng();
-        _textures.RegisterMemoryPng("skin", skin);
+        _ownsTextures = textures is null;
+        _textures = textures ?? CreateTextures(Path.Combine(StudioPackageStore.DefaultFolder, "textures"));
         _materialsCatalog = new MaterialCatalog(_textures);
         Root.Scale = new(_rig.Scale);
         _waist = Bone(null, new(0, _rig.Waist, 0), "waist");
@@ -153,7 +162,7 @@ internal sealed partial class Figure : IDisposable
     public void Dispose()
     {
         _materialsCatalog.Dispose();
-        _textures.Dispose();
+        if (_ownsTextures) _textures.Dispose();
         _sphere.Dispose();
         _plaster.Dispose();
         _silk?.Dispose();

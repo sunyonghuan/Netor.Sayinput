@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Netor.Model3D.DreamStudio.Model;
+using Netor.Model3D.DreamStudio.Rendering;
 using Netor.Model3D.DreamStudio.Storage;
 
 namespace Netor.Model3D.DreamStudio.Tests;
@@ -38,6 +39,53 @@ public sealed class StudioPackageStoreTests
         finally
         {
             DeleteTempDir(custom);
+        }
+    }
+
+    [TestMethod]
+    public void EnsureWorkspaceSeeded_AtDirectoryLimitDoesNotAddThirteenthTexture()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            var store = new StudioPackageStore(dir);
+            Directory.CreateDirectory(store.TexturesFolder);
+            for (int i = 0; i < TextureStore.MaxTextureCount; i++)
+                File.WriteAllBytes(Path.Combine(store.TexturesFolder, $"custom_{i}.png"), []);
+            store.EnsureWorkspaceSeeded(PackageCodec.Defaults());
+            Assert.IsFalse(File.Exists(Path.Combine(store.TexturesFolder, "skin.png")));
+        }
+        finally
+        {
+            DeleteTempDir(dir);
+        }
+    }
+
+    [TestMethod]
+    public void EnsureWorkspaceSeeded_WritesEmbeddedSkinOnceAndPreservesCustomSkin()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            var store = new StudioPackageStore(dir);
+            var seed = PackageCodec.Defaults();
+            string path = Path.Combine(store.TexturesFolder, "skin.png");
+            store.EnsureWorkspaceSeeded(seed);
+            var embedded = DefaultSkin.Png;
+            Assert.IsNotNull(embedded);
+            CollectionAssert.AreEqual(embedded, File.ReadAllBytes(path));
+            byte[] custom = UvLayout.ExportOrientationTestPng(512);
+            File.WriteAllBytes(path, custom);
+            Assert.IsFalse(store.EnsureWorkspaceSeeded(seed));
+            CollectionAssert.AreEqual(custom, File.ReadAllBytes(path));
+            using var preview = Figure.CreateTextures(store.TexturesFolder);
+            var skin = preview.Get("skin");
+            Assert.IsNotNull(skin);
+            Assert.AreEqual(512, skin.Width);
+        }
+        finally
+        {
+            DeleteTempDir(dir);
         }
     }
 

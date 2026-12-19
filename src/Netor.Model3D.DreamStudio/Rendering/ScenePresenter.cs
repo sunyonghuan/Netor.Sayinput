@@ -2,6 +2,7 @@ using System.Numerics;
 using Avalonia.Media;
 using Netor.Model3D.DreamStudio.Animation;
 using Netor.Model3D.DreamStudio.Model;
+using Netor.Model3D.DreamStudio.Storage;
 using TKCode.Arc;
 using TKCode.Arc.Graphics3D;
 
@@ -162,6 +163,9 @@ internal sealed class ScenePresenter : IDisposable
     private readonly DirectionalLight _key = new(ColorF.FromHex(0xFCFCFF), 1.65f) { Position = new(-4, 6, 6) };
     private readonly CoordinateGrid _guides = new();
     private Figure? _figure;
+    private TextureStore? _previewTextures;
+    private string? _textureFolder;
+    private bool _reloadTextures;
     private float _inset;
     public CoordinateOverlay Coordinates { get; }
     public Viewport3D View { get; } = new()
@@ -204,6 +208,13 @@ internal sealed class ScenePresenter : IDisposable
         Reset();
     }
 
+    // 即使目录、人物和穿戴完全相同，显式重载也要重新读取 PNG。
+    internal void ReloadTextures(string folder)
+    {
+        _textureFolder = folder;
+        _reloadTextures = true;
+    }
+
     public void ReservePanel(double width)
     {
         _inset = (float)width;
@@ -228,31 +239,46 @@ internal sealed class ScenePresenter : IDisposable
         Project();
     }
 
-    public void Show(Character actor, Part[] parts, Playback player, BodyProfile? body = null)
+    public void Show(Character actor, Part[] parts, Playback player, BodyProfile? body = null) =>
+        ShowCore(actor, parts, player, body, false);
+
+    internal void ShowShape(Character actor, Part[] parts, Playback player, BodyProfile? body) =>
+        ShowCore(actor, parts, player, body, true);
+
+    private void ShowCore(Character actor, Part[] parts, Playback player, BodyProfile? body, bool shape)
     {
         var slots = Wardrobe.Bind(parts, actor.Wear);
-        if (_figure?.TrySleeves(actor, slots, body) == true)
+        if (!_reloadTextures && _figure?.TrySleeves(actor, slots, body) == true)
         {
             Update(player);
             return;
         }
 
-        var candidate = new Figure(actor, slots, body);
+        // 仅形体编辑复用贴图。新工作区或重新加载先构造候选，成功后才释放旧资源。
+        string folder = _textureFolder ?? Path.Combine(StudioPackageStore.DefaultFolder, "textures");
+        var textures = shape && !_reloadTextures && _previewTextures is not null
+            ? _previewTextures : Figure.CreateTextures(folder);
+        Figure? candidate = null;
         try
         {
+            candidate = new Figure(actor, slots, body, textures);
             candidate.Pose(player);
             _scene.Add(candidate.Root);
         }
         catch
         {
-            candidate.Root.RemoveFromParent();
-            candidate.Dispose();
+            candidate?.Root.RemoveFromParent();
+            candidate?.Dispose();
+            if (!ReferenceEquals(textures, _previewTextures)) textures.Dispose();
             throw;
         }
         var previous = _figure;
         _figure = candidate;
         previous?.Root.RemoveFromParent();
         previous?.Dispose();
+        if (!ReferenceEquals(textures, _previewTextures)) _previewTextures?.Dispose();
+        _previewTextures = textures;
+        _reloadTextures = false;
         Project();
     }
 
@@ -303,6 +329,7 @@ internal sealed class ScenePresenter : IDisposable
     public void Dispose()
     {
         _figure?.Dispose();
+        _previewTextures?.Dispose();
         _guides.Dispose();
     }
 }

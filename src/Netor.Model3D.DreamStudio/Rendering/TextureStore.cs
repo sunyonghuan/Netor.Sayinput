@@ -48,6 +48,9 @@ internal sealed class TextureStore : IDisposable
     /// <summary>当前绑定的贴图目录路径（可能为 null）。</summary>
     public string? TexturesDirectory => _texturesDirectory;
 
+    // 仅工作区预览适用，显式注册的内存贴图和独立包读取始终保留原图。
+    internal bool UseWorkspaceSkin { get; init; }
+
     /// <summary>累计产生的校验与解码诊断信息。</summary>
     public IReadOnlyList<TextureDiagnostic> Diagnostics => _diagnostics;
 
@@ -143,6 +146,8 @@ internal sealed class TextureStore : IDisposable
             return null;
         }
 
+        if (UseWorkspaceSkin && id == "skin" && DefaultSkin.IsLegacySeed(data))
+            data = DefaultSkin.Png ?? data;
         return LoadFromBytesInternal(id, fileName, data);
     }
 

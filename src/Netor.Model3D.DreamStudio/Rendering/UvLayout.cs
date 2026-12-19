@@ -126,9 +126,8 @@ internal static class UvLayout
     }
 
     /// <summary>
-    /// 生成默认程序化皮肤基底贴图 PNG 字节（默认 512×512）：
-    /// 柔和均匀暖象牙肤色 + 轻微脸颊红晕、鼻尖暖红、唇部柔粉、耳廓与颈底微阴影，
-    /// 可直接作为 <c>data/textures/skin.png</c> 初始底图或测试样本。
+    /// 生成旧版程序化底图样本（默认 512×512），保留唇色与腮红用于 UV 校验。
+    /// 工作区实际底图由 <see cref="DefaultSkin"/> 提供。
     /// </summary>
     public static byte[] ExportDefaultSkinPng(int size = DefaultSkinSize)
     {
@@ -160,20 +159,13 @@ internal static class UvLayout
                 g -= shade * 1.0f;
                 b -= shade * 1.1f;
 
-                // 左右脸颊柔和红晕（u = 0.39 / 0.61, v = 0.41）
+                // 皮肤底图保留契约要求的轻微双颊暖红；独立妆层负责可调腮红。
                 float blushL = Gaussian2D(u, v, 0.39f, 0.41f, 0.060f, 0.048f);
                 float blushR = Gaussian2D(u, v, 0.61f, 0.41f, 0.060f, 0.048f);
                 float blush = MathF.Min(1f, blushL + blushR);
-                r = Lerp(r, 0.975f, blush * 0.32f);
-                g = Lerp(g, 0.715f, blush * 0.32f);
-                b = Lerp(b, 0.695f, blush * 0.32f);
-
-                // 鼻尖轻微暖色（u = 0.50, v = 0.42）
-                float nose = Gaussian2D(u, v, 0.50f, 0.42f, 0.022f, 0.026f);
-                r = Lerp(r, 0.970f, nose * 0.22f);
-                g = Lerp(g, 0.760f, nose * 0.22f);
-                b = Lerp(b, 0.710f, nose * 0.22f);
-
+                r = Lerp(r, 0.975f, blush * 0.24f);
+                g = Lerp(g, 0.715f, blush * 0.24f);
+                b = Lerp(b, 0.695f, blush * 0.24f);
                 // 唇部柔粉暖色（u = 0.50, v = 0.275）
                 float lip = Gaussian2D(u, v, 0.50f, 0.275f, 0.042f, 0.020f);
                 r = Lerp(r, 0.905f, lip * 0.58f);

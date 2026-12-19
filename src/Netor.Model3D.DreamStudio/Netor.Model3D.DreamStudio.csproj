@@ -10,6 +10,13 @@
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="TKCode.Arc" />
     <PackageReference Include="TKCode.Arc.Graphics3D.Controls" />
+    <EmbeddedResource Include="../../res/DreamStudio/skin.png" LogicalName="DreamStudio.skin.png" />
+    <EmbeddedResource Include="../../res/DreamStudio/eye.png" LogicalName="DreamStudio.eye.png" />
+    <EmbeddedResource Include="../../res/DreamStudio/brow.png" LogicalName="DreamStudio.brow.png" />
+    <EmbeddedResource Include="../../res/DreamStudio/brow_lash.png" LogicalName="DreamStudio.brow_lash.png" />
+    <EmbeddedResource Include="../../res/DreamStudio/lip.png" LogicalName="DreamStudio.lip.png" />
+    <EmbeddedResource Include="../../res/DreamStudio/skin_blush.png" LogicalName="DreamStudio.skin_blush.png" />
+    <EmbeddedResource Include="../../res/DreamStudio/nostril_detail.png" LogicalName="DreamStudio.nostril_detail.png" />
     <EmbeddedResource Include="Storage/default.json" LogicalName="default.json" />
     <InternalsVisibleTo Include="Netor.Model3D.DreamStudio.Tests" />
   </ItemGroup>

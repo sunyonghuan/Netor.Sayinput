@@ -7,7 +7,6 @@ namespace Netor.Model3D.DreamStudio.Storage;
 
 internal sealed class StudioPackageStore
 {
-    internal static string ActiveFolder { get; private set; } = Path.Combine(AppContext.BaseDirectory, "data");
     public const int MaxCatalogPartFiles = 500;
     public const int MaxCatalogOutfitFiles = 200;
     public const int MaxCatalogClipFiles = 200;
@@ -42,7 +41,6 @@ internal sealed class StudioPackageStore
     {
         string target = string.IsNullOrWhiteSpace(initialFolder) ? DefaultFolder : initialFolder;
         Folder = NormalizeFolder(target);
-        ActiveFolder = Folder;
     }
 
     public bool EnsureDefaultWorkspaceSeeded()
@@ -70,6 +68,23 @@ internal sealed class StudioPackageStore
 
         bool wroteAny = false;
         if (SeedDefaultSkinTexture()) wroteAny = true;
+        if (Folder == NormalizeFolder(DefaultFolder))
+        {
+            int count = Directory.EnumerateFiles(TexturesFolder, "*.png").Count();
+            foreach (string id in new[] { "eye", "brow", "brow_lash", "lip", "skin_blush", "nostril_detail" })
+            {
+                if (count >= TextureStore.MaxTextureCount) break;
+                string path = Path.Combine(TexturesFolder, id + ".png");
+                if (File.Exists(path)) continue;
+                using var source = typeof(StudioPackageStore).Assembly.GetManifestResourceStream($"DreamStudio.{id}.png");
+                if (source is null) continue;
+                using var bytes = new MemoryStream();
+                source.CopyTo(bytes);
+                if (!WriteAtomicIfMissing(path, bytes.ToArray())) continue;
+                wroteAny = true;
+                count++;
+            }
+        }
 
         if (!File.Exists(FileName))
         {
@@ -99,8 +114,9 @@ internal sealed class StudioPackageStore
     private bool SeedDefaultSkinTexture()
     {
         string skin = Path.Combine(TexturesFolder, "skin.png");
-        if (File.Exists(skin)) return false;
-        return WriteAtomicIfMissing(skin, UvLayout.ExportDefaultSkinPng());
+        if (File.Exists(skin) || Directory.EnumerateFiles(TexturesFolder, "*.png")
+            .Take(TextureStore.MaxTextureCount).Count() >= TextureStore.MaxTextureCount) return false;
+        return DefaultSkin.Png is { } png && WriteAtomicIfMissing(skin, png);
     }
 
     public PackageCodec.Decoded Read()

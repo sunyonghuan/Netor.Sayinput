@@ -121,6 +121,162 @@ public sealed class FigureDetailTests
     }
 
     [TestMethod]
+    public void Nose_OpeningFacesDownAndRetainsASeparateCentralColumn()
+    {
+        using var figure = Build(_pack.Character);
+        var face = MeshOf(figure, "face").Geometry;
+        var points = face.GetAttribute(BufferGeometry.Position)!;
+        var normals = face.GetAttribute(BufferGeometry.Normal)!;
+        int Nearest(float x, float y) => Enumerable.Range(0, points.Count)
+            .Where(i => points.GetVector3(i).Z > .20f)
+            .MinBy(i => Vector2.DistanceSquared(new(points.GetVector3(i).X, points.GetVector3(i).Y), new(x, y)));
+
+        float column = points.GetVector3(Nearest(0, -.154f)).Z;
+        foreach (int side in new[] { -1, 1 })
+        {
+            float x = side * .021f;
+            int entry = Nearest(x, -.154f);
+            var wall = normals.GetVector3(entry);
+            Assert.IsTrue(wall.Y < -.90f && wall.Z > 0f, $"孔口朝向异常：{wall}");
+            Assert.IsGreaterThan(.008f, column - points.GetVector3(entry).Z);
+            Assert.IsLessThan(-.40f, normals.GetVector3(Nearest(x, -.162f)).Y);
+        }
+    }
+
+    [TestMethod]
+    public void Nose_HasTwoSeparatedVisibleReliefNostrils()
+    {
+        using var figure = Build(_pack.Character);
+        var points = MeshOf(figure, "face").Geometry.GetAttribute(BufferGeometry.Position)!;
+        foreach (float center in new[] { -.024f, .024f })
+        {
+            float nearest = float.PositiveInfinity;
+            for (int i = 0; i < points.Count; i++)
+            {
+                var p = points.GetVector3(i);
+                if (p.Y is < -.164f or > -.144f || MathF.Abs(p.X) < .010f) continue;
+                nearest = MathF.Min(nearest, MathF.Abs(p.X - center));
+            }
+            Assert.IsLessThan(.0035f, nearest, $"Nostril surface samples must cover x={center}.");
+        }
+    }
+
+    [TestMethod]
+    public void Smile_LiftsNoseWingsWithoutDriftingAfterRelease()
+    {
+        using var figure = Build(_pack.Character);
+        var points = MeshOf(figure, "face").Geometry.GetAttribute(BufferGeometry.Position)!;
+        var player = new Playback();
+        figure.Pose(player);
+        int index = Enumerable.Range(0, points.Count).MinBy(i =>
+            System.Numerics.Vector3.DistanceSquared(points.GetVector3(i), new(.036f, -.142f, .26f)));
+        var rest = points.GetVector3(index);
+        player.Preview["smile"] = 1f;
+        figure.Pose(player);
+        float lift = points.GetVector3(index).Y - rest.Y;
+        Assert.IsTrue(lift > 0f && lift < .004f);
+        player.Preview["smile"] = 0f;
+        figure.Pose(player);
+        Assert.AreEqual(rest, points.GetVector3(index));
+    }
+
+    [TestMethod]
+    public void Smile_KeepsLipCornersLevelBeyondMouthAndResetsMakeup()
+    {
+        using var textures = new TextureStore();
+        var sample = UvLayout.ExportOrientationTestPng(512);
+        Assert.IsTrue(textures.RegisterMemoryPng("lip", sample));
+        Assert.IsTrue(textures.RegisterMemoryPng("brow_lash", sample));
+        using var figure = new Figure(_pack.Character, [], textures: textures);
+        var player = new Playback();
+        var lips = MeshOf(figure, "makeup.lip").Geometry;
+        var positions = lips.GetAttribute(BufferGeometry.Position)!;
+        var uv = lips.GetAttribute(BufferGeometry.Uv)!.FloatData;
+        var lashes = MeshOf(figure, "makeup.brow_lash").Geometry.GetAttribute(BufferGeometry.Uv)!.FloatData;
+        float[] initialUv = [.. uv];
+        float[] initialLashes = [.. lashes];
+        float[] initialPositions = [.. positions.FloatData];
+        int center = Enumerable.Range(0, positions.Count).MinBy(i =>
+            MathF.Abs(positions.GetVector3(i).Y + .225f) + MathF.Abs(positions.GetVector3(i).X));
+        float row = positions.GetVector3(center).Y;
+        var corners = Enumerable.Range(0, positions.Count).Where(i =>
+            MathF.Abs(positions.GetVector3(i).Y - row) < 1e-6f &&
+            MathF.Abs(positions.GetVector3(i).X) is > .09f and < .108f).ToArray();
+        Assert.IsTrue(corners.Any(i => positions.GetVector3(i).X < 0));
+        Assert.IsTrue(corners.Any(i => positions.GetVector3(i).X > 0));
+
+        player.Preview["smile"] = 1;
+        figure.Pose(player);
+        CollectionAssert.AreNotEqual(initialLashes, lashes);
+        CollectionAssert.AreNotEqual(initialPositions, positions.FloatData);
+        foreach (int i in corners)
+        {
+            float lift = (uv[2 * center + 1] - uv[2 * i + 1]) * .167f * .925f;
+            Assert.AreEqual(.017f, lift, 1e-5f);
+        }
+
+        player.Preview["blink"] = 1;
+        figure.Pose(player);
+        float[] smilingClosed = [.. lashes];
+        player.Preview["smile"] = 0;
+        figure.Pose(player);
+        CollectionAssert.AreEqual(smilingClosed, lashes);
+        player.Stop();
+        figure.Pose(player);
+        CollectionAssert.AreEqual(initialUv, uv);
+        CollectionAssert.AreEqual(initialPositions, positions.FloatData);
+        CollectionAssert.AreEqual(initialLashes, lashes);
+    }
+
+    [TestMethod]
+    [DataRow(0f)]
+    [DataRow(1f)]
+    public void Blink_CoversBothCorneasAndExposesOnlyTheOpening(float smile)
+    {
+        using var figure = Build(_pack.Character);
+        var player = new Playback();
+        player.Preview["smile"] = smile;
+        var face = MeshOf(figure, "face").Geometry;
+        var points = face.GetAttribute(BufferGeometry.Position)!;
+        var indices = (uint[])face.Index!;
+        foreach (float blink in new[] { 0f, .5f, 1f })
+        {
+            player.Preview["blink"] = blink;
+            figure.Pose(player);
+            foreach (string name in new[] { "eye.L", "eye.R" })
+            {
+                var eye = MeshOf(figure, name).Geometry.GetAttribute(BufferGeometry.Position)!;
+                int exposed = 0;
+                for (int j = 0; j < eye.Count; j++)
+                {
+                    var q = eye.GetVector3(j);
+                    float front = float.NegativeInfinity;
+                    for (int k = 0; k < indices.Length; k += 3)
+                    {
+                        var a = points.GetVector3((int)indices[k]);
+                        if (MathF.Abs(a.Y - q.Y) > .03f) continue;
+                        var b = points.GetVector3((int)indices[k + 1]) - a;
+                        var c = points.GetVector3((int)indices[k + 2]) - a;
+                        float det = b.X * c.Y - c.X * b.Y;
+                        if (MathF.Abs(det) < 1e-10f) continue;
+                        var v = q - a;
+                        float x = (v.X * c.Y - v.Y * c.X) / det;
+                        float y = (b.X * v.Y - b.Y * v.X) / det;
+                        if (x >= -.0001f && y >= -.0001f && x + y <= 1.0001f)
+                            front = MathF.Max(front, a.Z + x * b.Z + y * c.Z);
+                    }
+                    Assert.IsTrue(float.IsFinite(front));
+                    if (q.Z <= front) continue;
+                    exposed++;
+                    Assert.IsTrue(q.Y < -.001f && q.Y > -.042f, $"{name} {blink} {q}");
+                }
+                if (blink == 1) Assert.AreEqual(0, exposed, name);
+                if (blink == 0) Assert.IsTrue(exposed > 0, name);
+            }
+        }
+    }
+
+    [TestMethod]
     public void V17_VertexBudgets_MatchContractSection4()
     {
         using var bare = Build(_pack.Character);
@@ -307,12 +463,19 @@ public sealed class FigureDetailTests
         // 取背面中线（每环第 96 列，192 列正背对）沿 Y 的最大相邻 Z 二阶差分，应极小且平滑。
         float maxSecondDiff = 0f;
         const int cols = 192;
-        for (int row = 20; row < 140; row++)
+        var backRows = Enumerable.Range(0, facePos.Count / cols)
+            .Select(row => facePos.GetVector3(row * cols + 96))
+            .Where(p => p.Y is > -.30f and < .30f)
+            .OrderBy(p => p.Y).ToArray();
+        for (int row = 1; row < backRows.Length - 1; row++)
         {
-            float z0 = facePos.GetVector3((row - 1) * cols + 96).Z;
-            float z1 = facePos.GetVector3(row * cols + 96).Z;
-            float z2 = facePos.GetVector3((row + 1) * cols + 96).Z;
-            maxSecondDiff = MathF.Max(maxSecondDiff, MathF.Abs(z2 - 2f * z1 + z0));
+            var a = backRows[row - 1];
+            var b = backRows[row];
+            var c = backRows[row + 1];
+            if (b.Y - a.Y < .001f || c.Y - b.Y < .001f) continue;
+            float slopeA = (b.Z - a.Z) / (b.Y - a.Y);
+            float slopeB = (c.Z - b.Z) / (c.Y - b.Y);
+            maxSecondDiff = MathF.Max(maxSecondDiff, MathF.Abs(slopeB - slopeA) * MathF.Min(b.Y - a.Y, c.Y - b.Y));
         }
         Assert.IsLessThan(0.002f, maxSecondDiff, $"Skull back centerline has terrace kink: maxSecondDiff={maxSecondDiff}");
     }

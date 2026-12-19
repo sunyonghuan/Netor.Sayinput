@@ -62,6 +62,7 @@ internal sealed partial class StudioWindow
 
     private void RememberSource(PackageCodec.Decoded decoded)
     {
+        _scene.ReloadTextures(_store.TexturesFolder);
         _sourceVersion = decoded.SourceVersion;
         _sourceDiscarded = decoded.Discarded;
     }

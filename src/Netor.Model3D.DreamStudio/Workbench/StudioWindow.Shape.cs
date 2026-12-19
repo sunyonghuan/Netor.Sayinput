@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Threading;
+using System.Diagnostics;
 using Arc = TKCode.Arc;
 using Netor.Model3D.DreamStudio.Model;
 using Netor.Model3D.DreamStudio.Rendering;
@@ -20,6 +22,9 @@ internal sealed partial class StudioWindow
     // 只记住展开项。页面重建时旧控件、拖动基准和回填回调都不能带到新角色。
     private BodyGroup? _activeGroup = BodyGroup.Form;
     private ShapeSection? _shape;
+    private DispatcherTimer? _shapePreviewTimer;
+    private (ShapeSection Section, BodySpec Spec, double Value)? _pendingShape;
+    private long _lastShapePreviewFrame;
 
     internal static FocusTarget? FocusOnEnter(BodyGroup? previous, BodyGroup current, bool userInitiated)
     {
@@ -147,7 +152,7 @@ internal sealed partial class StudioWindow
         var slider = Range(name, spec.Min * unit, spec.Max * unit, Read(), spec.Step * unit, value =>
         {
             if (section != _shape || section.Filling || !double.IsFinite(value)) return;
-            ResizeBody(section, spec, Math.Round(value, 2) / unit);
+            QueueBodyPreview(section, spec, Math.Round(value, 2) / unit);
         });
         slider.ValueFormatter = value => spec.Key == TotalLeg
             ? Format(Math.Clamp(value, section.LegMin, section.LegMax))
@@ -156,7 +161,9 @@ internal sealed partial class StudioWindow
         slider.LostFocus += (_, _) => Finish();
         void Finish()
         {
-            if (section == _shape && !section.Filling) EndShapeGesture();
+            if (section != _shape || section.Filling) return;
+            FlushBodyPreview();
+            EndShapeGesture();
         }
 
         section.Refill += editing =>
@@ -195,6 +202,38 @@ internal sealed partial class StudioWindow
         slider.Value = value <= section.LegMin ? slider.Minimum : value >= section.LegMax ? slider.Maximum : value;
     }
 
+    private void QueueBodyPreview(ShapeSection section, BodySpec spec, double value)
+    {
+        _pendingShape = (section, spec, value);
+        _shapePreviewTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Background, (_, _) =>
+        {
+            _shapePreviewTimer?.Stop();
+            var pending = _pendingShape;
+            _pendingShape = null;
+            if (pending is not { } item || item.Section != _shape || item.Section.Filling) return;
+            long frame = Stopwatch.GetTimestamp() / Math.Max(1, Stopwatch.Frequency / 60);
+            if (frame <= _lastShapePreviewFrame)
+            {
+                _pendingShape = item;
+                _shapePreviewTimer?.Start();
+                return;
+            }
+            _lastShapePreviewFrame = frame;
+            ResizeBody(item.Section, item.Spec, item.Value);
+            if (_pendingShape is not null) _shapePreviewTimer?.Start();
+        });
+        if (!_shapePreviewTimer.IsEnabled) _shapePreviewTimer.Start();
+    }
+
+    private void FlushBodyPreview()
+    {
+        _shapePreviewTimer?.Stop();
+        var pending = _pendingShape;
+        _pendingShape = null;
+        if (pending is { } item && item.Section == _shape && !item.Section.Filling)
+            ResizeBody(item.Section, item.Spec, item.Value);
+    }
+
     private void ResizeBody(ShapeSection section, BodySpec spec, double value)
     {
         Character next;
@@ -227,6 +266,7 @@ internal sealed partial class StudioWindow
 
     private void ResetGroup(BodyGroup group)
     {
+        FlushBodyPreview();
         EndShapeGesture();
         var next = BodyCatalog.Reset(Actor, group);
         if (!ReferenceEquals(next, Actor)) ApplyBody(next, null);
@@ -243,7 +283,7 @@ internal sealed partial class StudioWindow
                 CheckSegment(next, Thigh);
                 CheckSegment(next, Calf);
             }
-            _scene.Show(preview ?? next, Pack.Parts, Player, _store.CurrentBody);
+            _scene.ShowShape(preview ?? next, Pack.Parts, Player, _store.CurrentBody);
             _editor.EditActor(next, gesture);
         }
         catch (Exception ex) when (ex is InvalidDataException or ArgumentException or InvalidOperationException or OverflowException)

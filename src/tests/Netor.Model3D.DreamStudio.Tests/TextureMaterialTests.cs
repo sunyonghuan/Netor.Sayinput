@@ -134,6 +134,30 @@ public sealed class TextureMaterialTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => UvLayout.ExportDefaultSkinPng(300));
     }
 
+    [TestMethod]
+    public void WorkspaceSkin_MissingAndLegacyUseMicrotextureWithoutChangingDiskOrRawImports()
+    {
+        string path = Path.Combine(_tempDir, "skin.png");
+        using var missing = Figure.CreateTextures(_tempDir);
+        var fallback = missing.Get("skin");
+        Assert.IsNotNull(fallback);
+        Assert.AreEqual(1024, fallback.Width);
+        Assert.AreEqual(TextureColorSpace.Srgb, fallback.ColorSpace);
+        Assert.IsFalse(File.Exists(path));
+
+        byte[] legacy = UvLayout.ExportDefaultSkinPng(512);
+        File.WriteAllBytes(path, legacy);
+        using var preview = Figure.CreateTextures(_tempDir);
+        var current = preview.Get("skin");
+        Assert.IsNotNull(current);
+        Assert.AreEqual(1024, current.Width);
+        CollectionAssert.AreEqual(legacy, File.ReadAllBytes(path));
+        using var raw = new TextureStore(_tempDir);
+        var original = raw.Get("skin");
+        Assert.IsNotNull(original);
+        Assert.AreEqual(512, original.Width);
+    }
+
     // ==================== TextureStore Tests ====================
 
     [TestMethod]
