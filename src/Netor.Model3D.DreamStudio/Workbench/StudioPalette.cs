@@ -14,6 +14,8 @@ internal static class StudioPalette
     public static readonly IBrush Highlight = Brush.Parse("#20FFFFFF");
     public static readonly IBrush Selected = Brush.Parse("#352CD2B8");
     public static readonly IBrush Swatch = Brush.Parse("#FF384852");
+    // 面板主体色与窗口/按钮底色一致。
+    public static readonly IBrush PanelBackground = Brushes.Black;
     public static readonly IBrush Glass = new LinearGradientBrush
     {
         StartPoint = RelativePoint.TopLeft,

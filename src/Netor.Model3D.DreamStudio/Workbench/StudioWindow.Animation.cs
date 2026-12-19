@@ -2,15 +2,14 @@ using Avalonia.Controls;
 using Netor.Model3D.DreamStudio.Animation;
 using Netor.Model3D.DreamStudio.Model;
 using static Netor.Model3D.DreamStudio.Workbench.PanelKit;
+using static Netor.Model3D.DreamStudio.Workbench.StudioPalette;
 
 namespace Netor.Model3D.DreamStudio.Workbench;
 
 internal sealed partial class StudioWindow
 {
-    private TKCode.Arc.Slider? _timeline;
     private TextBlock? _sample;
     private TKCode.Arc.Input? _weight, _targetTime;
-    private bool _synchronizing;
     private string? _selected;
     private string _track = "smile";
     private Clip? Selected => Player.Current ?? Pack.Clips.FirstOrDefault(c => c.Id == _selected) ?? Pack.Clips.FirstOrDefault();
@@ -26,10 +25,7 @@ internal sealed partial class StudioWindow
         string label = Player.State == PlayState.Held ? "定格" : "播放";
         string text = clip == null ? (Player.Running ? "待机" : "静止") : $"{clip.Name ?? clip.Id}   ·   {label}   {Player.Milliseconds} / {clip.DurationMs} ms";
         if (_clock.Text != text) _clock.Text = text;
-        if (_timeline == null) return;
-        _synchronizing = true;
-        _timeline.Value = clip == null ? 0 : Player.Milliseconds;
-        _synchronizing = false;
+        _clock.IsVisible = clip is not null;
         if (_sample != null) _sample.Text = $"{_names[_track]}  {Player.Weight(_track):0.00}";
     }
 
@@ -74,26 +70,40 @@ internal sealed partial class StudioWindow
 
     private void AnimationPage()
     {
-        Add(Label("动作库", 14, true));
-        if (Selected is not { } clip) { Add(Label("当前包没有动作片段。重载含动作的工作包。")); return; }
-        Add(Choices("动作库", Pack.Clips.Select(c => c.Name ?? c.Id).ToArray(),
-            Array.IndexOf(Pack.Clips, clip), i => Play(Pack.Clips[i])));
-        _timeline = Range("时间轴", 0, clip.DurationMs, Player.Current == null ? 0 : Player.Milliseconds, 1, value =>
+        if (Pack.Clips.Length == 0) { Add(Label("没有动作")); return; }
+        foreach (var clip in Pack.Clips) Add(ClipRow(clip));
+    }
+
+    private Control ClipRow(Clip clip)
+    {
+        bool playing = Player.Current?.Id == clip.Id && Player.Running;
+        var name = Plain(clip.Name ?? clip.Id);
+        var detail = Label($"{clip.DurationMs} ms", 12);
+        name.MaxLines = detail.MaxLines = 1;
+        name.TextTrimming = detail.TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis;
+        var text = Stack(name, detail);
+        text.Spacing = 2;
+        text.Margin = new Avalonia.Thickness(10, 6);
+        text.IsHitTestVisible = false;
+        var button = new Avalonia.Controls.Button
         {
-            if (!_synchronizing) Seek(clip, value);
-        });
-        var loop = new TKCode.Arc.Checkbox { Content = "循环", IsChecked = Player.Loop, IsEnabled = !Player.Reduced };
-        loop.IsCheckedChanged += (_, _) => Player.Loop = loop.IsChecked == true;
-        var reduce = new TKCode.Arc.Checkbox { Content = "减少动态", IsChecked = Player.Reduced };
-        reduce.IsCheckedChanged += (_, _) => { Player.Reduce(reduce.IsChecked == true); Refresh(); };
-        Add(Row(ActionButton("播放", () => Play(clip)), ActionButton("暂停", () => { Player.Pause(); Refresh(); }),
-            ActionButton("继续", () => { Player.Resume(); Refresh(); }), ActionButton("停止", Stop)), _timeline,
-            Row(ActionButton("上一关键点", () => Step(clip, false)), ActionButton("下一关键点", () => Step(clip, true))),
-            Row(loop, reduce));
-        double[] speeds = [.25, .5, 1, 2];
-        Add(Choices("播放速度", speeds.Select(speed => $"{speed}×").ToArray(),
-            Array.IndexOf(speeds, Player.Speed), i => Player.Speed = speeds[i]));
-        TrackTools(clip);
+            Background = Avalonia.Media.Brushes.Transparent,
+            BorderThickness = default,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            Padding = default
+        };
+        button.Click += (_, _) => Play(clip);
+        Avalonia.Automation.AutomationProperties.SetName(button, clip.Name ?? clip.Id);
+        return new Avalonia.Controls.Border
+        {
+            Background = playing ? StudioPalette.Selected : Avalonia.Media.Brushes.Transparent,
+            BorderBrush = playing ? StudioPalette.Teal : StudioPalette.Highlight,
+            BorderThickness = new Avalonia.Thickness(1),
+            CornerRadius = new Avalonia.CornerRadius(0),
+            Margin = new Avalonia.Thickness(0, 0, 0, 6),
+            Child = new Avalonia.Controls.Grid { Children = { button, text } }
+        };
     }
 
     private void Step(Clip clip, bool next)

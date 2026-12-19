@@ -13,7 +13,7 @@ public sealed class WardrobeTests
     public void Defaults_BothStartEmptyWithPreviousLooksSelectable()
     {
         var pack = PackageCodec.Defaults();
-        Assert.AreEqual(2, pack.SchemaVersion);
+        Assert.AreEqual(PackageCodec.CurrentSchemaVersion, pack.SchemaVersion);
         Assert.AreEqual("jiangxue", pack.Character.Id);
         Assert.AreEqual(34, pack.Parts.Length);
         Assert.AreEqual(3, pack.Outfits.Length);
@@ -81,8 +81,8 @@ public sealed class WardrobeTests
         var bytes = PackageCodec.Encode(pack with { Character = actor, Outfits = [] });
         var editor = new StudioSession(PackageCodec.Decode(bytes).Package);
         Assert.IsFalse(editor.Dirty);
-        Assert.AreEqual(2, editor.Package.SchemaVersion);
-        Assert.AreEqual("q-v1", editor.Package.Rig);
+        Assert.AreEqual(PackageCodec.CurrentSchemaVersion, editor.Package.SchemaVersion);
+        Assert.AreEqual(PackageCodec.CurrentRig, editor.Package.Rig);
         Assert.AreEqual(1.12f, editor.Actor.Size("headScale"));
         CollectionAssert.AreEqual(actor.Wear, editor.Actor.Wear);
         CollectionAssert.AreEqual(bytes, PackageCodec.Encode(editor.Package));

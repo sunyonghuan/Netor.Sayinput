@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Arc = TKCode.Arc;
 using Netor.Model3D.DreamStudio.Model;
 using static Netor.Model3D.DreamStudio.Workbench.PanelKit;
 using static Netor.Model3D.DreamStudio.Workbench.WardrobeThumbnail;
@@ -12,26 +13,25 @@ internal sealed partial class StudioWindow
 
     private void WardrobePage()
     {
-        Add(Label("左右以角色自身为准。选中单件可再次点击卸下。"));
-        switch (_tab)
+                switch (_tab)
         {
-            case 3:
+            case 4:
                 Slot("衣身", "upper.body");
                 Slot("披肩", "shoulder.cape");
                 Pair("袖", "arm.sleeve");
                 break;
-            case 4:
+            case 5:
                 Slot("裙裤", "lower.body");
                 Slot("腰封", "waist.belt");
                 break;
-            case 5: Pair("发钗", "head.pin"); break;
-            case 6:
+            case 6: Pair("发钗", "head.pin"); break;
+            case 7:
                 Slot("项链", "neck.jewel");
                 Pair("耳坠", "face.ear");
                 Pair("手镯", "hand.wrist");
                 Pair("手持", "hand.held");
                 break;
-            case 7:
+            case 8:
                 Pair("鞋", "shoe", true);
                 Pair("袜", "sock", true);
                 break;
@@ -73,11 +73,9 @@ internal sealed partial class StudioWindow
         }
         if (rows.Count == 0)
         {
-            Add(Label($"当前包没有{title}。可重载包含此类部件的工作包。"));
             return;
         }
-        Add(Label(title + (equipped is null ? " · 未穿戴" : " · " + NameOf(equipped)), 14, true),
-            WardrobeRow.List(title, rows));
+        Add(Plain(title), WardrobeRow.List(title, rows));
     }
 
     private async void Equip(string[] additions, string description, string? remove = null)
@@ -145,16 +143,16 @@ internal sealed partial class StudioWindow
                 Refresh();
             }));
         }
-        Add(rows.Count > 0 ? WardrobeRow.List("套装试穿", rows) : Label("没有套装。搭配后可另存为套装。"));
+        if (rows.Count > 0) Add(WardrobeRow.List("套装试穿", rows));
         var name = Field("新套装名称", "");
-        var create = ActionButton("另存为套装", () => Change(() =>
+        var create = FlatTool("另存为套装", Arc.ArcIcons.FilePlus, () => Change(() =>
         {
             string id = name.Text?.Trim() ?? "";
             PackageRules.Require(id.Length > 0 && !Pack.Outfits.Any(o => o.Id == id), "套装名称不能为空或重复");
             _editor.Edit(Pack with { Outfits = [.. Pack.Outfits, new Outfit(id, Actor.Wear, id)] });
         }, feedback: "已添加套装，保存工作包后生效"));
         create.IsEnabled = _trial is null;
-        Add(Label("保存当前已确认的搭配", 14, true), Columns("*,Auto", name, create));
+        Add(Columns("*,Auto", name, create));
     }
 
     private void ConfirmTrial()

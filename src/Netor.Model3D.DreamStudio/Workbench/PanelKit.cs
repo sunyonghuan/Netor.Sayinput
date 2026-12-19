@@ -18,6 +18,14 @@ internal static class PanelKit
         Foreground = bold ? Ink : Muted, VerticalAlignment = VerticalAlignment.Center
     };
 
+    // 与左侧栏目同字号、不加粗，避免标题比选项卡更大。
+    public static TextBlock Plain(string text)
+    {
+        var label = Label(text, 12);
+        label.Foreground = Ink;
+        return label;
+    }
+
     public static StackPanel Stack(params Control[] children)
     {
         var panel = new StackPanel { Spacing = 8 };

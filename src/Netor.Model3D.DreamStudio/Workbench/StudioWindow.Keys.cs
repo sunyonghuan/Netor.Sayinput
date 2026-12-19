@@ -9,11 +9,10 @@ internal sealed partial class StudioWindow
 {
     private void ExpressionPage()
     {
-        Add(Label("试表情", 14, true), Label("只预览当前姿态。选中动作并定格后，可将单个表情写入该时刻。"),
-            ActionButton("清除试表情", () => { Player.Preview.Clear(); Refresh(); }));
+        Add(FlatTool("清除试表情", TKCode.Arc.ArcIcons.X, () => { Player.Preview.Clear(); Refresh(); }));
         foreach (string channel in new[] { "smile", "blink", "brow", "jaw", "round", "spread", "press" })
         {
-            var label = Label($"{_names[channel]}  {Player.Weight(channel):0.00}", 14, true);
+            var label = Plain($"{_names[channel]}  {Player.Weight(channel):0.00}");
             var slider = Range(_names[channel], 0, 1, Player.Weight(channel), .01, value =>
             {
                 Player.Pause();
@@ -22,7 +21,7 @@ internal sealed partial class StudioWindow
                 _scene.Update(Player);
                 UpdateClock();
             });
-            Add(Row(label, ActionButton("写入关键帧", () => WriteKey(channel, slider.Value))), slider);
+            Add(label, slider);
         }
     }
 
@@ -54,7 +53,7 @@ internal sealed partial class StudioWindow
         var time = _targetTime = Field("目标毫秒", (Player.Current == null ? 0 : Player.Milliseconds).ToString());
         var length = Field("时长", clip.DurationMs.ToString());
         var id = Field("片段副本 ID", clip.Id + "-copy");
-        Add(Label("关键帧  ·  先暂停再编辑", 14, true), list, points, _sample,
+        Add(list, points, _sample,
             Row(weight, ActionButton("写入权重", () =>
             {
                 if (double.TryParse(weight.Text, out double value)) WriteKey(_track, value);

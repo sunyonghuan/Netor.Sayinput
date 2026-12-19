@@ -43,9 +43,10 @@ internal sealed partial class StudioWindow
         // 折叠卡片：Arc.AccordionItem 负责卡片外观与展开动效，标题右侧保留“复原本组参数”图标。
         var section = new ShapeSection(group);
         var reset = FlatTool($"复原{GroupName(group)}组参数", Arc.ArcIcons.RotateCcw, () => ResetGroup(group));
-        var body = new StackPanel { Spacing = 4, Margin = new Thickness(12, 4, 12, 12) };
+        // 用 Grid 承载，使内部行横向占满卡片宽度（StackPanel 不会拉伸子元素）。
+        var body = new Grid { Margin = new Thickness(12, 4, 12, 12), HorizontalAlignment = HorizontalAlignment.Stretch };
         body.Children.Add(section.Rows);
-        section.Card = new Arc.AccordionItem();
+        section.Card = new Arc.AccordionItem { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         var header = Columns("*,Auto", section.Title, reset);
         header.Margin = new Thickness(12, 0, 4, 0);
         section.Card.Header = header;
@@ -117,6 +118,16 @@ internal sealed partial class StudioWindow
         return (mean * Math.Max(Thigh.Min / a, Calf.Min / b), mean * Math.Min(Thigh.Max / a, Calf.Max / b));
     }
 
+    private double SliderWidth() => Math.Max(120, _panelWidth - 56 - 36);
+
+    private void FitSliders()
+    {
+        if (_shape is null) return;
+        double width = SliderWidth();
+        foreach (var child in _shape.Rows.Children)
+            if (child is Arc.Slider slider) slider.Width = width;
+    }
+
     private void SizeRow(BodySpec spec)
     {
         var section = _shape ?? throw new InvalidOperationException();
@@ -150,9 +161,11 @@ internal sealed partial class StudioWindow
             }
             ToolTip.SetTip(slider, $"{name}：{Format(value)}");
         };
-        var row = Columns("80,*", Label(name, 13, true), slider);
-        row.Height = 32;
-        section.Rows.Children.Add(row);
+        // 内容区宽度 = 面板宽 - 左侧栏目列 - 卡片内边距。直接指定，避免折叠卡片按内容收缩。
+        slider.Classes.Add("shape-slider");
+        slider.Width = SliderWidth();
+        section.Rows.Children.Add(Plain(name));
+        section.Rows.Children.Add(slider);
     }
 
     private void SetLegRange(ShapeSection section, Arc.Slider slider, double value)
@@ -248,8 +261,8 @@ internal sealed partial class StudioWindow
     {
         public BodyGroup Group { get; } = group;
         public Arc.AccordionItem Card { get; set; } = null!;
-        public TextBlock Title { get; } = Label(GroupName(group), 14, true);
-        public StackPanel Rows { get; } = new() { Spacing = 4 };
+        public TextBlock Title { get; } = Plain(GroupName(group));
+        public StackPanel Rows { get; } = new() { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Stretch };
         public bool Filling { get; private set; }
         public event Action<string?>? Refill;
         public Character? LegStart;

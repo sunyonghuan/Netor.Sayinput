@@ -2,6 +2,9 @@ namespace Netor.Model3D.DreamStudio.Model;
 
 internal static class PackageRules
 {
+    public const int CurrentSchemaVersion = 3;
+    public const string CurrentRig = "q-v2";
+
     public static readonly string[] Dimensions = [.. BodyCatalog.All.Select(spec => spec.Key)];
     public static readonly string[] Channels = ["wave", "smile", "blink", "brow", "jaw", "spread", "round",
         "press", "bow", "listen", "hop"];
@@ -37,8 +40,8 @@ internal static class PackageRules
 
     public static void Validate(StudioPackage pack)
     {
-        Require(pack.SchemaVersion == 2, $"schemaVersion: {pack.SchemaVersion}");
-        Require(pack.Rig == "q-v1", $"rig: {pack.Rig}");
+        Require(pack.SchemaVersion == CurrentSchemaVersion, $"schemaVersion: {pack.SchemaVersion}");
+        Require(pack.Rig == CurrentRig, $"rig: {pack.Rig}");
         Entries(pack.Parts, "parts", p => p.Id, 512);
         Entries(pack.Outfits, "outfits", o => o.Id, 128);
         Entries(pack.Clips, "clips", c => c.Id, 128);

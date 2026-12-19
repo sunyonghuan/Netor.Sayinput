@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 2,
-  "rig": "q-v1",
+  "schemaVersion": 3,
+  "rig": "q-v2",
   "character": {
     "id": "jiangxue",
     "name": "绛雪",

@@ -53,8 +53,8 @@ public sealed class BodyCatalogTests
         var bytes = PackageCodec.Encode(_pack);
         var read = PackageCodec.Decode(bytes).Package;
 
-        Assert.AreEqual(2, read.SchemaVersion);
-        Assert.AreEqual("q-v1", read.Rig);
+        Assert.AreEqual(PackageCodec.CurrentSchemaVersion, read.SchemaVersion);
+        Assert.AreEqual(PackageCodec.CurrentRig, read.Rig);
         Assert.AreEqual("jiangxue", read.Character.Id);
         AssertBody(read.Character, new() { ["height"] = 1, ["headScale"] = 1, ["faceWidth"] = 1 });
         Assert.IsEmpty(read.Character.Wear);
@@ -140,8 +140,8 @@ public sealed class BodyCatalogTests
         var decoded = PackageCodec.Decode(source).Package;
         var read = PackageCodec.Decode(PackageCodec.Encode(decoded)).Package;
 
-        Assert.AreEqual(2, read.SchemaVersion);
-        Assert.AreEqual("q-v1", read.Rig);
+        Assert.AreEqual(PackageCodec.CurrentSchemaVersion, read.SchemaVersion);
+        Assert.AreEqual(PackageCodec.CurrentRig, read.Rig);
         AssertBody(read.Character, values);
         CollectionAssert.AreEqual(dressed.Wear, read.Character.Wear);
         CollectionAssert.AreEqual(source, PackageCodec.Encode(read));

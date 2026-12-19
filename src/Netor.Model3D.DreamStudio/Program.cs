@@ -25,7 +25,18 @@ internal sealed class Program : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new StudioWindow();
+            desktop.MainWindow = new StudioWindow(ResolveInitialFolder(desktop.Args));
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static string? ResolveInitialFolder(string[]? args)
+    {
+        if (args is null) return null;
+        foreach (string arg in args)
+        {
+            if (string.IsNullOrWhiteSpace(arg) || arg.StartsWith('-')) continue;
+            return Directory.Exists(arg) ? arg : null;
+        }
+        return null;
     }
 }

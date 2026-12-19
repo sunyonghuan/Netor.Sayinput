@@ -68,7 +68,7 @@ public sealed class StudioSessionTests
         editor.Wear(["wide-l"]);
         editor.Wear(["slim-l"]);
         var pack = editor.Package;
-        Assert.Throws<InvalidDataException>(() => editor.Reload(pack with { Rig = "q-v2" }));
+        Assert.Throws<InvalidDataException>(() => editor.Reload(pack with { Rig = "q-v1" }));
 
         Assert.AreSame(pack, editor.Package);
         Assert.IsTrue(editor.Dirty);

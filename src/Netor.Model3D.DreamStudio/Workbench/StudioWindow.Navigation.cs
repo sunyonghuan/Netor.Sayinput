@@ -19,11 +19,11 @@ internal sealed partial class StudioWindow
     private readonly ScrollViewer _navigationScroll = new()
     {
         Background = Brushes.Transparent,
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
-        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
     };
 
-    private Grid CreateNavigation()
+    private Control CreateNavigation()
     {
         // Arc 1.3.0 的默认轨道、滑块及溢出按钮使用实底和边缘蒙版。
         // 仅替换局部承载模板，保留真实 Tabs/TabItem、UIA 选择与键盘管线。
@@ -32,31 +32,26 @@ internal sealed partial class StudioWindow
             var presenter = new ItemsPresenter
             {
                 Name = "PART_ItemsPresenter",
-                ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel
+                ItemsPanel = new FuncTemplate<Panel?>(() => new UniformGrid
                 {
-                    Orientation = Orientation.Horizontal, Spacing = 4
+                    Columns = 1, Rows = _titles.Length
                 })
             };
             scope.Register("PART_ItemsPresenter", presenter);
-            _navigationScroll.Content = presenter;
-            return _navigationScroll;
+            return presenter;
         });
         _tabs.Background = Brushes.Transparent;
         _tabs.ActivationMode = Arc.TabsActivationMode.Automatic;
         AutomationProperties.SetName(_tabs, "工作台栏目");
-        Geometry[] icons = [Arc.ArcIcons.User, Arc.ArcIcons.Fingerprint, Arc.ArcIcons.Smile,
-            Arc.ArcIcons.Columns2, Arc.ArcIcons.Rows2, Arc.ArcIcons.Star, Arc.ArcIcons.Tag,
-            Arc.ArcIcons.Move, Arc.ArcIcons.Layers, Arc.ArcIcons.Play, Arc.ArcIcons.Box];
-        var menu = new MenuFlyout();
         for (int i = 0; i < _titles.Length; i++)
         {
             int index = i;
             var tab = new Arc.TabItem
             {
-                Header = _titles[i], FontSize = 13, Foreground = Ink,
-                MinWidth = 0, MinHeight = 0, Height = 32,
-                Padding = new Thickness(8, 4),
-                Template = NavigationTabTemplate(_titles[i], icons[i])
+                Header = _titles[i], FontSize = 12, Foreground = Ink,
+                MinWidth = 0, MinHeight = 0,
+                Padding = new Thickness(6, 4),
+                Template = NavigationTabTemplate(_titles[i])
             };
             tab.Styles.Add(new Style(s => s.OfType<Arc.TabItem>())
             {
@@ -79,10 +74,6 @@ internal sealed partial class StudioWindow
             ToolTip.SetTip(tab, _titles[i]);
             tab.GotFocus += (_, _) => RevealPage(index);
             _tabs.Items.Add(tab);
-            var item = new MenuItem { Header = _titles[i], Icon = NavigationGlyph(icons[i]) };
-            AutomationProperties.SetName(item, _titles[i]);
-            item.Click += (_, _) => SelectPage(index, focus: true);
-            menu.Items.Add(item);
         }
         _tabs.SelectedIndex = _tab;
         _tabs.SelectionChanged += (_, e) =>
@@ -90,55 +81,37 @@ internal sealed partial class StudioWindow
             if (e.Source == _tabs && _tabs.SelectedIndex >= 0)
                 SelectPage(_tabs.SelectedIndex);
         };
-        var previous = NavigationTool("向前查看栏目", Arc.ArcIcons.ChevronLeft,
-            () => _navigationScroll.Offset -= new Vector(_navigationScroll.Viewport.Width * .75, 0));
-        var next = NavigationTool("向后查看栏目", Arc.ArcIcons.ChevronRight,
-            () => _navigationScroll.Offset += new Vector(_navigationScroll.Viewport.Width * .75, 0));
-        var directory = NavigationTool("全部栏目", Arc.ArcIcons.List);
-        directory.Flyout = menu;
-        _navigationScroll.ScrollChanged += (_, e) =>
-        {
-            UpdateArrows();
-            if (e.ExtentDelta.X != 0 || e.ViewportDelta.X != 0) RevealPage(_tab);
-        };
-        _navigationScroll.SizeChanged += (_, _) => { UpdateArrows(); RevealPage(_tab); };
-        void UpdateArrows()
-        {
-            previous.IsEnabled = _navigationScroll.Offset.X > .5;
-            next.IsEnabled = _navigationScroll.Offset.X + _navigationScroll.Viewport.Width < _navigationScroll.Extent.Width - .5;
-        }
-        return Columns("Auto,*,Auto,Auto", previous, _tabs, next, directory);
+        // 栏目按面板可用高度均分，铺满整列，不再提供上下翻页和下拉目录。
+        _panel.SizeChanged += (_, _) => FitTabs();
+        return _tabs;
     }
 
-    private static FuncControlTemplate<Arc.TabItem> NavigationTabTemplate(string title, Geometry icon) => new((tab, _) =>
+    private static FuncControlTemplate<Arc.TabItem> NavigationTabTemplate(string title) => new((tab, _) =>
     {
-        var text = Label(title);
+        var text = Label(title, 12);
         text.Foreground = Ink;
         text.TextWrapping = TextWrapping.NoWrap;
-        var content = Columns("16,Auto", NavigationGlyph(icon), text);
+        text.HorizontalAlignment = HorizontalAlignment.Center;
+        text.VerticalAlignment = VerticalAlignment.Center;
+        var content = new Border { Child = text, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center };
         content.IsHitTestVisible = false;
-        var frame = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 4), Child = content };
+        var frame = new Border { CornerRadius = new CornerRadius(0), Padding = new Thickness(2, 0), Child = content };
         frame.Bind(Border.BackgroundProperty, tab.GetObservable(TemplatedControl.BackgroundProperty));
         var selected = new Border
         {
-            Background = Teal, Height = 2, Margin = new Thickness(8, 0),
-            VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false
+            Background = Teal, Width = 3, Margin = new Thickness(0, 6),
+            HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false
         };
         selected.Bind(IsVisibleProperty, tab.GetObservable(Arc.TabItem.IsSelectedProperty));
         var focus = new Border
         {
-            BorderBrush = Teal, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+            BorderBrush = Teal, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(0),
             Margin = new Thickness(1), IsHitTestVisible = false
         };
         focus.Bind(IsVisibleProperty, tab.GetObservable(IsFocusedProperty));
         return new Grid { Background = Brushes.Transparent, Children = { frame, selected, focus } };
     });
 
-    private static Arc.ArcGlyph NavigationGlyph(Geometry icon) => new()
-    {
-        Data = icon, Size = 16, StrokeThickness = 1.75, Foreground = Ink,
-        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-    };
 
     private static Arc.Button NavigationTool(string title, Geometry icon, Action? action = null)
     {
@@ -163,11 +136,17 @@ internal sealed partial class StudioWindow
         RevealPage(index);
     }
 
+    private void FitTabs()
+    {
+        if (_titles.Length == 0 || _panel.Bounds.Height <= 0) return;
+        // 页眉约 48、页脚约 90，剩余高度由 11 个栏目均分。
+        double height = Math.Max(28, Math.Floor((_panel.Bounds.Height - 150) / _titles.Length));
+        foreach (var item in _tabs.Items)
+            if (item is Control tab) tab.Height = height;
+    }
+
     private void RevealPage(int index)
     {
-        if (_tabs.ContainerFromIndex(index) is not { } tab || tab.Bounds.Width <= 0) return;
-        if (tab.TranslatePoint(default, _navigationScroll) is not { } point) return;
-        double delta = point.X < 0 ? point.X : Math.Max(0, point.X + tab.Bounds.Width - _navigationScroll.Viewport.Width);
-        if (Math.Abs(delta) > .5) _navigationScroll.Offset += new Vector(delta, 0);
+        // 栏目已均分铺满可用高度，不再滚动定位。
     }
 }

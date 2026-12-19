@@ -27,32 +27,35 @@ internal sealed record WardrobeRow(Part[] Parts, string Name, string Detail, boo
 
     private Control Create()
     {
-        var state = Label(State, 12, true);
-        state.Foreground = Active ? Teal : Muted;
-        var title = Label(Name, 14, true);
-        var hint = Label(Detail, 12);
-        title.MaxLines = hint.MaxLines = 1;
-        title.TextTrimming = hint.TextTrimming = TextTrimming.CharacterEllipsis;
-        var text = Stack(title, hint);
+        var title = Plain(Name);
+        var detail = Label(string.IsNullOrEmpty(Detail) ? " " : Detail, 12);
+        title.MaxLines = detail.MaxLines = 1;
+        title.TextTrimming = detail.TextTrimming = TextTrimming.CharacterEllipsis;
+        var text = Stack(title, detail);
         text.Spacing = 2;
         text.VerticalAlignment = VerticalAlignment.Center;
-        var content = Columns("48,*,Auto", new WardrobeThumbnail(Parts), text, state);
-        // Arc 的按钮内容宿主会居中测量；让图文层随整行布局，命中、悬停和键盘激活仍由按钮处理。
+        var content = Columns("48,*", new WardrobeThumbnail(Parts), text);
         content.IsHitTestVisible = false;
-        content.Margin = new Thickness(8, 0);
-        var button = ActionButton(Name, Choose);
-        button.Content = null;
-        button.Height = 60;
-        button.Variant = TKCode.Arc.ButtonVariant.Ghost;
-        button.Padding = default;
-        string description = $"{Name}，{Detail}，{State}";
-        AutomationProperties.SetName(button, description);
-        ToolTip.SetTip(button, description);
+        content.Margin = new Thickness(8, 6);
+        var button = new Button
+        {
+            Background = Brushes.Transparent,
+            BorderThickness = default,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = default
+        };
+        button.Click += (_, _) => Choose();
+        AutomationProperties.SetName(button, Name);
+        ToolTip.SetTip(button, Name);
         return new Border
         {
             Background = Active ? Selected : Brushes.Transparent,
-            BorderBrush = Active ? Teal : Highlight, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-            Margin = new Thickness(0, 0, 0, 6), Child = new Grid { Children = { button, content } }
+            BorderBrush = Active ? Teal : Highlight,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(0),
+            Margin = new Thickness(0, 0, 0, 6),
+            Child = new Grid { Children = { button, content } }
         };
     }
 }

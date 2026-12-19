@@ -1,7 +1,7 @@
 namespace Netor.Model3D.DreamStudio.Model;
 
 // 快照中的数组、字典只读；编辑时仅替换从根到编辑项的路径。
-// schemaVersion 2：工作包只含一个角色；旧版（1）多角色包由 PackageCodec 读取时转换。
+// schemaVersion 3（rig: q-v2）：工作包只含一个角色；旧版（1/2）工作包由 PackageCodec 读取时在内存中转换，不改写原文件。
 internal sealed record StudioPackage(int SchemaVersion, string Rig, Character Character,
     Part[] Parts, Outfit[] Outfits, Clip[] Clips);
 

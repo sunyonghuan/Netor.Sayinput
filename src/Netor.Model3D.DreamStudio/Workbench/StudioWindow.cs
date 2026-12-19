@@ -18,7 +18,7 @@ namespace Netor.Model3D.DreamStudio.Workbench;
 internal sealed partial class StudioWindow : Window
 {
     private const string AppTitle = "Sayinput · DreamStudio";
-    private readonly StudioPackageStore _store = new();
+    private readonly StudioPackageStore _store;
     private readonly ScenePresenter _scene = new();
     private StudioSession _editor;
     private Playback Player => _editor.Player;
@@ -26,6 +26,7 @@ internal sealed partial class StudioWindow : Window
     private Character Actor => _editor.Actor;
     private readonly Border _panel = new();
     private readonly Arc.Button _open;
+    private readonly TextBlock _workspace = Label("", 12, true);
     private readonly TextBlock _source = Label(""), _message = Label(""), _clock = Label("");
     private readonly TextBlock _renderer = Label("");
     private readonly Arc.Tabs _tabs = new();
@@ -33,26 +34,28 @@ internal sealed partial class StudioWindow : Window
     private readonly StackPanel _page = Stack();
     private readonly ScrollViewer _scroll = new();
     private readonly Border _trialBar = new();
-    private readonly string[] _titles = ["模型参数", "五官发型", "表情", "上装", "下装", "头饰", "配饰", "鞋袜", "套装", "动画", "场景"];
+    private readonly string[] _titles = ["模型", "五官", "表情", "发型", "上装", "下装", "头饰", "配饰", "鞋袜", "套装", "动画", "场景"];
     private int _tab;
     private string _origin = "内置包";
     private Point? _drag;
     private bool _closing, _modal;
-    // 当前会话来源文件的 schemaVersion；旧版（1）文件保存前需确认升级。
-    private int _sourceVersion = 2;
+    // 当前会话来源文件的 schemaVersion；旧版（v1/v2）文件保存前需确认升级。
+    private int _sourceVersion = PackageCodec.CurrentSchemaVersion;
     private string[] _sourceDiscarded = [];
     private readonly Border _dirtyDot = new();
     private Character? _trial;
 
-    public StudioWindow()
+    public StudioWindow(string? initialFolder = null)
     {
+        bool customStartupFolder = !string.IsNullOrWhiteSpace(initialFolder);
+        _store = new StudioPackageStore(initialFolder);
         Title = AppTitle;
         Width = 1152;
         Height = 800;
         MinWidth = 660;
         MinHeight = 510;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        _editor = LoadStartup();
+        _editor = LoadStartup(customStartupFolder);
         Background = Brushes.Black;
         _open = FlatTool("展开工作台 (F6)", Arc.ArcIcons.PanelLeft, Fold);
         ToolTip.SetTip(_open, "展开工作台 (F6)");
@@ -63,11 +66,14 @@ internal sealed partial class StudioWindow : Window
         _undo = FlatTool("撤销 (Ctrl+Z)", Arc.ArcIcons.Undo2, () => Change(_editor.Undo));
         _redo = FlatTool("重做 (Ctrl+Y)", Arc.ArcIcons.Redo2, () => Change(_editor.Redo));
         CreatePanel();
-        // 右侧抽屉容器：面板与拖动条同层，覆盖在视口上方。
-        var drawer = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Stretch };
-        drawer.Children.Add(_panel);
-        drawer.Children.Add(_resizer);
-        Content = new Grid { Children = { _scene.View, _scene.Coordinates, drawer, _open } };
+        // 面板与视口并排：面板不遮挡人物，人物始终在可视区域居中。
+        // 收起时面板滑出并让出宽度，视口重新占满。
+        var side = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(_panel, 1);
+        Grid.SetColumn(_resizer, 1);
+        side.Children.Add(_panel);
+        side.Children.Add(_resizer);
+        Content = new Grid { Children = { _scene.View, _scene.Coordinates, side, _open } };
         ConnectViewport();
         AddHandler(KeyDownEvent, Hotkey, RoutingStrategies.Tunnel);
         Closing += ClosingWindow;
@@ -126,6 +132,7 @@ internal sealed partial class StudioWindow : Window
         {
             switch (e.Key)
             {
+                case Key.O: OpenFolderCommand(); break;
                 case Key.S: SaveCommand(); break;
                 case Key.R: ReloadCommand(); break;
                 case Key.Z when !editing: Change(_editor.Undo); break;

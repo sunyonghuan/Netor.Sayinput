@@ -7,18 +7,31 @@ namespace Netor.Model3D.DreamStudio.Workbench;
 
 internal sealed partial class StudioWindow
 {
-    private Grid CameraTools(string title)
+    private Arc.Button CameraMenu()
     {
-        var reset = ActionButton("回全身", _scene.Reset);
-        ToolTip.SetTip(reset, "回到初始全身视角");
-        return Columns("*,Auto,Auto,Auto", Label(title, 14, true),
-            Tool("整脸近景", Arc.ArcIcons.Smile, () => _scene.FocusFace(true)),
-            Tool("恢复聚焦前的全身视角", Arc.ArcIcons.ArrowLeft, () => _scene.FocusFace(false)), reset);
+        var menu = new MenuFlyout();
+        void Item(string name, Action action)
+        {
+            var item = new MenuItem { Header = name };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        Item("整脸近景", () => _scene.FocusFace(true));
+        Item("恢复聚焦前的全身视角", () => _scene.FocusFace(false));
+        Item("回全身", _scene.Reset);
+        Item("正面", () => _scene.Angle(0));
+        Item("侧面", () => _scene.Angle(MathF.PI / 2));
+        Item("背面", () => _scene.Angle(MathF.PI));
+        var button = FlatTool("视角", Arc.ArcIcons.Camera);
+        button.Flyout = menu;
+        ToolTip.SetTip(button, "切换视角");
+        return button;
     }
+
+    private void HairPage() => Slot("发型", "head.hair");
 
     private void ModelPage()
     {
-        Add(CameraTools("镜头"));
         AddGroup(BodyGroup.Form);
         AddGroup(BodyGroup.Trunk);
         AddGroup(BodyGroup.Arms);
@@ -27,8 +40,6 @@ internal sealed partial class StudioWindow
 
     private void FacePage()
     {
-        Add(CameraTools("镜头"));
-        Slot("发型", "head.hair");
         AddGroup(BodyGroup.Contour);
         AddGroup(BodyGroup.JawEar);
         AddGroup(BodyGroup.Eyes);
@@ -97,20 +108,13 @@ internal sealed partial class StudioWindow
 
     private void ScenePage()
     {
-        Add(Label("坐标参考", 14, true),
-            Row(Toggle("地面网格", _scene.ShowGrid, show => _scene.ShowGrid = show),
-                Toggle("坐标轴", _scene.ShowAxes, show => _scene.ShowAxes = show)),
-            Label($"脚底 Y = 0。主格 {CharacterRig.CentimetersPerUnit:0} cm，每格分四小格。"),
-            CameraTools("镜头"), Label("场景内拖动旋转，滚轮缩放。F6 开合面板。"),
-            Row(ActionButton("正面", () => _scene.Angle(0)), ActionButton("侧面", () => _scene.Angle(MathF.PI / 2)),
-                ActionButton("背面", () => _scene.Angle(MathF.PI))),
-            Row(ActionButton("拉远", () => _scene.Magnify(_scene.Zoom / 1.2f)), ActionButton("靠近", () => _scene.Magnify(_scene.Zoom * 1.2f))),
-            ActionButton("复位视角与动作", () => { _scene.Reset(); Stop(); }));
-        var light = Label($"主光强度  {_scene.Light:0.00}", 14, true);
+        Add(Row(Toggle("地面网格", _scene.ShowGrid, show => _scene.ShowGrid = show),
+                Toggle("坐标轴", _scene.ShowAxes, show => _scene.ShowAxes = show)));
+        var light = Plain($"主光强度  {_scene.Light:0.00}");
         Add(light, Range("主光强度", 0, 3, _scene.Light, .05, value =>
         {
             _scene.Light = (float)value;
             light.Text = $"主光强度  {value:0.00}";
-        }), Label($"呈现：{_scene.View.Presentation}  ·  {_scene.View.Statistics.Triangles:N0} 三角形"));
+        }));
     }
 }
