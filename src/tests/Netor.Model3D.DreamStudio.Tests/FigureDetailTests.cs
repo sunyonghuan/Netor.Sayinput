@@ -396,4 +396,257 @@ public sealed class FigureDetailTests
         Assert.IsGreaterThan(0.03f, deltaZ, $"bustSize 0.7->1.4 should visibly increase anterior bust projection (deltaZ={deltaZ:F4}).");
         Assert.IsLessThan(0.005f, deltaRibX, $"bustSize should not widen lateral ribcage sides (deltaRibX={deltaRibX:F5}).");
     }
+
+    [TestMethod]
+    public void PelvisToThighPosteriorContour_TransitionsSmoothlyWithoutHorizontalNotchOrBackSpike()
+    {
+        var profiles = new (string Label, Character Actor, BodyProfile? Profile)[]
+        {
+            ("default", _pack.Character, null),
+            ("high-glute-smooth", _pack.Character, BodyProfile.Defaults() with
+            {
+                Sculpt = BodyProfile.Defaults().Sculpt with { GluteFullness = 1.6f, HipSmoothness = 1.8f }
+            }),
+            ("low-glute", _pack.Character, BodyProfile.Defaults() with
+            {
+                Sculpt = BodyProfile.Defaults().Sculpt with { GluteFullness = 0.0f, HipSmoothness = 0.5f }
+            }),
+            ("deep-hip", _pack.Character.Resize("hipDepth", 1.25), null),
+            ("slim-hip", _pack.Character.Resize("hipDepth", 0.80), null),
+        };
+
+        foreach (var (label, actor, profile) in profiles)
+        {
+            using var figure = Build(actor, profile);
+            var rig = new CharacterRig(actor, profile);
+            var pos = MeshOf(figure, "body").Geometry.GetAttribute(BufferGeometry.Position)!;
+
+            // 采样骨盆中段 -> 骨盆底（atHip）-> 大腿首环（rows[0]）-> 大腿次环（rows[1]）的后侧轮廓极值 minZ(y) 与外侧极值 maxX(y)。
+            float[] ringYs =
+            [
+                rig.Hip + 0.022f, // HipSections[2]（臀峰）
+                rig.Hip - 0.016f, // HipSections[1]
+                rig.Hip - 0.055f, // HipSections[0]（atHip 骨盆底）
+                rig.Hip - 0.168f, // Leg rows[0]（大腿首环）
+                rig.Hip - 0.285f, // Leg rows[1]（大腿次环）
+            ];
+
+            float[] minZs = new float[ringYs.Length];
+            float[] maxXs = new float[ringYs.Length];
+            Array.Fill(minZs, float.PositiveInfinity);
+            Array.Fill(maxXs, float.NegativeInfinity);
+
+            // 仅在躯干与双腿横向范围内采样，排除垂臂顶点。
+            float armGuardX = rig.HipWidth + 0.10f;
+            for (int i = 0; i < pos.Count; i++)
+            {
+                var p = pos.GetVector3(i);
+                if (MathF.Abs(p.X) > armGuardX) continue;
+                for (int r = 0; r < ringYs.Length; r++)
+                {
+                    if (MathF.Abs(p.Y - ringYs[r]) <= 0.010f)
+                    {
+                        minZs[r] = MathF.Min(minZs[r], p.Z);
+                        maxXs[r] = MathF.Max(maxXs[r], MathF.Abs(p.X));
+                    }
+                }
+            }
+
+            TestContext.WriteLine(
+                $"[{label}] minZ: hip+0.022={minZs[0]:F4}, hip-0.016={minZs[1]:F4}, atHip={minZs[2]:F4}, leg0={minZs[3]:F4}, leg1={minZs[4]:F4} | " +
+                $"maxX: atHip={maxXs[2]:F4}, leg0={maxXs[3]:F4}, leg1={maxXs[4]:F4}");
+
+            for (int r = 0; r < ringYs.Length; r++)
+                Assert.IsTrue(float.IsFinite(minZs[r]), $"[{label}] Missing vertices near Y={ringYs[r]:F3}.");
+
+            // 1. 禁止“骨盆底先内凹、大腿首环再向外反凸顶出尖角”的折返：leg0 的 minZ 不得比 atHip 更负超过 0.005。
+            Assert.IsGreaterThanOrEqualTo(minZs[2] - 0.005f, minZs[3],
+                $"[{label}] Thigh row[0] bulges behind atHip creating back spike: atHip={minZs[2]:F4}, leg0={minZs[3]:F4}");
+
+            // 2. 禁止在 atHip 处出现相对上下环的水平内凹沟：atHip 不得同时比上方 hip-0.016 和下方 leg0 都更靠前（更正）。
+            bool atHipNotched = minZs[2] > minZs[1] + 0.005f && minZs[2] > minZs[3] + 0.005f;
+            Assert.IsFalse(atHipNotched,
+                $"[{label}] Horizontal notch detected at atHip: above={minZs[1]:F4}, atHip={minZs[2]:F4}, leg0={minZs[3]:F4}");
+
+            // 3. 大腿上段后缘沿 Y 向下柔和收束，相邻环间无剧烈阶跃突变。
+            Assert.IsGreaterThanOrEqualTo(minZs[3] - 0.005f, minZs[4],
+                $"[{label}] Thigh row[1] bulges behind row[0]: leg0={minZs[3]:F4}, leg1={minZs[4]:F4}");
+            Assert.IsLessThan(0.080f, MathF.Abs(minZs[3] - minZs[2]),
+                $"[{label}] Abrupt posterior Z step between atHip and leg0: atHip={minZs[2]:F4}, leg0={minZs[3]:F4}");
+            Assert.IsLessThan(0.035f, MathF.Abs(minZs[2] - minZs[1]),
+                $"[{label}] Abrupt posterior Z step between hip-0.016 and atHip: hip-0.016={minZs[1]:F4}, atHip={minZs[2]:F4}");
+        }
+    }
+
+    [TestMethod]
+    public void Ears_ProtrudeOutsideLateralSkullAndStayClosedOutwardManifolds()
+    {
+        using var bare = Build(_pack.Character);
+        var face = MeshOf(bare, "face");
+        var facePos = face.Geometry.GetAttribute(BufferGeometry.Position)!;
+
+        // 采样侧颅在耳区中心带（y ∈ [-0.085, -0.045], z ∈ [-0.045, -0.005]）的最大 |X|，对照 SkullPoint(-0.066, PI/2) 实际侧颅半径。
+        float skullSideAtEar = 0f;
+        for (int i = 0; i < facePos.Count; i++)
+        {
+            var p = facePos.GetVector3(i);
+            if (p.Y is >= -0.085f and <= -0.045f && p.Z is >= -0.045f and <= -0.005f)
+                skullSideAtEar = MathF.Max(skullSideAtEar, MathF.Abs(p.X));
+        }
+
+        foreach (int side in new[] { 1, -1 })
+        {
+            string suffix = side > 0 ? ".L" : ".R";
+            var ear = MeshOf(bare, "ear.mesh" + suffix);
+            AssertClosedManifold(ear.Geometry, ear.Name);
+            float volume = SignedVolume(ear.Geometry);
+            Assert.IsGreaterThan(0f, volume, $"{ear.Name} signed volume must be > 0, actual={volume}");
+
+            // 将耳廓顶点变换到 _head 局部空间，与 face 网格同坐标系对比。
+            var earPos = ear.Geometry.GetAttribute(BufferGeometry.Position)!;
+            Matrix4x4.Invert(face.WorldMatrix, out var worldToHead);
+            var earToHead = ear.WorldMatrix * worldToHead;
+
+            float minAbsX = float.PositiveInfinity, maxAbsX = float.NegativeInfinity;
+            int outsideCount = 0;
+            for (int i = 0; i < earPos.Count; i++)
+            {
+                var p = Vector3.Transform(earPos.GetVector3(i), earToHead);
+                float ax = MathF.Abs(p.X);
+                minAbsX = MathF.Min(minAbsX, ax);
+                maxAbsX = MathF.Max(maxAbsX, ax);
+                if (ax > skullSideAtEar) outsideCount++;
+            }
+
+            float outsideRatio = (float)outsideCount / earPos.Count;
+            TestContext.WriteLine(
+                $"[Ear{suffix}] skullSideAtEar={skullSideAtEar:F4}, ear |X|=[{minAbsX:F4}, {maxAbsX:F4}], outsideRatio={outsideRatio:P1}");
+
+            // 耳廓最外侧（外耳轮/耳屏）必须明显突出于侧颅外侧，且耳根轻贴入侧颅不悬空。
+            Assert.IsGreaterThan(skullSideAtEar + 0.022f, maxAbsX,
+                $"{ear.Name} outermost point ({maxAbsX:F4}) must protrude outside lateral skull ({skullSideAtEar:F4}).");
+            Assert.IsLessThan(skullSideAtEar, minAbsX,
+                $"{ear.Name} back root ({minAbsX:F4}) should lightly meet lateral skull ({skullSideAtEar:F4}) without floating.");
+            Assert.IsGreaterThan(0.75f, outsideRatio,
+                $"{ear.Name} should have >75% vertices outside lateral skull (pinna/tragus/concha exposed), actual={outsideRatio:P1}.");
+        }
+    }
+
+    [TestMethod]
+    public void WaistTransition_IsSmoothAcrossHipToChestWithoutHorizontalKink()
+    {
+        using var bare = Build(_pack.Character);
+        var rig = new CharacterRig(_pack.Character);
+        var pos = MeshOf(bare, "body").Geometry.GetAttribute(BufferGeometry.Position)!;
+
+        // 采样跨 _rig.Waist 的连续 7 环：HipSections 顶部 4 环 -> ChestSections 底部 3 环。
+        float y = rig.Waist, h = rig.Torso;
+        float[] ringYs =
+        [
+            y - 0.130f,
+            y - 0.090f,
+            y - 0.045f,
+            y,
+            y + h * 0.045f,
+            y + h * 0.095f,
+            y + h * 0.155f,
+        ];
+
+        float[] maxX = new float[ringYs.Length];
+        float[] maxZ = new float[ringYs.Length];
+        float[] minZ = new float[ringYs.Length];
+        Array.Fill(maxX, float.NegativeInfinity);
+        Array.Fill(maxZ, float.NegativeInfinity);
+        Array.Fill(minZ, float.PositiveInfinity);
+
+        // 排除垂臂（上臂/前臂位于躯干外侧 |X| > 0.48），腰段躯干宽度 <= 0.45。
+        float armGuardX = rig.WaistWidth + 0.08f;
+        for (int i = 0; i < pos.Count; i++)
+        {
+            var p = pos.GetVector3(i);
+            if (MathF.Abs(p.X) > armGuardX) continue;
+            for (int r = 0; r < ringYs.Length; r++)
+            {
+                if (MathF.Abs(p.Y - ringYs[r]) <= 0.008f)
+                {
+                    maxX[r] = MathF.Max(maxX[r], MathF.Abs(p.X));
+                    maxZ[r] = MathF.Max(maxZ[r], p.Z);
+                    minZ[r] = MathF.Min(minZ[r], p.Z);
+                }
+            }
+        }
+
+        // 检查相邻段的一阶斜率变化（二阶折角），禁止在腰部衔接处出现水平截断折痕。
+        float maxFrontSlopeJump = 0f, maxBackSlopeJump = 0f, maxSideSlopeJump = 0f;
+        for (int r = 1; r < ringYs.Length - 1; r++)
+        {
+            float dy0 = ringYs[r] - ringYs[r - 1];
+            float dy1 = ringYs[r + 1] - ringYs[r];
+            float fJump = MathF.Abs((maxZ[r + 1] - maxZ[r]) / dy1 - (maxZ[r] - maxZ[r - 1]) / dy0);
+            float bJump = MathF.Abs((minZ[r + 1] - minZ[r]) / dy1 - (minZ[r] - minZ[r - 1]) / dy0);
+            float sJump = MathF.Abs((maxX[r + 1] - maxX[r]) / dy1 - (maxX[r] - maxX[r - 1]) / dy0);
+            maxFrontSlopeJump = MathF.Max(maxFrontSlopeJump, fJump);
+            maxBackSlopeJump = MathF.Max(maxBackSlopeJump, bJump);
+            maxSideSlopeJump = MathF.Max(maxSideSlopeJump, sJump);
+        }
+
+        TestContext.WriteLine(
+            $"[Waist] maxSlopeJump: front={maxFrontSlopeJump:F3}, back={maxBackSlopeJump:F3}, side={maxSideSlopeJump:F3}");
+
+        Assert.IsLessThan(0.18f, maxFrontSlopeJump, $"Waist anterior contour has abrupt slope kink: {maxFrontSlopeJump:F3}");
+        Assert.IsLessThan(0.20f, maxBackSlopeJump, $"Waist posterior contour has abrupt slope kink: {maxBackSlopeJump:F3}");
+        Assert.IsLessThan(0.30f, maxSideSlopeJump, $"Waist lateral contour has abrupt slope kink: {maxSideSlopeJump:F3}");
+    }
+
+    [TestMethod]
+    public void AxillaLateralEnvelope_HasNoUnderarmBulgeWhenEnlargingChestWidthOrBustSize()
+    {
+        var cases = new (string Label, Character Actor)[]
+        {
+            ("default", _pack.Character),
+            ("wide-chest", _pack.Character.Resize("chestWidth", 1.17)),
+            ("large-bust", _pack.Character.Resize("bustSize", 1.50)),
+            ("wide-chest-and-large-bust", _pack.Character.Resize("chestWidth", 1.17).Resize("bustSize", 1.50)),
+        };
+
+        foreach (var (label, actor) in cases)
+        {
+            using var fig = Build(actor);
+            var rig = new CharacterRig(actor);
+            var pos = MeshOf(fig, "body").Geometry.GetAttribute(BufferGeometry.Position)!;
+
+            // 肩孔基准侧缘 socket = rig.Shoulder - 0.105；腋下过渡带取 ChestSections 胸廓环 y ∈ [Waist + Torso*0.43, Waist + Torso*0.61]。
+            float socket = rig.Shoulder - 0.105f;
+            float[] ribYs =
+            [
+                rig.Waist + rig.Torso * 0.43f,
+                rig.Waist + rig.Torso * 0.54f,
+                rig.Waist + rig.Torso * 0.58f,
+                rig.Waist + rig.Torso * 0.61f,
+            ];
+
+            // 垂臂上臂中心位于 |X| ≈ rig.Shoulder（~0.526），半径 ~0.10，内侧缘在 ~0.43+；
+            // 取每条躯干环（按 exact Y 容差 <= 0.003 且排除垂臂外侧 |X| > socket + 0.06）的最大侧缘 |X|。
+            float axillaMaxX = 0f;
+            for (int i = 0; i < pos.Count; i++)
+            {
+                var p = pos.GetVector3(i);
+                if (MathF.Abs(p.Z) > 0.08f) continue;
+                if (MathF.Abs(p.X) > socket + 0.06f) continue;
+                for (int r = 0; r < ribYs.Length; r++)
+                {
+                    if (MathF.Abs(p.Y - ribYs[r]) <= 0.003f)
+                    {
+                        axillaMaxX = MathF.Max(axillaMaxX, MathF.Abs(p.X));
+                        break;
+                    }
+                }
+            }
+
+            TestContext.WriteLine($"[Axilla:{label}] socket={socket:F4}, axillaMaxX={axillaMaxX:F4} (diff={axillaMaxX - socket:+0.0000;-0.0000})");
+            Assert.IsGreaterThan(0.35f, axillaMaxX, $"[{label}] Failed to sample torso ribcage rings.");
+            Assert.IsLessThanOrEqualTo(socket + 0.010f, axillaMaxX,
+                $"[{label}] Underarm ribcage bulges beyond shoulder socket envelope: axillaMaxX={axillaMaxX:F4}, socket={socket:F4}");
+        }
+    }
 }

@@ -5,7 +5,7 @@ using static System.MathF;
 
 namespace Netor.Model3D.DreamStudio.Rendering;
 
-// 由下向上绕 Y 排列。前后正反弧可拆开缝肩孔，骨盆底与双腿共用分岔边。
+// ���������� Y ���С�ǰ���������ɲ𿪷��ף��������˫�ȹ��÷ֲ�ߡ�
 internal sealed class FigureSurface
 {
     private const int MaxInfluencesPerVertex = 4;
@@ -15,9 +15,19 @@ internal sealed class FigureSurface
     private readonly List<Vector3> _colors = [];
     private readonly List<uint> _indices = [];
     private readonly List<FigureSkin.Blend> _blends = [];
+    private readonly List<(int Start, int End)> _uvSegments = [];
     private readonly List<(int Index, FigureBone Bone, float Weight)> _rawInfluences = [];
 
     public int Count => _points.Count;
+
+    public void BeginUvSegment() => _uvSegments.Add((_points.Count, -1));
+
+    public void EndUvSegment()
+    {
+        if (_uvSegments.Count == 0 || _uvSegments[^1].End >= 0) throw new InvalidOperationException("UV segment is not open.");
+        var segment = _uvSegments[^1];
+        _uvSegments[^1] = (segment.Start, _points.Count);
+    }
 
     public int Point(Vector3 at, uint tint = uint.MaxValue)
     {
@@ -39,6 +49,18 @@ internal sealed class FigureSurface
     {
         int[] row = new int[count];
         for (int i = 0; i < count; i++) row[i] = Point(sample(Tau * i / count), tint);
+        return row;
+    }
+
+    // 允许每个顶点自带颜色（如眼球的虹膜与眼白），tint 为 uint.MaxValue 时沿用统一色。
+    public int[] Loop(int count, Func<float, (Vector3 Position, uint Tint)> sample)
+    {
+        int[] row = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            var (position, tint) = sample(Tau * i / count);
+            row[i] = Point(position, tint);
+        }
         return row;
     }
 
@@ -82,6 +104,7 @@ internal sealed class FigureSurface
 
         var geometry = new BufferGeometry();
         geometry.SetAttribute(BufferGeometry.Position, VertexAttribute.Float(CollectionsMarshal.AsSpan(_points)));
+        geometry.SetAttribute(BufferGeometry.Uv, VertexAttribute.Float(CreateUv(), 2));
         if (_colors.Count != 0)
             geometry.SetAttribute(BufferGeometry.Color, VertexAttribute.Float(CollectionsMarshal.AsSpan(_colors)));
         geometry.SetIndex(_indices.ToArray());
@@ -92,6 +115,28 @@ internal sealed class FigureSurface
         return geometry;
     }
 
+    private float[] CreateUv()
+    {
+        if (_points.Count == 0) return [];
+        if (_uvSegments.Any(s => s.End < 0)) throw new InvalidOperationException("UV segment was not closed.");
+        var uv = new float[Count * 2];
+        var ranges = _uvSegments.Count == 0 ? new[] { (Start: 0, End: Count) } : _uvSegments.ToArray();
+        foreach (var (start, end) in ranges)
+        {
+            if (start >= end) continue;
+            float minY = float.PositiveInfinity, maxY = float.NegativeInfinity;
+            for (int i = start; i < end; i++) { minY = MathF.Min(minY, _points[i].Y); maxY = MathF.Max(maxY, _points[i].Y); }
+            float span = MathF.Max(maxY - minY, 1e-6f);
+            for (int i = start; i < end; i++)
+            {
+                Vector3 p = _points[i]; float phase = MathF.Atan2(p.X, p.Z);
+                float u = (phase / MathF.Tau + .5f) % 1f; if (u < 0) u += 1f;
+                uv[i * 2] = u;
+                uv[i * 2 + 1] = Math.Clamp((p.Y - minY) / span, 0, 1);
+            }
+        }
+        return uv;
+    }
     private FigureSkin.VertexInfluence[] CompileInfluences(out FigureBone[] bones)
     {
         if (_rawInfluences.Count == 0)

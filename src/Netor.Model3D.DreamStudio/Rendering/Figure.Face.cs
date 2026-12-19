@@ -159,7 +159,8 @@ internal sealed partial class Figure
             if (_body.Sculpt.DetailedEars)
             {
                 // 柔和后倾（-.16 rad）与轻度外张（.11 rad），使耳廓自然贴合侧颅无外翘尖角。
-                ear.EulerAngles = new(-.16f, side * .11f, side * .02f);
+                // 后倾约 14 度，外张收到约 4 度，避免耳廓像薄片一样向外翘。
+                ear.EulerAngles = new(-.25f, side * .07f, side * .01f);
                 BuildDetailedEar(ear, side);
             }
             else
@@ -200,14 +201,20 @@ internal sealed partial class Figure
                 // 前极（角膜/虹膜区）微凸，赋予眼球真实光学曲面层次。
                 float cornea = z > .62f ? .11f * Pow((z - .62f) / .38f, 1.6f) : 0f;
                 float rad = radius * (1f + cornea);
-                return new Vector3(eyeX + rad * x, eyeY + rad * y, eyeZ + rad * z);
+                // 眼裂露出的是前半球偏下的区域，圆心下移后瞳孔才落在可见眼睛中央。
+                float irisX = x;
+                float irisY = y + .18f;
+                float iris = irisX * irisX + irisY * irisY;
+                uint tint = z > .35f && iris < .045f ? 0x1A1A1Au : 0xF4F1ECu;
+                return (new Vector3(eyeX + rad * x, eyeY + rad * y, eyeZ + rad * z), tint);
             });
-            if (prev is null) surface.Cap(loop, new(eyeX, eyeY - radius, eyeZ), false);
+            if (prev is null) surface.Cap(loop, new(eyeX, eyeY - radius, eyeZ), false, 0xF4F1ECu);
             else surface.Join(prev, loop);
             prev = loop;
         }
-        surface.Cap(prev!, new(eyeX, eyeY + radius, eyeZ), true);
-        Mount(_head, surface, "eye" + SideKey(side));
+        surface.Cap(prev!, new(eyeX, eyeY + radius, eyeZ), true, 0xF4F1ECu);
+        var eye = Mount(_head, surface, "eye" + SideKey(side));
+        eye.Material = _materialsCatalog.GetOrFallback(MaterialRole.Eye, ColorF.FromHex(0xF4F1EC), vertexColors: true);
     }
 
     // 在给定 (x, y) 近似反求正面颅骨 + 浮雕基准 Z，保证眼球定位随脸宽/眼距自适应。
@@ -275,15 +282,22 @@ internal sealed partial class Figure
                 float tragusBand = Soft((phi - .76f * PI) / (.17f * PI));
                 float lobeBand = Soft((phi - .58f * PI) / (.30f * PI));
 
-                float baseX = (.004f + .020f * half) * scale;
+                float baseX = (.007f + .016f * half) * scale;
                 float helixRim = .012f * rimBand * (.35f + .65f * backArc) * (1f - .55f * lobe) * scale;
                 float conchaDip = -.011f * conchaBand * (.45f + .55f * backArc) * (1f - .70f * lobe) * scale;
-                float tragusBump = .008f * tragusBand * tragusAngular * scale;
+                float tragusBump = .009f * tragusBand * tragusAngular * scale;
                 float lobeFull = .009f * lobeBand * lobe * scale;
 
-                // 整体轻度后缘微张、耳垂与前缘柔顺内收贴颅，消除背面外翘尖角。
-                float contourTilt = (.005f * backArc * radial - .006f * lobe * frontMask - .004f * backMask) * scale;
+                // 整体轻度后缘微张、耳垂与前缘柔顺贴颅，保证耳根背面微贴侧颅且正面耳屏/耳甲腔完全外露。
+                float contourTilt = (.005f * backArc * radial - .005f * lobe * frontMask - .002f * backMask) * scale;
                 float depthX = baseX + helixRim + conchaDip + tragusBump + lobeFull + contourTilt;
+
+                // 前缘贴颅、后缘外张：以前缘（靠近脸）为支点向内收，后缘（靠近后脑）保持张开，
+                // 消除“只有中间贴着、前后两端翘起”的跷跷板。
+                float frontEdge = 1f - backArc;
+                depthX -= .006f * frontEdge * frontEdge * scale;
+                depthX += .012f * backArc * backArc * scale;
+                localZ -= .030f * backArc * backArc * radial * scale;
 
                 return new Vector3(side * depthX, localY, localZ);
             });
@@ -294,23 +308,23 @@ internal sealed partial class Figure
         }
 
         // 背面贴颅中心封口 (phi=0) 与正面耳甲腔中心封口 (phi=PI)，与相邻环共享边且法线严格朝外。
-        surface.Cap(rings[0], new Vector3(side * (-.020f * scale), -.004f * scale, -.005f * scale), top: side > 0);
-        surface.Cap(rings[^1], new Vector3(side * (.013f * scale), -.004f * scale, -.005f * scale), top: side < 0);
+        surface.Cap(rings[0], new Vector3(side * (-.010f * scale), -.004f * scale, -.005f * scale), top: side > 0);
+        surface.Cap(rings[^1], new Vector3(side * (.015f * scale), -.004f * scale, -.005f * scale), top: side < 0);
         Mount(parent, surface, "ear.mesh" + SideKey(side));
     }
 
-    // 耳根自然嵌入侧颅，消除耳垂与脸颊缝隙。
-    private Vector3 Ear(int side) => new(side * .210f * (.36f + .64f * Size("faceWidth")), -.066f, -.024f);
+    // 耳根背面轻贴入侧颅约 0.004–0.006（对照 SkullPoint(-0.066, PI/2) 半径 ~0.228），耳廓主体、耳屏与耳甲腔完整露在侧颅外侧。
+    private Vector3 Ear(int side) => new(side * .234f * (.36f + .64f * Size("faceWidth")), -.066f, -.020f);
 
     private float Profile(float x, float y)
     {
         float u = Abs(x);
         // 颧面、鼻根、鼻梁、鼻尖、鼻翼、鼻孔微凹与下巴都是连续同色浮雕，正/侧/3-4 近景均柔和清晰。
         float cheek = .027f * Soft((u - .126f) / .064f) * Soft((y + .094f) / .082f);
-        float bridge = .039f * Soft(u / .031f) * Soft((y + .062f) / .092f);
-        float tip = .054f * Soft(u / .028f) * Soft((y + .129f) / .027f);
-        float wing = .027f * Soft((u - .033f) / .016f) * Soft((y + .142f) / .019f);
-        float nostril = -.009f * Soft((u - .021f) / .010f) * Soft((y + .151f) / .009f);
+        float bridge = .036f * Soft(u / .033f) * Soft((y + .064f) / .094f);
+        float tip = .034f * Soft(u / .039f) * Soft((y + .130f) / .037f);
+        float wing = .025f * Soft((u - .034f) / .019f) * Soft((y + .141f) / .021f);
+        float nostril = -.008f * Soft((u - .021f) / .011f) * Soft((y + .152f) / .010f);
         float philtrum = -.004f * Soft(u / .013f) * Soft((y + .184f) / .020f);
         float chin = .018f * Soft(u / .070f) * Soft((y + .313f) / .032f);
         return cheek + (bridge + tip + wing + nostril) * Size("noseHeight") + philtrum + chin;

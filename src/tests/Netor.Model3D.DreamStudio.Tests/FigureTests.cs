@@ -33,17 +33,34 @@ public sealed class FigureTests
         {
             var actor = _pack.Character;
             using var figure = Build(actor);
-            var plaster = (PhongMaterial)MeshOf(figure, "body").Material;
-            Assert.IsFalse(plaster.VertexColors);
-            var color = plaster.Color.ToVector3();
-            Assert.IsGreaterThan(.4f, color.X);
-            Assert.AreEqual(color.X, color.Y);
-            Assert.AreEqual(color.X, color.Z);
+            var skin = MeshOf(figure, "body").Material;
+            // 有默认皮肤贴图时走 StandardMaterial；缺图时回退 PhongMaterial。两种路径都要求素模无顶点色、可见、材质统一。
+            if (skin is PhongMaterial plaster)
+            {
+                Assert.IsFalse(plaster.VertexColors);
+                var color = plaster.Color.ToVector3();
+                Assert.IsGreaterThan(.4f, color.X);
+                Assert.AreEqual(color.X, color.Y);
+                Assert.AreEqual(color.X, color.Z);
+            }
+            else
+            {
+                var standard = (StandardMaterial)skin;
+                Assert.IsNotNull(standard.Map);
+                Assert.IsFalse(standard.VertexColors);
+                Assert.AreEqual(0f, standard.Metalness, 1e-4f);
+            }
             figure.Root.Traverse(node =>
             {
                 if (node is not Mesh mesh) return;
-                Assert.AreSame(plaster, mesh.Material);
-                Assert.IsFalse(mesh.Geometry.HasAttribute(BufferGeometry.Color));
+                // 眼球使用独立眼材质（有贴图为 Standard，缺图回退 Phong）；其余裸模网格共用皮肤材质。
+                if (mesh.Name?.StartsWith("eye", StringComparison.Ordinal) == true)
+                    Assert.IsTrue(mesh.Material is StandardMaterial or PhongMaterial);
+                else
+                    Assert.AreSame(skin, mesh.Material);
+                // 眼球用顶点色区分黑眼珠与眼白，其余裸模网格不带顶点色。
+                if (mesh.Name?.StartsWith("eye", StringComparison.Ordinal) != true)
+                    Assert.IsFalse(mesh.Geometry.HasAttribute(BufferGeometry.Color));
                 Assert.IsTrue(mesh.Visible);
             });
             foreach (var slot in _pack.Parts.SelectMany(p => p.Slots)) Assert.IsNull(figure.Root.Find(slot), slot);

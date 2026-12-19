@@ -1,11 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Netor.Model3D.DreamStudio.Model;
+using Netor.Model3D.DreamStudio.Rendering;
 
 namespace Netor.Model3D.DreamStudio.Storage;
 
 internal sealed class StudioPackageStore
 {
+    internal static string ActiveFolder { get; private set; } = Path.Combine(AppContext.BaseDirectory, "data");
     public const int MaxCatalogPartFiles = 500;
     public const int MaxCatalogOutfitFiles = 200;
     public const int MaxCatalogClipFiles = 200;
@@ -40,6 +42,7 @@ internal sealed class StudioPackageStore
     {
         string target = string.IsNullOrWhiteSpace(initialFolder) ? DefaultFolder : initialFolder;
         Folder = NormalizeFolder(target);
+        ActiveFolder = Folder;
     }
 
     public bool EnsureDefaultWorkspaceSeeded()
@@ -66,6 +69,7 @@ internal sealed class StudioPackageStore
         Directory.CreateDirectory(ExportsFolder);
 
         bool wroteAny = false;
+        if (SeedDefaultSkinTexture()) wroteAny = true;
 
         if (!File.Exists(FileName))
         {
@@ -89,6 +93,14 @@ internal sealed class StudioPackageStore
             wroteAny = true;
 
         return wroteAny;
+    }
+
+
+    private bool SeedDefaultSkinTexture()
+    {
+        string skin = Path.Combine(TexturesFolder, "skin.png");
+        if (File.Exists(skin)) return false;
+        return WriteAtomicIfMissing(skin, UvLayout.ExportDefaultSkinPng());
     }
 
     public PackageCodec.Decoded Read()

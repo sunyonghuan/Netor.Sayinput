@@ -17,8 +17,9 @@ internal sealed partial class Figure
         bridge[count] = hip[0];
         float hipDepth = Size("hipDepth");
         float glute = Math.Clamp(_body.Sculpt.GluteFullness, 0f, 2f);
-        float zBack = -.027f - .005f * glute;
-        float depth = .326f * hipDepth + ease;
+        // 与 HipSections()[0]（zBack - .005, depth = .342 * hipDepth）严格对齐，确保胯底中线与 atHip[0]/[TrunkSides/2] 无折角衔接。
+        float zBack = -.031f - .005f * glute;
+        float depth = .342f * hipDepth + ease;
         for (int i = 1; i < count; i++)
         {
             float a = PI * i / count;
@@ -41,16 +42,25 @@ internal sealed partial class Figure
         float smooth = Math.Clamp(_body.Sculpt.HipSmoothness, 0f, 2f);
         float glute = Math.Clamp(_body.Sculpt.GluteFullness, 0f, 2f);
         float hipDepth = Size("hipDepth");
-        // 大腿根部截面顺滑承接骨盆外侧与臀下后弧（随 glute/hipDepth 同步后延），消除臀下横向截断凹痕。
-        float topOuter = float.Lerp(x - .008f, (_rig.HipWidth - x) * .96f, .28f * Min(1f, smooth));
-        float topDepth = (.312f + .018f * glute) * float.Lerp(1f, hipDepth, .65f);
-        float topZ = -.046f - .014f * glute;
-        float secondDepth = (.296f + .010f * glute) * float.Lerp(1f, hipDepth, .35f);
-        float secondZ = -.024f - .008f * glute;
+        // 与 HipSections()[0] 的外侧极值及臀下后弧对齐，使大腿上段单调柔和收束，避免在 atHip 下方顶出外棱或后方尖角。
+        float hipEase = 1f - .03f * Math.Clamp(smooth - 1f, -.5f, 1f);
+        float hipBottomOuter = _rig.HipWidth * (.994f * hipEase) - .0117f * smooth;
+        float leg0Outer = float.Lerp(x + (x - .014f), hipBottomOuter - .005f, .70f);
+        float leg0Inner = .010f;
+        float leg0X = (leg0Outer + leg0Inner) * .5f;
+        float leg0W = Max(.16f, (leg0Outer - leg0Inner) * .5f);
+        float leg1Outer = float.Lerp(x + (x - .016f), hipBottomOuter - .014f, .50f);
+        float leg1Inner = .018f;
+        float leg1X = (leg1Outer + leg1Inner) * .5f;
+        float leg1W = Max(.155f, (leg1Outer - leg1Inner) * .5f);
+        float topDepth = (.306f + .008f * glute) * float.Lerp(1f, hipDepth, .72f);
+        float topZ = -.026f - .007f * glute;
+        float secondDepth = (.292f + .005f * glute) * float.Lerp(1f, hipDepth, .42f);
+        float secondZ = -.012f - .004f * glute;
         var rows = new Section[]
         {
-            new(_rig.Hip - .168f, Max(x - .010f, topOuter), topDepth, topZ, x),
-            new(_rig.Hip - .285f, x - .012f, secondDepth, secondZ, x),
+            new(_rig.Hip - .168f, leg0W, topDepth, topZ, leg0X),
+            new(_rig.Hip - .285f, leg1W, secondDepth, secondZ, leg1X),
             new(knee + h * .68f, x - .024f, .278f, -.002f, x),
             new(knee + h * .55f, .238f, .258f, .021f, float.Lerp(x, kneeX, .25f)),
             new(knee + h * .41f, .212f, .234f, .036f, float.Lerp(x, kneeX, .55f)),

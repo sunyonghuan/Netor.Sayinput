@@ -98,7 +98,15 @@ internal sealed partial class StudioWindow
     {
         _shape = section;
         section.SetExpanded(true);
-        foreach (var spec in BodyCatalog.All)
+        var specs = BodyCatalog.All;
+        if (section.Group == BodyGroup.Trunk)
+        {
+            specs = specs
+                .OrderBy(spec => spec.Key == "bustSize" ? 0 : 1)
+                .ToArray();
+        }
+
+        foreach (var spec in specs)
         {
             if (spec.Group != section.Group) continue;
             if (spec.Key == Thigh.Key) SizeRow(spec with { Key = TotalLeg });

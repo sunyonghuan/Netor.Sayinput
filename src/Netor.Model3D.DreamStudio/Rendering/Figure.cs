@@ -1,6 +1,7 @@
 using System.Numerics;
 using Netor.Model3D.DreamStudio.Animation;
 using Netor.Model3D.DreamStudio.Model;
+using Netor.Model3D.DreamStudio.Storage;
 using TKCode.Arc.Graphics3D;
 using static System.MathF;
 
@@ -16,6 +17,8 @@ internal sealed partial class Figure : IDisposable
     };
     private readonly Dictionary<uint, PhongMaterial> _materials = [];
     private readonly Dictionary<BufferGeometry, FigureSkin?> _owned = [];
+    private readonly TextureStore _textures;
+    private readonly MaterialCatalog _materialsCatalog;
     private readonly Dictionary<string, Part> _slots;
     private readonly BodyProfile _body;
     private readonly CharacterRig _rig;
@@ -35,6 +38,10 @@ internal sealed partial class Figure : IDisposable
         _slots = new(slots);
         _body = body ?? BodyProfile.Defaults();
         _rig = new(actor, _body);
+        _textures = new TextureStore(Path.Combine(StudioPackageStore.ActiveFolder, "textures"));
+        byte[] skin = UvLayout.ExportDefaultSkinPng();
+        _textures.RegisterMemoryPng("skin", skin);
+        _materialsCatalog = new MaterialCatalog(_textures);
         Root.Scale = new(_rig.Scale);
         _waist = Bone(null, new(0, _rig.Waist, 0), "waist");
         _head = Joint(_waist.Joint, new(0, _rig.HeadY, .025f), "head");
@@ -107,7 +114,12 @@ internal sealed partial class Figure : IDisposable
     {
         var geometry = surface.Build(out var skin);
         _owned.Add(geometry, skin);
-        var mesh = new Mesh(geometry, fabric ? Silk : _plaster) { Name = name };
+        Material material = fabric ? Silk : _plaster;
+        // 皮肤网格统一使用皮肤 PBR 材质；手、脚与躯干同属 body 网格，耳、脸、脚趾是独立网格。
+        // 缺图或解码失败时 TryGet 返回 null，回退既有素模材质，不中断。
+        if (!fabric && (name is "body" or "face" || name.StartsWith("toes", StringComparison.Ordinal) || name.StartsWith("ear.mesh", StringComparison.Ordinal)))
+            material = (Material?)_materialsCatalog.TryGet(MaterialRole.Skin) ?? _plaster;
+        var mesh = new Mesh(geometry, material) { Name = name };
         parent.Add(mesh);
         return mesh;
     }
@@ -140,6 +152,8 @@ internal sealed partial class Figure : IDisposable
 
     public void Dispose()
     {
+        _materialsCatalog.Dispose();
+        _textures.Dispose();
         _sphere.Dispose();
         _plaster.Dispose();
         _silk?.Dispose();

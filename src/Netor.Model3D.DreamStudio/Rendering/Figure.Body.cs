@@ -53,8 +53,8 @@ internal sealed partial class Figure
         float zBack = -.026f - .005f * Math.Clamp(glute, 0f, 2f);
         return
         [
-            new(_rig.Hip - .055f, h * (.978f * hipEase), .326f * hip, zBack - .001f),
-            new(_rig.Hip - .016f, h * (.994f * hipEase), .342f * hip, zBack - .005f),
+            new(_rig.Hip - .055f, h * (.994f * hipEase), .342f * hip, zBack - .005f),
+            new(_rig.Hip - .016f, h * (.998f * hipEase), .348f * hip, zBack - .006f),
             new(_rig.Hip + .022f, h * hipEase, .350f * hip, zBack - .006f),
             new(y - .36f, float.Lerp(h, w, .07f), .346f * hip, zBack),
             new(y - .32f, float.Lerp(h, w, .15f), .338f * float.Lerp(hip, waist, .10f), zBack + .009f),
@@ -62,19 +62,24 @@ internal sealed partial class Figure
             new(y - .24f, float.Lerp(h, w, .36f), .318f * float.Lerp(hip, waist, .34f), -.002f),
             new(y - .20f, float.Lerp(h, w, .50f), .306f * float.Lerp(hip, waist, .48f), .007f),
             new(y - .165f, float.Lerp(h, w, .64f), .296f * float.Lerp(hip, waist, .62f), .014f),
-            new(y - .13f, float.Lerp(h, w, .77f), .287f * float.Lerp(hip, waist, .76f), .020f),
-            new(y - .095f, float.Lerp(h, w, .88f), .280f * float.Lerp(hip, waist, .88f), .022f),
-            new(y - .065f, float.Lerp(h, w, .95f), .274f * float.Lerp(hip, waist, .94f), .021f),
-            new(y, w, .268f * waist, .016f)
+            new(y - .13f, float.Lerp(h, w, .77f), .287f * float.Lerp(hip, waist, .76f), .018f),
+            new(y - .090f, float.Lerp(h, w, .88f), .279f * float.Lerp(hip, waist, .88f), .019f),
+            new(y - .045f, float.Lerp(h, w, .965f), .272f * float.Lerp(hip, waist, .95f), .016f),
+            new(y, w, .268f * waist, .010f)
         ];
     }
 
     private Section[] ChestSections()
     {
-        float w = _rig.WaistWidth, c = Min(_rig.Chest, _rig.Shoulder + .036f);
+        float w = _rig.WaistWidth;
         float s = _rig.Shoulder, h = _rig.Torso, y = _rig.Waist;
         float socket = s - .105f;
-        float seam = Min(c, socket + .027f);
+        // 胸廓侧缘受肩孔包络柔和限幅（不超过 socket + 0.010），避免增大 chestWidth 或默认比例时在腋下外侧鼓包。
+        float cSoftBase = socket - .008f;
+        float c = _rig.Chest <= cSoftBase
+            ? _rig.Chest
+            : cSoftBase + .018f * Tanh((_rig.Chest - cSoftBase) / .10f);
+        float upperRib = Min(c, socket + .006f);
         float waist = Size("waistDepth"), chest = Size("chestDepth");
         float round = _body.Sculpt.ShoulderRoundness;
         // 胸廓基准深度收顺，双侧立体胸型由 TrunkRing 中的对称双峰高斯塑形叠加，避免横贯整圈的“平板单峰”。
@@ -82,15 +87,15 @@ internal sealed partial class Figure
         float topSlope = .018f * Math.Clamp(round, 0f, 2f);
         return
         [
-            new(y, w, .268f * waist, .016f),
-            new(y + h * .064f, w + .004f, .265f * waist, .003f),
-            new(y + h * .117f, float.Lerp(w, c, .13f), .269f * float.Lerp(waist, chest, .13f), -.006f),
-            new(y + h * .17f, float.Lerp(w, c, .26f), .275f * float.Lerp(waist, chest, .26f), -.014f),
+            new(y, w, .268f * waist, .010f),
+            new(y + h * .045f, float.Lerp(w, c, .04f), .267f * float.Lerp(waist, chest, .04f), .003f),
+            new(y + h * .095f, float.Lerp(w, c, .11f), .269f * float.Lerp(waist, chest, .11f), -.005f),
+            new(y + h * .155f, float.Lerp(w, c, .23f), .275f * float.Lerp(waist, chest, .23f), -.013f),
             new(y + h * .30f, float.Lerp(w, c, .56f), .296f * float.Lerp(waist, chest, .56f), -.022f),
-            new(y + h * .43f, float.Lerp(w, c, .84f), .316f * float.Lerp(waist, chest, .84f), -.016f),
-            new(y + h * .54f, c, chestBase * chest, -.004f),
-            new(y + h * .58f, float.Lerp(c, seam, .24f), (chestBase - .003f) * chest, -.003f),
-            new(y + h * .61f, float.Lerp(c, seam, .48f), (chestBase - .008f) * chest, -.004f),
+            new(y + h * .43f, float.Lerp(w, upperRib, .84f), .316f * float.Lerp(waist, chest, .84f), -.016f),
+            new(y + h * .54f, upperRib, chestBase * chest, -.004f),
+            new(y + h * .58f, float.Lerp(upperRib, socket - .006f, .45f), (chestBase - .003f) * chest, -.003f),
+            new(y + h * .61f, float.Lerp(upperRib, socket - .009f, .78f), (chestBase - .008f) * chest, -.004f),
             // 肩孔段 [ChestOpening .. ChestOpening + SocketHalf * 2] = [9 .. 21]（共 13 环）
             new(y + h - .302f, socket - .010f, .310f * float.Lerp(chest, 1, .50f), -.006f),
             new(y + h - .267f, socket - .008f, .301f * float.Lerp(chest, 1, .72f), -.012f),
@@ -170,16 +175,16 @@ internal sealed partial class Figure
             point.Z -= .015f * Math.Clamp(bustScale, 0f, 1.8f) * sternum * garmentSoft;
         }
 
-        // 2. 臀部圆润双侧饱满弧 + 脊柱后正中微凹（仅后侧 cosA < 0，位于骨盆段），下缘平滑衰减至骨盆底，消除臀下横向截断凹痕。
-        float gluteCenterY = _rig.Hip + .045f;
-        float gluteDy = (y - gluteCenterY) / .20f;
+        // 2. 臀部圆润双侧饱满弧 + 脊柱后正中微凹（仅后侧 cosA < 0，位于骨盆段），下缘自然延续至骨盆底，消除臀下横向截断凹痕。
+        float gluteCenterY = _rig.Hip + .035f;
+        float gluteDy = (y - gluteCenterY) / .22f;
         if (cosA < 0f && Abs(gluteDy) < 2.6f)
         {
             float back = -cosA;
             float gluteFull = sculpt.GluteFullness;
             float hipDepth = Size("hipDepth");
-            // 臀下缘（y < gluteCenterY）收紧衰减速度，使骨盆底环与大腿上段后弧顺滑衔接，无骤缩台阶。
-            float vTerm = gluteDy < 0f ? gluteDy * 1.45f : gluteDy * .92f;
+            // 臀下缘（y < gluteCenterY）保持柔和圆弧衰减，避免在骨盆底环（atHip）处急剧内凹。
+            float vTerm = gluteDy < 0f ? gluteDy * 1.08f : gluteDy * .95f;
             float cheek = Exp(-Pow((absSin - .36f) / .34f, 2) - vTerm * vTerm) * Pow(back, .7f);
             point.Z -= .032f * gluteFull * hipDepth * cheek;
             // 后正中微微柔凹，避免侧面臀尖成单点棱。
