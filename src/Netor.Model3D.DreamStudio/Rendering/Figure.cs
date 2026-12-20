@@ -30,6 +30,7 @@ internal sealed partial class Figure : IDisposable
     private readonly Dictionary<int, ArmChain> _arms = [];
     private readonly SphereGeometry _sphere = new(1, 28, 16, 0, Tau, 0, PI);
     private PhongMaterial? _silk;
+    private PhongMaterial? _cloth;
     private Vector4 _lastPose = new(float.NaN);
 
     private readonly bool _ownsTextures;
@@ -82,6 +83,12 @@ internal sealed partial class Figure : IDisposable
         VertexColors = true, Side = Side.Double, Specular = new(.05f, .04f, .03f)
     };
 
+    // 贴身上衣与长裤用低反光布面，发型、配饰和丝绸裙装不受影响。
+    private PhongMaterial Cloth => _cloth ??= new()
+    {
+        VertexColors = true, Side = Side.Double, Specular = new(.010f, .011f, .013f), Shininess = 14
+    };
+
     private float Size(string name) => _actor.Size(name);
     private Part? Item(string slot) => _slots.GetValueOrDefault(slot);
     private static uint Dye(Part part) => Convert.ToUInt32(part.Color[1..], 16);
@@ -123,7 +130,12 @@ internal sealed partial class Figure : IDisposable
     {
         var geometry = surface.Build(out var skin);
         _owned.Add(geometry, skin);
-        Material material = fabric ? Silk : _plaster;
+        Material material = _plaster;
+        if (fabric)
+        {
+            bool matte = name == "upper.body" || (name == "lower.body" && Item(name)?.Shape == "trousers");
+            material = matte ? Cloth : Silk;
+        }
         // 皮肤网格统一使用皮肤 PBR 材质；手、脚与躯干同属 body 网格，耳、脸、脚趾是独立网格。
         // 缺图或解码失败时 TryGet 返回 null，回退既有素模材质，不中断。
         if (!fabric && (name is "body" or "face" || name.StartsWith("toes", StringComparison.Ordinal) || name.StartsWith("ear.mesh", StringComparison.Ordinal)))
@@ -166,6 +178,7 @@ internal sealed partial class Figure : IDisposable
         _sphere.Dispose();
         _plaster.Dispose();
         _silk?.Dispose();
+        _cloth?.Dispose();
         foreach (var mat in _materials.Values) mat.Dispose();
         foreach (var geometry in _owned.Keys) geometry.Dispose();
         _owned.Clear();

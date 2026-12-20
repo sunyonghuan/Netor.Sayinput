@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "proportions": {
+    "baseHeightCm": 168,
+    "headRatio": 7.5,
+    "ankle": 0.24,
+    "palmLength": 0.32,
+    "neckBase": 0.146,
+    "calf": 1.315,
+    "thigh": 1.315,
+    "hipToWaist": 0.53,
+    "legX": 0.277,
+    "hipWidth": 0.58,
+    "hipDepth": 0.345,
+    "waistWidth": 0.401,
+    "waistDepth": 0.29,
+    "chestWidth": 0.475,
+    "chestDepth": 0.365,
+    "torso": 1.14,
+    "shoulder": 0.544,
+    "shoulderDrop": 0.19,
+    "upperArm": 0.986,
+    "forearm": 0.821,
+    "palmWidth": 0.127,
+    "fingerLength": 0.268,
+    "footLength": 0.814,
+    "footWidth": 0.146
+  },
+  "skull": [
+    {
+      "y": -0.37333333,
+      "width": 0,
+      "depth": 0,
+      "z": 0.148
+    },
+    {
+      "y": -0.362,
+      "width": 0.061,
+      "depth": 0.066,
+      "z": 0.145
+    },
+    {
+      "y": -0.339,
+      "width": 0.098,
+      "depth": 0.125,
+      "z": 0.106
+    },
+    {
+      "y": -0.302,
+      "width": 0.142,
+      "depth": 0.173,
+      "z": 0.062
+    },
+    {
+      "y": -0.251,
+      "width": 0.179,
+      "depth": 0.204,
+      "z": 0.028
+    },
+    {
+      "y": -0.19,
+      "width": 0.204,
+      "depth": 0.24,
+      "z": -0.004
+    },
+    {
+      "y": -0.125,
+      "width": 0.22,
+      "depth": 0.281,
+      "z": -0.034
+    },
+    {
+      "y": -0.069,
+      "width": 0.228,
+      "depth": 0.295,
+      "z": -0.042
+    },
+    {
+      "y": 0.005,
+      "width": 0.231,
+      "depth": 0.301,
+      "z": -0.049
+    },
+    {
+      "y": 0.079,
+      "width": 0.236,
+      "depth": 0.31,
+      "z": -0.047
+    },
+    {
+      "y": 0.143,
+      "width": 0.24,
+      "depth": 0.301,
+      "z": -0.048
+    },
+    {
+      "y": 0.214,
+      "width": 0.231,
+      "depth": 0.275,
+      "z": -0.054
+    },
+    {
+      "y": 0.277,
+      "width": 0.203,
+      "depth": 0.233,
+      "z": -0.057
+    },
+    {
+      "y": 0.327,
+      "width": 0.152,
+      "depth": 0.171,
+      "z": -0.055
+    },
+    {
+      "y": 0.359,
+      "width": 0.092,
+      "depth": 0.103,
+      "z": -0.052
+    },
+    {
+      "y": 0.37333333,
+      "width": 0,
+      "depth": 0,
+      "z": -0.05
+    }
+  ],
+  "sculpt": {
+    "bustFullness": 1.48,
+    "bustSeparation": 1.76,
+    "bustHeight": 0.16,
+    "shoulderRoundness": 1.23,
+    "hipSmoothness": 1.08,
+    "gluteFullness": 1.18,
+    "earScale": 1,
+    "eyeDepth": 0.026,
+    "eyeRadius": 0.044,
+    "detailedEars": true,
+    "detailedEyes": true,
+    "detailedToes": true,
+    "fingerCurl": 0.235,
+    "elbowRelax": 0.27
+  }
+}

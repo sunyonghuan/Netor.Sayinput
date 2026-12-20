@@ -73,25 +73,37 @@ internal sealed partial class Figure
             new(knee + .02f, .159f, .156f, .043f, kneeX - .002f),
             new(knee, .157f, .157f, .039f, kneeX)
         };
+        int thighStart = surface.Count;
         for (int j = 0; j < rows.Length; j++)
         {
             float t = (rows[j].Y - knee) / h;
             var row = rows[j].Widen(widthScale, Math.Clamp(Min(t, 1 - t) * 3, 0, 1));
+            // 沿骨长的权重只需每环计算一次，内侧衣料余量在上段逐环释放。
+            float lateralBulge = .0055f * Soft((t - .61f) / .23f);
+            float medialBulge = .007f * (Soft((t - .22f) / .10f) + Soft((t - .66f) / .20f));
+            float quadriceps = .013f * (Soft((t - .48f) / .24f) + Soft((t - .68f) / .16f));
+            float posterior = (j switch { 0 => .029f, 1 => .019f, _ => 0f }) * hipDepth;
+            float relief = j switch { < 3 => 1f, 3 => .64f, 4 => .33f, _ => 0f };
+            float patella = Kneecap(row.Y - knee);
             var loop = surface.Loop(LegSides, a =>
             {
                 float angle = a - PI / 6;
                 var p = row.At(angle, ease);
-                // 内侧略收，保留腿间负空间，避免腿距变小时两管相交。
-                if (j < 3) p.X = Max(.004f, p.X + ease * Max(0, -Sin(angle)));
-                if (j == 0) p.Y -= (.085f + ease) * Pow(Max(0, -Sin(angle)), 4);
-                if (j == 1) p.Y -= ease * Max(0, -Sin(angle));
+                float lateral = Sin(angle), forward = Cos(angle);
+                float outer = Max(0, lateral), inner = Max(0, -lateral);
+                float front = Max(0, forward), back = Max(0, -forward);
+                p.X += outer * outer * lateralBulge - inner * inner * medialBulge;
+                p.Z += front * front * (quadriceps + patella * front * front) - back * back * posterior;
+                p.X = Max(.004f, p.X + ease * inner * relief);
+                if (j == 0) p.Y -= (.085f + ease) * Pow(inner, 4);
+                if (j == 1) p.Y -= ease * inner;
                 p.X *= side;
                 return p;
             }, tint);
             surface.Join(loop, above, side < 0);
             above = loop;
         }
-        LowerLeg(surface, side, above, tint, ease);
+        LowerLeg(surface, side, above, tint, ease, thighStart: thighStart);
     }
 
     private const int CalfStockingStart = 1, CalfBootStart = 6, CalfShortSockStart = 9, CalfShoeStart = 13;
@@ -118,7 +130,10 @@ internal sealed partial class Figure
         ];
     }
 
-    private void LowerLeg(FigureSurface surface, int side, int[]? above, uint tint, float ease, int start = 0)
+    private static float Kneecap(float dy) => .012f * Soft((dy - .012f) / .105f);
+
+    private void LowerLeg(FigureSurface surface, int side, int[]? above, uint tint, float ease, int start = 0,
+        int thighStart = -1)
     {
         var rows = CalfSections();
         float widthScale = Size("calfWidth");
@@ -126,15 +141,31 @@ internal sealed partial class Figure
         {
             float t = (rows[i].Y - _rig.AnkleHeight) / _rig.Calf;
             var row = rows[i].Widen(widthScale, Math.Clamp(Min(t, 1 - t) * 3, 0, 1));
+            // 小腿外侧肌腹偏高，内侧偏低；外踝低于内踝。鞋袜沿用同一轮廓。
+            float lateralHead = .013f * Soft((t - .74f) / .135f) - .006f * Soft((t - .47f) / .15f);
+            float medialHead = .008f * Soft((t - .59f) / .125f) - .006f * Soft((t - .78f) / .14f);
+            float lateralAnkle = .009f * Soft((t - .04f) / .043f);
+            float medialAnkle = .007f * Soft((t - .095f) / .043f);
+            float calf = .012f * Soft((t - .665f) / .14f);
+            float patella = Kneecap(row.Y - _rig.Knee);
             bool hem = tint != Plain && i == start && above is null;
             int[] loop = surface.Loop(LegSides, a =>
             {
-                var p = row.At(a - PI / 6, ease + (hem ? .007f : 0));
+                float angle = a - PI / 6;
+                var p = row.At(angle, ease + (hem ? .007f : 0));
+                float lateral = Sin(angle), forward = Cos(angle);
+                float outer = Max(0, lateral), inner = Max(0, -lateral);
+                float front = Max(0, forward), back = Max(0, -forward);
+                p.X += outer * outer * (lateralHead + outer * lateralAnkle)
+                    - inner * inner * (medialHead + inner * medialAnkle);
+                p.Z += patella * front * front * front * front - calf * back * back;
                 p.X *= side;
                 return p;
             }, hem ? Gold : tint);
             if (above is not null) surface.Join(loop, above, side < 0);
             above = loop;
+            if (thighStart >= 0 && i == CalfShortSockStart - 1)
+                surface.FairRings(thighStart, LegSides, (surface.Count - thighStart) / LegSides, .32f);
             if (start == 0 && tint != Plain && i == CalfShortSockStart) return;
         }
         Foot(surface, side, above!, tint, ease);

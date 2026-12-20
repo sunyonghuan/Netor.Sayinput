@@ -88,6 +88,36 @@ internal sealed class FigureSurface
         }
     }
 
+    // 按相邻环实际高度插值，固定首尾环与 Y。每列只使用本轮开始时的值，避免遍历方向造成偏移。
+    public void FairRings(int start, int sides, int rings, float strength, bool depthOnly = false, int passes = 1)
+    {
+        if (rings < 3) return;
+        for (int pass = 0; pass < passes; pass++)
+        {
+            for (int column = 0; column < sides; column++)
+            {
+                int index = start + column;
+                var previous = _points[index];
+                for (int row = 1; row < rings - 1; row++)
+                {
+                    index += sides;
+                    var current = _points[index];
+                    var next = _points[index + sides];
+                    float span = next.Y - previous.Y;
+                    float t = Abs(span) > 1e-6f ? (current.Y - previous.Y) / span : 0f;
+                    if (t is > 0 and < 1)
+                    {
+                        var adjusted = Vector3.Lerp(current, Vector3.Lerp(previous, next, t), strength);
+                        adjusted.Y = current.Y;
+                        if (depthOnly) adjusted.X = current.X;
+                        _points[index] = adjusted;
+                    }
+                    previous = current;
+                }
+            }
+        }
+    }
+
     private void Triangle(int a, int b, int c)
     {
         _indices.Add((uint)a);

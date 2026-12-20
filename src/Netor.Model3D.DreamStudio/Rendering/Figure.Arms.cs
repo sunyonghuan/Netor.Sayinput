@@ -17,16 +17,19 @@ internal sealed partial class Figure
         var wrist = Bone(elbow, _rig.WristOffset, "wrist" + suffix);
         Joint(wrist.Joint, new(0, -_rig.PalmLengthUnits * .55f, 0), "palm" + suffix);
         float elbowRelax = _body.Sculpt.ElbowRelax;
+        float reach = _rig.RestAngle;
+        // 收回前臂，宽胯或短臂时仍为指尖预留空间。挥手终点不受站姿调整影响。
+        float elbowX = _rig.Shoulder + _rig.UpperArm * Sin(reach);
+        float forearmAngle = Asin(Math.Clamp((_rig.HipWidth + .135f - elbowX) / _rig.Forearm, .053f, .115f));
         _pose.Add(p =>
         {
             float wave = side > 0 ? p.Weight("wave") : 0;
             float bow = p.Weight("bow"), hop = p.Weight("hop");
-            float reach = _rig.RestAngle;
             // 掌心朝向腿侧，手肘自然微屈（由 ElbowRelax 驱动），垂腕略向前。挥袖只抬角色的左侧。
             shoulder.Joint.EulerAngles = new(.085f - .27f * wave - .55f * bow, 0,
                 side * (float.Lerp(reach, 1.33f, wave) + .32f * hop));
             elbow.Joint.EulerAngles = new(-elbowRelax + .13f * wave - .25f * bow, 0,
-                side * (float.Lerp(.115f - reach, 1.14f, wave) - .46f * bow));
+                side * (float.Lerp(forearmAngle - reach, 1.14f, wave) - .46f * bow));
             wrist.Joint.EulerAngles = new(.10f, side * .19f, side * (-.071f + .36f * wave));
         });
         return new(shoulder, elbow, wrist);
@@ -38,16 +41,18 @@ internal sealed partial class Figure
         var origin = arm.Shoulder.Rest;
         int[] above = socket;
         float round = Math.Clamp(_body.Sculpt.ShoulderRoundness, 0f, 2f);
-        // 肩峰外侧圆润三角肌外弧过渡，内侧贴腋下平滑收顺；截面由肩孔竖直平面逐渐转到肱骨横断面。
-        foreach (var (dx, dy, width, slope, depth, weight, capRound) in new (float, float, float, float, float, float, float)[]
-        {
-            (-.064f, -.100f, .052f, .162f, .148f, .09f, .92f),
-            (-.025f, -.114f, .080f, .165f, .163f, .21f, 1.00f),
-            (.009f, -.141f, .108f, .154f, .170f, .39f, .88f),
-            (.019f, -.182f, .130f, .134f, .163f, .60f, .62f),
-            (.013f, -.239f, .139f, .104f, .152f, .81f, .32f),
-            (.004f, -.301f, .141f, .062f, .147f, .95f, .10f)
-        })
+        // 上臂外侧的收宽和下落量逐环变化，内侧仍贴合腋窝。袖山与皮肤使用相同基面。
+        ReadOnlySpan<(float X, float Y, float Radius, float Slope, float Depth, float Weight, float Round,
+            float Taper, float Drop, float Allowance)> cap =
+        [
+            (-.064f, -.100f, .052f, .162f, .160f, .09f, .92f, .026f, .020f, .75f),
+            (-.025f, -.114f, .080f, .165f, .172f, .21f, 1.00f, .026f, .035f, .40f),
+            ( .009f, -.141f, .108f, .154f, .175f, .39f, .88f, .036f, .049f, .15f),
+            ( .019f, -.182f, .130f, .134f, .163f, .60f, .62f, .038f, .054f, 0f),
+            ( .013f, -.239f, .139f, .104f, .152f, .81f, .32f, .029f, .042f, 0f),
+            ( .004f, -.301f, .141f, .062f, .147f, .95f, .10f, .016f, .021f, 0f)
+        ];
+        foreach (var (dx, dy, width, slope, depth, weight, capRound, taper, drop, allowance) in cap)
         {
             int start = surface.Count;
             var loop = surface.Loop(ArmSides, a =>
@@ -58,8 +63,9 @@ internal sealed partial class Figure
                 float outer = Max(0, u);
                 float offset = u + inner * Max(0, 1.52f - 2.5f * weight);
                 // 三角肌圆润外弧（ShoulderRoundness）：肩头上弧呈圆润下垂过渡，不再水平直切。
-                float deltoidX = .010f * round * capRound * Sin(PI * outer) * (1f - .35f * v * v);
-                float deltoidDrop = -.025f * round * capRound * Pow(outer, 1.45f);
+                float deltoidX = -taper * outer + .010f * round * capRound * Sin(PI * outer) * (1f - .35f * v * v);
+                float deltoidDrop = -(.025f * round * capRound + drop) * Pow(outer, 1.45f)
+                    + ease * .30f * outer * outer * (1 - weight);
                 // 肩孔前后腋窝交界处柔化 Z/X 过渡差值，显著弱化腋下竖向硬折痕。
                 float seamBlend = 1f - weight;
                 float axillaFront = Max(0f, v);
@@ -69,7 +75,7 @@ internal sealed partial class Figure
                 return origin + new Vector3(
                     side * (dx + width * u + deltoidX + axillaSmoothX + ease * offset),
                     dy + slope * u + deltoidDrop + ease * u * (1 - weight),
-                    (depth + ease) * v + axillaSmoothZ);
+                    (depth + ease * (1 + allowance)) * v + axillaSmoothZ);
             }, tint);
             surface.Bind(start, arm.Shoulder, weight);
             surface.Join(loop, above, side < 0);
@@ -91,7 +97,13 @@ internal sealed partial class Figure
             int start = surface.Count;
             float t = -row.Y / length;
             var section = row.Widen(widthScale, Math.Clamp(Min(t - .25f, 1 - t) * 4, 0, 1));
-            var loop = surface.Loop(ArmSides, a => origin + section.At(side * a, ease), tint);
+            float taper = .016f * Math.Clamp((.96f - t) / .58f, 0, 1);
+            var loop = surface.Loop(ArmSides, a =>
+            {
+                var p = section.At(side * a, ease);
+                p.X -= side * taper * Max(0, Sin(a));
+                return origin + p;
+            }, tint);
             surface.Bind(start, arm.Elbow, ElbowWeight(row.Y + length));
             surface.Join(loop, above, side < 0);
             above = loop;

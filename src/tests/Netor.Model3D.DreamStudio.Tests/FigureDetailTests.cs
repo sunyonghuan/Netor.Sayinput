@@ -696,6 +696,83 @@ public sealed class FigureDetailTests
     }
 
     [TestMethod]
+    public void NaturalRise_DistributesHipRingsWithoutMovingTheHeadOrFeet()
+    {
+        var actor = _pack.Character;
+        var original = BodyProfile.Defaults();
+        var adjusted = original with
+        {
+            Proportions = original.Proportions with { HipToWaist = .53f, Thigh = 1.315f, Calf = 1.315f }
+        };
+        using var baseline = Build(actor, original);
+        using var figure = Build(actor, adjusted);
+        var rig = new CharacterRig(actor, adjusted);
+        var points = MeshOf(figure, "body").Geometry.GetAttribute(BufferGeometry.Position)!;
+        float[] levels = Enumerable.Range(0, points.Count).Select(i => points.GetVector3(i))
+            .Where(p => MathF.Abs(p.X) < .001f && p.Z > .2f && p.Y > rig.Hip && p.Y < rig.Waist - .12f)
+            .Select(p => p.Y).Distinct().Order().ToArray();
+        Assert.HasCount(8, levels);
+        for (int i = 1; i < levels.Length; i++)
+            Assert.AreEqual((.53f - .13f - .022f) / 7, levels[i] - levels[i - 1], 1e-5f);
+
+        CollectionAssert.AreEqual(MeshOf(baseline, "face").Geometry.GetAttribute(BufferGeometry.Position)!.FloatData,
+            MeshOf(figure, "face").Geometry.GetAttribute(BufferGeometry.Position)!.FloatData);
+        Assert.AreEqual(0f, Enumerable.Range(0, points.Count).Min(i => points.GetVector3(i).Y), 1e-6f);
+    }
+
+    [TestMethod]
+    public void ShoulderSeam_StaysOutsideTheBodyOnBothSides()
+    {
+        var profile = BodyProfile.Defaults();
+        profile = profile with
+        {
+            Proportions = profile.Proportions with { Shoulder = .544f, ShoulderDrop = .19f },
+            Sculpt = profile.Sculpt with { ShoulderRoundness = 1.23f }
+        };
+        var actor = _pack.Character.Resize("shoulderSlope", 1.18).Resize("chestDepth", 1.12)
+            with { Wear = ["sea-top"] };
+        using var figure = Build(actor, profile);
+        var body = MeshOf(figure, "body").Geometry;
+        var shirt = MeshOf(figure, "upper.body").Geometry;
+        var player = new Playback();
+        foreach (float wave in new[] { 0f, .68f, 1f })
+        {
+            player.Preview["wave"] = wave;
+            figure.Pose(player);
+            foreach (float x in new[] { -.416f, .416f })
+            foreach (float y in new[] { 4.32f, 4.38f, 4.44f, 4.50f })
+            {
+                var skin = DepthBounds(body, x, y);
+                var cloth = DepthBounds(shirt, x, y);
+                Assert.IsTrue(cloth.Front > skin.Front && cloth.Back < skin.Back,
+                    $"Shoulder seam at x={x}, y={y}, wave={wave}: skin={skin}, cloth={cloth}");
+            }
+        }
+    }
+
+    private static (float Back, float Front) DepthBounds(BufferGeometry geometry, float x, float y)
+    {
+        var points = geometry.GetAttribute(BufferGeometry.Position)!;
+        float back = float.PositiveInfinity, front = float.NegativeInfinity;
+        for (int i = 0; i < geometry.IndexCount; i += 3)
+        {
+            var a = points.GetVector3(geometry.GetIndex(i));
+            var u = points.GetVector3(geometry.GetIndex(i + 1)) - a;
+            var v = points.GetVector3(geometry.GetIndex(i + 2)) - a;
+            float determinant = u.X * v.Y - u.Y * v.X;
+            if (MathF.Abs(determinant) < 1e-9f) continue;
+            float s = ((x - a.X) * v.Y - (y - a.Y) * v.X) / determinant;
+            float t = (u.X * (y - a.Y) - u.Y * (x - a.X)) / determinant;
+            if (s < 0 || t < 0 || s + t > 1) continue;
+            float z = a.Z + u.Z * s + v.Z * t;
+            back = MathF.Min(back, z);
+            front = MathF.Max(front, z);
+        }
+        Assert.IsTrue(float.IsFinite(back) && float.IsFinite(front), $"No sample at x={x}, y={y}");
+        return (back, front);
+    }
+
+    [TestMethod]
     public void WaistTransition_IsSmoothAcrossHipToChestWithoutHorizontalKink()
     {
         using var bare = Build(_pack.Character);

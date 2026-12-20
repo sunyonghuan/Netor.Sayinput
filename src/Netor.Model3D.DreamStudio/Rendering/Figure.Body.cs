@@ -51,20 +51,26 @@ internal sealed partial class Figure
         // smooth 控制腰→胯→大腿外侧过渡柔顺度；glute 控制臀部后方饱满度与柔顺收口。
         float hipEase = 1f - .03f * Math.Clamp(smooth - 1f, -.5f, 1f);
         float zBack = -.026f - .005f * Math.Clamp(glute, 0f, 2f);
+        // 臀峰与腰下锚点之间均匀布环。窄腰、长骨盆也不留下跨越数个正常环距的直边。
+        float peak = _rig.Hip + Min(.022f, _rig.HipToWaist * .1f);
+        float waistSpan = Min(.13f, (y - peak) * .5f);
+        float step = (y - waistSpan - peak) / 7f;
+        Section Rise(int row, float taper, float depth, float center) =>
+            new(peak + step * row, float.Lerp(h, w, taper), depth * float.Lerp(hip, waist, taper), center);
         return
         [
             new(_rig.Hip - .055f, h * (.994f * hipEase), .342f * hip, zBack - .005f),
             new(_rig.Hip - .016f, h * (.998f * hipEase), .348f * hip, zBack - .006f),
-            new(_rig.Hip + .022f, h * hipEase, .350f * hip, zBack - .006f),
-            new(y - .36f, float.Lerp(h, w, .07f), .346f * hip, zBack),
-            new(y - .32f, float.Lerp(h, w, .15f), .338f * float.Lerp(hip, waist, .10f), zBack + .009f),
-            new(y - .28f, float.Lerp(h, w, .24f), .328f * float.Lerp(hip, waist, .20f), zBack + .018f),
-            new(y - .24f, float.Lerp(h, w, .36f), .318f * float.Lerp(hip, waist, .34f), -.002f),
-            new(y - .20f, float.Lerp(h, w, .50f), .306f * float.Lerp(hip, waist, .48f), .007f),
-            new(y - .165f, float.Lerp(h, w, .64f), .296f * float.Lerp(hip, waist, .62f), .014f),
-            new(y - .13f, float.Lerp(h, w, .77f), .287f * float.Lerp(hip, waist, .76f), .018f),
-            new(y - .090f, float.Lerp(h, w, .88f), .279f * float.Lerp(hip, waist, .88f), .019f),
-            new(y - .045f, float.Lerp(h, w, .965f), .272f * float.Lerp(hip, waist, .95f), .016f),
+            new(peak, h * hipEase, .350f * hip, zBack - .006f),
+            Rise(1, .033f, .349f, zBack - .004f),
+            Rise(2, .112f, .343f, zBack + .001f),
+            Rise(3, .223f, .334f, zBack + .011f),
+            Rise(4, .354f, .322f, -.009f),
+            Rise(5, .505f, .308f, .003f),
+            Rise(6, .650f, .296f, .013f),
+            new(y - waistSpan, float.Lerp(h, w, .77f), .287f * float.Lerp(hip, waist, .76f), .018f),
+            new(y - waistSpan * (9f / 13f), float.Lerp(h, w, .88f), .279f * float.Lerp(hip, waist, .88f), .019f),
+            new(y - waistSpan * (4.5f / 13f), float.Lerp(h, w, .965f), .272f * float.Lerp(hip, waist, .95f), .016f),
             new(y, w, .268f * waist, .010f)
         ];
     }
@@ -150,21 +156,21 @@ internal sealed partial class Figure
         // 1. 胸部双峰圆润塑形 + 中央胸骨微凹（仅前胸 cosA > 0，由 bustSize * BustFullness 驱动，不拉宽肋骨两侧）。
         float bustScale = Size("bustSize") * sculpt.BustFullness;
         float bustCenterY = _rig.Waist + _rig.Torso * (.495f + .08f * sculpt.BustHeight);
-        float bustDy = (y - bustCenterY) / (_rig.Torso * .175f);
+        float bustDy = (y - bustCenterY) / (_rig.Torso * .182f);
         if (cosA > 0f && Abs(bustDy) < 2.8f && bustScale > 0f)
         {
             float peakSin = Math.Clamp(.36f * (.78f + .22f * sculpt.BustSeparation), .22f, .54f);
             // 侧向仅覆盖双峰区域（不波及腋下与胸廓最外侧），且采用微平顶广义高斯消除尖锥感。
-            float lateral = (absSin - peakSin) / .245f;
+            float lateral = (absSin - peakSin) / .322f;
             float vertical = bustDy < 0f ? bustDy * 1.12f : bustDy * .76f; // 上胸平缓斜下，下胸柔和圆润承托
             float r2 = lateral * lateral + vertical * vertical;
             // 广义圆顶函数：在峰顶附近平坦圆润（告别尖锥），向四周光滑衰减至 0。
-            float dome = Exp(-r2 * (.68f + .32f * r2));
+            float dome = Exp(-r2 * (.90f + .10f * r2));
             // 仅作用于前胸（cosA 衰减限制在正面弧段，避免拉宽胸廓两侧）。
             float frontFocus = Pow(cosA, .85f);
             float mound = dome * frontFocus;
 
-            float fullness = .072f * bustScale;
+            float fullness = .077f * bustScale;
             point.Z += fullness * mound;
             // 轻微自然下缘承托垂感（仅在胸体中下段，让侧面轮廓呈自然水滴圆弧而非上翘锥体）。
             float droop = Exp(-lateral * lateral - Pow((bustDy + .32f) / .85f, 2)) * frontFocus;
@@ -172,7 +178,7 @@ internal sealed partial class Figure
 
             // 中央胸骨微凹（仅在两峰之间且仅在裸体/薄衣显现），柔和勾勒双峰分界。
             float sternum = Exp(-Pow(sinA / .14f, 2) - Pow(bustDy / .95f, 2)) * cosA;
-            point.Z -= .015f * Math.Clamp(bustScale, 0f, 1.8f) * sternum * garmentSoft;
+            point.Z -= .009f * Math.Clamp(bustScale, 0f, 1.8f) * sternum * garmentSoft;
         }
 
         // 2. 臀部圆润双侧饱满弧 + 脊柱后正中微凹（仅后侧 cosA < 0，位于骨盆段），下缘自然延续至骨盆底，消除臀下横向截断凹痕。
@@ -182,6 +188,7 @@ internal sealed partial class Figure
         {
             float back = -cosA;
             float gluteFull = sculpt.GluteFullness;
+            point.Z -= .007f * Soft((y - _rig.Hip + .020f) / .14f) * back * back;
             float hipDepth = Size("hipDepth");
             // 臀下缘（y < gluteCenterY）保持柔和圆弧衰减，避免在骨盆底环（atHip）处急剧内凹。
             float vTerm = gluteDy < 0f ? gluteDy * 1.08f : gluteDy * .95f;
@@ -201,6 +208,16 @@ internal sealed partial class Figure
             point.X -= Sign(sinA) * .014f * smoothFactor * sidePinch;
         }
 
+        // 胸廓的厚度和肩胛弧独立于局部隆起；躯干长度变化时保持相对位置。
+        if (y > _rig.Waist)
+        {
+            float t = (point.Y - _rig.Waist) / _rig.Torso;
+            float back = Max(0f, -cosA), front = Max(0f, cosA);
+            point.Z += .014f * cosA * Soft((t - .49f) / .272f) - .012f * back * back * Soft((t - .81f) / .21f);
+            point.Z += .010f * front * Soft((absSin - .50f) / .28f) * Soft((t - .48f) / .202f);
+            point.Z += .010f * cosA * Soft((t - .895f) / .158f) * Soft((absSin - .63f) / .31f);
+        }
+
         // 4. 锁骨与斜方肌自然溜肩圆弧（ShoulderRoundness）：消除肩峰平直折角与腋下前后竖向硬棱。
         float shoulderY = _rig.Waist + _rig.Torso;
         if (y > shoulderY - .38f && y < shoulderY + .24f)
@@ -209,6 +226,16 @@ internal sealed partial class Figure
             // 肩顶外侧与斜方肌柔和下倾，让锁骨至肩峰呈流畅圆润下垂坡度。
             float outerTrap = Exp(-Pow((y - (shoulderY + .060f)) / .095f, 2)) * Pow(absSin, 1.55f);
             point.Y -= .028f * round * outerTrap;
+            float shoulderOffset = y - shoulderY;
+            point.Y -= .034f * Soft((shoulderOffset - .128f) / .077f) * Pow(absSin, 1.4f);
+            point.Z += .009f * cosA * Soft((absSin - .56f) / .23f) * Soft((shoulderOffset + .03f) / .12f);
+            if (ease > 0f)
+            {
+                // 肩孔转向袖山时改沿前后方向补足衣料厚度；不隐藏皮肤或改变共享边。
+                float edge = Soft((absSin - .91f) / .14f) * Soft((shoulderOffset + .09f) / .25f);
+                point.Z += 1.25f * ease * Math.Clamp(cosA / .32f, -1f, 1f) * edge;
+                point.Y += .83f * ease * absSin * absSin * absSin * Soft((shoulderOffset - .04f) / .094f);
+            }
             // 肩孔前后边缘（|sinA|≈0.70..0.95）沿 Y 柔化 Z/X 过渡差值，显著弱化腋下与胸大肌/背阔肌交界的竖向棱线。
             float axillaY = Exp(-Pow((y - (shoulderY - .175f)) / .145f, 2));
             float frontFold = Exp(-Pow((absSin - .76f) / .20f, 2)) * Pow(Max(0f, cosA), .75f);
@@ -262,6 +289,10 @@ internal sealed partial class Figure
                 }
             }
         }
+        // 只修整胸廓完整环，保留领口、腋孔及腰封边界。
+        const int firstRib = 2;
+        if (hem == 0)
+            surface.FairRings(rows[firstRib][0], TrunkSides, opening - firstRib + 1, .28f, depthOnly: true, passes: 2);
         foreach (int side in Sides) UpperArm(surface, side, Socket(rows, opening, side), tint, ease);
         if (tint != Plain) return;
 

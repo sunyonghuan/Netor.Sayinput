@@ -130,3 +130,9 @@ dotnet run --project Netor.Sayinput.Cli -c Debug --no-build -- --replay-wav ..\.
 - 路径统一以脚本自身位置推导仓库根，不硬编码 `E:\...` 绝对路径。
 - 禁止在脚本中写入真实 Token、密钥或用户数据；需要凭据时从环境变量或本地未入库配置读取。
 - 人工维护，随源码提交 Git。
+
+## `preview-dreamstudio-body.ps1`
+
+Windows 下从仓库根运行 `./scripts/preview-dreamstudio-body.ps1`，用现有 DreamStudio Release EXE 打开绛雪自然体型。预设在 `res/DreamStudio/JiangxueNatural/`，预览工作区在 `.tmp/DreamStudio/body13/JiangxueNatural/`，只补缺失文件；重要编辑请另存，不要只保留在 `.tmp`。不构建、不覆盖程序旁的 `data/`。
+
+使用 `./scripts/preview-dreamstudio-body.ps1 -Review` 打开已保存的体型精修对照图目录，不依赖构建。无开关时仍启动磁盘上的 Release；若人物源码比 DLL 新，脚本会提醒可能看不到本轮改动。
