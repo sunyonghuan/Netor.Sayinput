@@ -43,6 +43,11 @@ internal sealed partial class StudioWindow
         };
     }
 
+    private bool CanEditModel => !IsReference || (CanShapeMesh && _tab is 0 or 1 && _panelOpen);
+
+    private bool GroupEnabled(BodyGroup group) => !IsReference || (IsShapeMesh &&
+        BodyCatalog.All.Any(spec => spec.Group == group && ReferenceMeshShape.Supports(spec.Key)));
+
     private void AddGroup(BodyGroup group)
     {
         // 折叠卡片：Arc.AccordionItem 负责卡片外观与展开动效，标题右侧保留“复原本组参数”图标。
@@ -52,6 +57,11 @@ internal sealed partial class StudioWindow
         var body = new Grid { Margin = new Thickness(12, 4, 12, 12), HorizontalAlignment = HorizontalAlignment.Stretch };
         body.Children.Add(section.Rows);
         section.Card = new Arc.AccordionItem { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        if (!GroupEnabled(group))
+        {
+            section.Title.Text += "（未绑定）";
+            section.Card.IsEnabled = reset.IsEnabled = false;
+        }
         var header = Columns("*,Auto", section.Title, reset);
         header.Margin = new Thickness(12, 0, 4, 0);
         section.Card.Header = header;
@@ -61,7 +71,8 @@ internal sealed partial class StudioWindow
         {
             if (_shape != section) return;
             _shape = null;
-            _editor.EndGesture();
+            if (IsShapeMesh) CancelBodyPreview();
+            Editor.EndGesture();
         };
         section.Card.ExpandedChanged += (_, _) =>
         {
@@ -79,7 +90,7 @@ internal sealed partial class StudioWindow
 
     private void ToggleGroup(ShapeSection section)
     {
-        if (_syncing) return;
+        if (_syncing || !CanEditModel || !GroupEnabled(section.Group)) return;
         EndShapeGesture();
         var previous = _activeGroup;
         bool opening = previous != section.Group;
@@ -95,7 +106,7 @@ internal sealed partial class StudioWindow
 
         // 页面重建也会调用 ExpandGroup，只有用户主动展开才切镜。
         ExpandGroup(section);
-        if (FocusOnEnter(previous, section.Group, userInitiated: true) is { } target)
+        if (!IsReference && FocusOnEnter(previous, section.Group, userInitiated: true) is { } target)
             _scene.Focus(target);
     }
 
@@ -104,7 +115,9 @@ internal sealed partial class StudioWindow
         _shape = section;
         section.SetExpanded(true);
         var specs = BodyCatalog.All;
-        if (section.Group == BodyGroup.Trunk)
+        if (IsShapeMesh)
+            specs = specs.OrderByDescending(spec => ReferenceMeshShape.Supports(spec.Key)).ToArray();
+        else if (section.Group == BodyGroup.Trunk)
         {
             specs = specs
                 .OrderBy(spec => spec.Key == "bustSize" ? 0 : 1)
@@ -145,15 +158,18 @@ internal sealed partial class StudioWindow
     {
         var section = _shape ?? throw new InvalidOperationException();
         string name = SizeName(spec.Key);
+        bool bound = !IsReference || (IsShapeMesh && (spec.Key == TotalLeg || ReferenceMeshShape.Supports(spec.Key)));
+        if (!bound) name += "（未绑定）";
         bool height = spec.Key == "height";
         double unit = height ? HeightCm : 1;
         double Read() => ReadSize(Actor, spec) * unit;
         string Format(double value) => height ? $"{value:0.0#} cm" : $"{value:0.00###}";
         var slider = Range(name, spec.Min * unit, spec.Max * unit, Read(), spec.Step * unit, value =>
         {
-            if (section != _shape || section.Filling || !double.IsFinite(value)) return;
+            if (!bound || !CanEditModel || section != _shape || section.Filling || _modal || !double.IsFinite(value)) return;
             QueueBodyPreview(section, spec, Math.Round(value, 2) / unit);
         });
+        slider.IsEnabled = bound;
         slider.ValueFormatter = value => spec.Key == TotalLeg
             ? Format(Math.Clamp(value, section.LegMin, section.LegMax))
             : Format(height && value > spec.Min * unit ? Math.Round(value, 1) : value);
@@ -161,25 +177,27 @@ internal sealed partial class StudioWindow
         slider.LostFocus += (_, _) => Finish();
         void Finish()
         {
-            if (section != _shape || section.Filling) return;
-            FlushBodyPreview();
-            EndShapeGesture();
+            if (!bound || !CanEditModel || section != _shape || section.Filling) return;
+            if (IsShapeMesh && !_referenceGesture.Owns(spec.Key)) return;
+            EndShapeGesture(flush: true);
         }
 
+        var caption = Plain(name);
         section.Refill += editing =>
         {
             double value = Read();
             if (editing != spec.Key)
             {
-                if (spec.Key == TotalLeg) SetLegRange(section, slider, value);
+                if (bound && spec.Key == TotalLeg) SetLegRange(section, slider, value);
                 else slider.Value = value;
             }
+            if (IsShapeMesh && bound) caption.Text = $"{name}    {Format(value)}";
             ToolTip.SetTip(slider, $"{name}：{Format(value)}");
         };
         // 内容区宽度 = 面板宽 - 左侧栏目列 - 卡片内边距。直接指定，避免折叠卡片按内容收缩。
         slider.Classes.Add("shape-slider");
         slider.Width = SliderWidth();
-        section.Rows.Children.Add(Plain(name));
+        section.Rows.Children.Add(caption);
         section.Rows.Children.Add(slider);
     }
 
@@ -204,6 +222,7 @@ internal sealed partial class StudioWindow
 
     private void QueueBodyPreview(ShapeSection section, BodySpec spec, double value)
     {
+        if (IsShapeMesh) _referenceGesture.Begin(spec.Key, CommitPreviousShape);
         _pendingShape = (section, spec, value);
         _shapePreviewTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Background, (_, _) =>
         {
@@ -225,10 +244,17 @@ internal sealed partial class StudioWindow
         if (!_shapePreviewTimer.IsEnabled) _shapePreviewTimer.Start();
     }
 
-    private void FlushBodyPreview()
+    private void CancelBodyPreview()
     {
         _shapePreviewTimer?.Stop();
+        _pendingShape = null;
+        _referenceGesture.Clear();
+    }
+
+    private void FlushBodyPreview()
+    {
         var pending = _pendingShape;
+        _shapePreviewTimer?.Stop();
         _pendingShape = null;
         if (pending is { } item && item.Section == _shape && !item.Section.Filling)
             ResizeBody(item.Section, item.Spec, item.Value);
@@ -236,6 +262,7 @@ internal sealed partial class StudioWindow
 
     private void ResizeBody(ShapeSection section, BodySpec spec, double value)
     {
+        if (!CanEditModel || (IsShapeMesh && spec.Key != TotalLeg && !ReferenceMeshShape.Supports(spec.Key))) return;
         Character next;
         if (spec.Key == TotalLeg)
         {
@@ -256,9 +283,13 @@ internal sealed partial class StudioWindow
         ApplyBody(next, spec.Key);
     }
 
-    private void EndShapeGesture()
+    private void EndShapeGesture(bool flush = false)
     {
-        _editor.EndGesture();
+        if (IsReference && (!IsShapeMesh || _closing)) return;
+        // 参考模型在折叠、切组、切页、重读和移动历史前也要提交最后一帧。
+        if (IsShapeMesh || flush) FlushBodyPreview();
+        _referenceGesture.Clear();
+        Editor.EndGesture();
         if (_shape is not { } section) return;
         section.LegStart = null;
         section.Fill();
@@ -266,14 +297,19 @@ internal sealed partial class StudioWindow
 
     private void ResetGroup(BodyGroup group)
     {
-        FlushBodyPreview();
-        EndShapeGesture();
+        if (!CanEditModel || !GroupEnabled(group)) return;
+        EndShapeGesture(flush: true);
         var next = BodyCatalog.Reset(Actor, group);
         if (!ReferenceEquals(next, Actor)) ApplyBody(next, null);
     }
 
     private void ApplyBody(Character next, string? gesture)
     {
+        if (IsReference)
+        {
+            if (CanEditModel) ApplyReferenceShape(next, gesture);
+            return;
+        }
         // 试穿只覆盖预览的 Wear；确认或取消都沿用最新体型。Change 会清除试穿。
         var preview = _trial is null ? null : next with { Wear = _trial.Wear };
         try
@@ -283,8 +319,8 @@ internal sealed partial class StudioWindow
                 CheckSegment(next, Thigh);
                 CheckSegment(next, Calf);
             }
-            _scene.ShowShape(preview ?? next, Pack.Parts, Player, _store.CurrentBody);
-            _editor.EditActor(next, gesture);
+            _scene.ShowShape(preview ?? next, Pack.Parts, Player, Store.CurrentBody);
+            Editor.EditActor(next, gesture);
         }
         catch (Exception ex) when (ex is InvalidDataException or ArgumentException or InvalidOperationException or OverflowException)
         {

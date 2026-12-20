@@ -33,7 +33,7 @@ internal sealed partial class StudioWindow
         }
         Change(() =>
         {
-            _editor.EditClip(ClipSampler.SetKey(clip, channel, Player.Milliseconds, Math.Round(value, 4)));
+            Editor.EditClip(ClipSampler.SetKey(clip, channel, Player.Milliseconds, Math.Round(value, 4)));
             Player.Preview.Remove(channel);
         });
     }
@@ -59,11 +59,11 @@ internal sealed partial class StudioWindow
                 else Notice("权重范围 0 至 1", true);
             })), Row(time, ActionButton("移动到", () => Change(() => Move(clip, int.Parse(time.Text ?? "")))),
                 ActionButton("删除当前", () => Change(() => Move(clip, null)))),
-            Row(length, ActionButton("修改时长", () => Change(() => _editor.EditClip(ClipSampler.Resize(clip, int.Parse(length.Text ?? "")))))),
+            Row(length, ActionButton("修改时长", () => Change(() => Editor.EditClip(ClipSampler.Resize(clip, int.Parse(length.Text ?? "")))))),
             Row(id, ActionButton("复制片段", () => Change(() =>
             {
                 var copy = clip with { Id = id.Text?.Trim() ?? "", Name = null };
-                _editor.Edit(Pack with { Clips = [.. Pack.Clips, copy] });
+                Editor.Edit(Pack with { Clips = [.. Pack.Clips, copy] });
                 Player.Seek(copy, 0);
                 _selected = copy.Id;
             }))));
@@ -74,7 +74,7 @@ internal sealed partial class StudioWindow
     {
         if (Player.Current != clip || Player.Running) throw new InvalidDataException("请先定格到中间关键点");
         var changed = ClipSampler.MoveKey(clip, _track, Player.Milliseconds, target);
-        _editor.EditClip(changed);
+        Editor.EditClip(changed);
         if (target != null) Player.Seek(changed, target.Value);
     }
 }

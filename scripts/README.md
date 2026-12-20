@@ -136,3 +136,9 @@ dotnet run --project Netor.Sayinput.Cli -c Debug --no-build -- --replay-wav ..\.
 Windows 下从仓库根运行 `./scripts/preview-dreamstudio-body.ps1`，用现有 DreamStudio Release EXE 打开绛雪自然体型。预设在 `res/DreamStudio/JiangxueNatural/`，预览工作区在 `.tmp/DreamStudio/body13/JiangxueNatural/`，只补缺失文件；重要编辑请另存，不要只保留在 `.tmp`。不构建、不覆盖程序旁的 `data/`。
 
 使用 `./scripts/preview-dreamstudio-body.ps1 -Review` 打开已保存的体型精修对照图目录，不依赖构建。无开关时仍启动磁盘上的 Release；若人物源码比 DLL 新，脚本会提醒可能看不到本轮改动。
+
+## `preview-dreamstudio-mesh.ps1`
+
+在仓库根运行 `./scripts/preview-dreamstudio-mesh.ps1`。默认只找 `.tmp/DreamStudio/mesh-review/result/` 中已有的 `02-Hairless.obj`、`01-NoOrnament.obj`、`00-Original.obj`，按此顺序打开；也可用 `-Path` 传入 1–8 个本机 OBJ 路径。使用已有 Release，不构建、不写角色工作区。文件只在本机；临时目录清理前请另存原件和清理版。
+
+`-Workbench` 进入模型调参窗口，可显式另存及载入 `.shape.json` 参数预设，不写回原模型；`-Workbench -ReadOnly` 只看静态场景。两种已在 Windows x64 Release 验证。只接收一个本机 OBJ，未给 `-Path` 时优先取 Release 程序旁 `models/02-Hairless.obj`，没有时再取上述临时目录的同名文件，不自动换成其他版本。不带 `-Workbench` 仍打开原独立检查窗口。脚本不自动构建；新版入口源码比 DLL 更新时会拒绝启动工作台，避免旧程序忽略开关进入编辑模式。

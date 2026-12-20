@@ -106,7 +106,62 @@ internal sealed partial class StudioWindow
         _workspace.MaxLines = 1;
         _workspace.TextWrapping = TextWrapping.NoWrap;
         _workspace.TextTrimming = TextTrimming.CharacterEllipsis;
-        // 左组：保存、恢复素模、重载、恢复内置包；右组：撤销、重做、收起。全部为扁平图标按钮。
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = IsShapeMesh ? 0 : 2 };
+        left.Children.Add(CameraMenu());
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = IsShapeMesh ? 0 : 2 };
+        if (IsReference)
+        {
+            left.Children.Add(FlatTool("重读参考网格 (Ctrl+R)", Arc.ArcIcons.RefreshCw, ReloadReference));
+            if (IsShapeMesh)
+            {
+                _openPreset = FlatTool("载入预设", Arc.ArcIcons.FolderOpen, LoadShapeCommand);
+                _savePreset = FlatTool("另存预设", Arc.ArcIcons.Download, SaveShapeCommand);
+                _shapeDirtyDot = new Border
+                {
+                    Width = 7, Height = 7, CornerRadius = new CornerRadius(4),
+                    Background = Teal, HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 2, 0),
+                    IsVisible = false, IsHitTestVisible = false
+                };
+                ToolTip.SetTip(_shapeDirtyDot, "有未保存的参数修改");
+                _savePresetHost = new Grid { Width = 36, Height = 36 };
+                _savePresetHost.Children.Add(_savePreset);
+                _savePresetHost.Children.Add(_shapeDirtyDot);
+                ToolTip.SetTip(_openPreset, "载入预设 (Ctrl+O) · 本模型的 .shape.json");
+                ToolTip.SetTip(_savePreset, "另存预设 (Ctrl+Shift+S) · 仅保存参数，不修改模型");
+                left.Children.Add(_openPreset);
+                left.Children.Add(_savePresetHost);
+            }
+        }
+        else
+            AddEditingTools(left);
+        if (IsShapeMesh)
+            AddHistoryTools(right, () => MoveShapeHistory(redo: false), () => MoveShapeHistory(redo: true));
+        else if (!IsReference)
+            AddHistoryTools(right, () => Change(Editor.Undo), () => Change(Editor.Redo));
+        right.Children.Add(FlatTool("收起工作台 (F6)", Arc.ArcIcons.PanelRightClose, Fold));
+        _navigation = CreateNavigation();
+        _navigation.VerticalAlignment = VerticalAlignment.Stretch;
+        _navigation.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _trialBar.IsVisible = false;
+        // 标题区放工作区条与操作按钮；竖向导航移到内容区左侧，与页面并排。
+        var header = Stack(Columns("*,Auto", left, right), _trialBar);
+        header.Margin = new Thickness(8, 6, 8, 0);
+        header.Spacing = 6;
+        return header;
+    }
+
+    private void AddHistoryTools(StackPanel right, Action undo, Action redo)
+    {
+        _undo = FlatTool("撤销 (Ctrl+Z)", Arc.ArcIcons.Undo2, undo);
+        _redo = FlatTool("重做 (Ctrl+Y)", Arc.ArcIcons.Redo2, redo);
+        right.Children.Add(_undo);
+        right.Children.Add(_redo);
+    }
+
+    private void AddEditingTools(StackPanel left)
+    {
+        // 仅工作包模式提供保存、恢复素模、重载、恢复内置包与试穿。
         var save = FlatTool("保存 (Ctrl+S)", Arc.ArcIcons.Download, SaveCommand);
         _dirtyDot.Width = _dirtyDot.Height = 7;
         _dirtyDot.CornerRadius = new CornerRadius(4);
@@ -123,31 +178,25 @@ internal sealed partial class StudioWindow
         ToolTip.SetTip(reset, "清空本角色的全部穿戴和试穿，保留体型、动画和视角");
         var reload = FlatTool("重载工作包 (Ctrl+R)", Arc.ArcIcons.RefreshCw, ReloadCommand);
         var defaults = FlatTool("恢复内置包", Arc.ArcIcons.RotateCcw, DefaultsCommand);
-        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        left.Children.Add(CameraMenu());
         left.Children.Add(saveHost);
         left.Children.Add(reset);
         left.Children.Add(reload);
         left.Children.Add(defaults);
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        right.Children.Add(_undo);
-        right.Children.Add(_redo);
-        right.Children.Add(FlatTool("收起工作台 (F6)", Arc.ArcIcons.PanelRightClose, Fold));
-        _navigation = CreateNavigation();
-        _navigation.VerticalAlignment = VerticalAlignment.Stretch;
-        _navigation.HorizontalAlignment = HorizontalAlignment.Stretch;
         _trialName.Foreground = Teal;
         _trialName.MaxLines = 1;
         _trialName.TextTrimming = TextTrimming.CharacterEllipsis;
         _trialBar.Child = Columns("*,Auto,Auto", _trialName,
             FlatTool("确认穿戴", Arc.ArcIcons.Check, ConfirmTrial),
             FlatTool("取消试穿", Arc.ArcIcons.X, CancelTrial));
-        _trialBar.IsVisible = false;
-        // 标题区放工作区条与操作按钮；竖向导航移到内容区左侧，与页面并排。
-        var header = Stack(Columns("*,Auto", left, right), _trialBar);
-        header.Margin = new Thickness(8, 6, 8, 0);
-        header.Spacing = 6;
-        return header;
+    }
+
+    private Arc.Button? _openPreset, _savePreset;
+    private Border? _shapeDirtyDot;
+    private Grid? _savePresetHost;
+
+    private void UpdateShapeDirtyIndicator()
+    {
+        if (_shapeDirtyDot is not null) _shapeDirtyDot.IsVisible = IsShapeMesh && _shapePresetState.Dirty;
     }
 
     private StackPanel Footer()
@@ -160,6 +209,18 @@ internal sealed partial class StudioWindow
         _renderer.Foreground = Error;
         _clock.IsVisible = false;
         var footer = Stack(_renderer);
+        if (IsReference)
+        {
+            _message.MaxLines = 3;
+            _message.TextTrimming = TextTrimming.CharacterEllipsis;
+            footer.Children.Add(_message);
+        }
+        else
+        {
+            var openMesh = ActionButton("打开 OBJ 调参", OpenMeshCommand);
+            ToolTip.SetTip(openMesh, "Ctrl+Shift+O · 在独立窗口调参，保留当前工作区");
+            footer.Children.Add(openMesh);
+        }
         footer.Spacing = 4;
         footer.Margin = new Thickness(8, 0, 8, 6);
         return footer;
@@ -168,11 +229,12 @@ internal sealed partial class StudioWindow
     // 展开 / 收起使用水平位移 + 透明度过渡（缓出），不阻塞 UI 线程。
     private void Fold()
     {
+        if (_panelAnimating || _closing) return;
         EndShapeGesture();
-        if (_panelAnimating) return;
         _panelAnimating = true;
         bool open = !_panelOpen;
         _panelOpen = open;
+        if (IsShapeMesh) UpdateShapeControls();
         _open.IsVisible = false;
         double target = open ? 0 : _panel.Bounds.Width > 0 ? _panel.Bounds.Width : _panelWidth;
         if (!open) _scene.ReservePanel(0);
@@ -214,7 +276,11 @@ internal sealed partial class StudioWindow
         async Task Animate()
         {
             try { await animation.RunAsync(_panel); }
-            catch (Exception ex) { Notice($"面板动效中断：{ex.Message}", true); }
+            catch (Exception ex)
+            {
+                if (!_closing) Notice($"面板动效中断：{ex.Message}", true);
+            }
+            if (_closing) return;
             _panelAnimating = false;
             if (open)
             {
@@ -236,7 +302,24 @@ internal sealed partial class StudioWindow
 
     private void DrawPage()
     {
+        if (IsShapeMesh)
+        {
+            // 旧滑块失焦和延迟回调不能再写回重建后的页面。
+            CancelBodyPreview();
+            _shape = null;
+        }
         _page.Children.Clear();
+        if (IsReference)
+        {
+            if (IsShapeMesh && _tab is 0 or 1)
+            {
+                if (_tab == 0) ModelPage();
+                else FacePage();
+            }
+            else if (!IsShapeMesh || _tab == SceneTab) ScenePage();
+            if (IsShapeMesh) UpdateShapeControls();
+            return;
+        }
         _sample = null;
         _weight = null;
         _targetTime = null;
@@ -248,24 +331,24 @@ internal sealed partial class StudioWindow
             case 3: HairPage(); break;
             case 9: OutfitPage(); break;
             case 10: AnimationPage(); break;
-            case 11: ScenePage(); break;
+            case SceneTab: ScenePage(); break;
             default: WardrobePage(); break;
         }
     }
 
     private void Refresh(bool rebuild = true)
     {
-        _scene.Show(_trial ?? Actor, Pack.Parts, Player, _store.CurrentBody);
+        _scene.Show(_trial ?? Actor, Pack.Parts, Player, Store.CurrentBody);
         if (rebuild) DrawPage();
-        _undo.IsEnabled = _editor.CanUndo;
-        _redo.IsEnabled = _editor.CanRedo;
-        _workspace.Text = $"工作区：{_store.DisplayName}";
-        ToolTip.SetTip(_workspace, _store.Folder);
+        if (_undo is not null) _undo.IsEnabled = Editor.CanUndo;
+        if (_redo is not null) _redo.IsEnabled = Editor.CanRedo;
+        _workspace.Text = $"工作区：{Store.DisplayName}";
+        ToolTip.SetTip(_workspace, Store.Folder);
         string wear = Actor.Wear.Length == 0 ? "素模" : $"穿戴 {Actor.Wear.Length} 件";
-        _source.Text = (_editor.Dirty ? "未保存 · " : "") + $"{Actor.Name} · {wear} · {_origin}";
+        _source.Text = (Editor.Dirty ? "未保存 · " : "") + $"{Actor.Name} · {wear} · {_origin}";
         _trialBar.IsVisible = _trial is not null;
-        _dirtyDot.IsVisible = _editor.Dirty;
-        ToolTip.SetTip(_source, _store.FileName);
+        _dirtyDot.IsVisible = Editor.Dirty;
+        ToolTip.SetTip(_source, Store.FileName);
         UpdateClock();
     }
 

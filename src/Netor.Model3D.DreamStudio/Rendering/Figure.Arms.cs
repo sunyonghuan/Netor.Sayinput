@@ -35,11 +35,13 @@ internal sealed partial class Figure
         return new(shoulder, elbow, wrist);
     }
 
-    private void UpperArm(FigureSurface surface, int side, int[] socket, uint tint, float ease)
+    private void UpperArm(FigureSurface surface, int side, int[][] rows, uint tint, float ease)
     {
         var arm = _arms[side];
         var origin = arm.Shoulder.Rest;
+        int[] socket = Socket(rows, ChestOpening, side);
         int[] above = socket;
+        int capStart = surface.Count;
         float round = Math.Clamp(_body.Sculpt.ShoulderRoundness, 0f, 2f);
         // 上臂外侧的收宽和下落量逐环变化，内侧仍贴合腋窝。袖山与皮肤使用相同基面。
         ReadOnlySpan<(float X, float Y, float Radius, float Slope, float Depth, float Weight, float Round,
@@ -81,6 +83,7 @@ internal sealed partial class Figure
             surface.Join(loop, above, side < 0);
             above = loop;
         }
+        FairShoulder(surface, rows, socket, capStart, side);
         float length = _rig.UpperArm, widthScale = Size("upperArmWidth");
         foreach (var row in new Section[]
         {

@@ -20,4 +20,12 @@
     <EmbeddedResource Include="Storage/default.json" LogicalName="default.json" />
     <InternalsVisibleTo Include="Netor.Model3D.DreamStudio.Tests" />
   </ItemGroup>
+  <!-- 本机开发副本：不声明为 Content，不参与 publish 或项目引用传递。 -->
+  <Target Name="InstallLocalShapeMesh" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_LocalShapeMesh>$(MSBuildProjectDirectory)/../../models/DreamStudio/02-Hairless.obj</_LocalShapeMesh>
+    </PropertyGroup>
+    <Copy SourceFiles="$(_LocalShapeMesh)" DestinationFolder="$(TargetDir)models"
+          Condition="Exists('$(_LocalShapeMesh)') and !Exists('$(TargetDir)models/02-Hairless.obj')" />
+  </Target>
 </Project>

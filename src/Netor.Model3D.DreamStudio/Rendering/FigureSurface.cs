@@ -93,28 +93,51 @@ internal sealed class FigureSurface
     {
         if (rings < 3) return;
         for (int pass = 0; pass < passes; pass++)
+        for (int column = 0; column < sides; column++)
+            FairColumn(start + column, sides, rings, strength, depthOnly);
+    }
+
+    internal void FairColumn(int index, int sides, int rings, float strength, bool depthOnly)
+    {
+        var previous = _points[index];
+        for (int row = 1; row < rings - 1; row++)
         {
-            for (int column = 0; column < sides; column++)
+            index += sides;
+            var current = _points[index];
+            var next = _points[index + sides];
+            float span = next.Y - previous.Y;
+            float t = Abs(span) > 1e-6f ? (current.Y - previous.Y) / span : 0f;
+            if (t is > 0 and < 1)
             {
-                int index = start + column;
-                var previous = _points[index];
-                for (int row = 1; row < rings - 1; row++)
-                {
-                    index += sides;
-                    var current = _points[index];
-                    var next = _points[index + sides];
-                    float span = next.Y - previous.Y;
-                    float t = Abs(span) > 1e-6f ? (current.Y - previous.Y) / span : 0f;
-                    if (t is > 0 and < 1)
-                    {
-                        var adjusted = Vector3.Lerp(current, Vector3.Lerp(previous, next, t), strength);
-                        adjusted.Y = current.Y;
-                        if (depthOnly) adjusted.X = current.X;
-                        _points[index] = adjusted;
-                    }
-                    previous = current;
-                }
+                var adjusted = Vector3.Lerp(current, Vector3.Lerp(previous, next, t), strength);
+                adjusted.Y = current.Y;
+                if (depthOnly) adjusted.X = current.X;
+                _points[index] = adjusted;
             }
+            previous = current;
+        }
+    }
+
+    internal readonly record struct Stencil(int Index, float Weight, int A, int B, int C, int D, int Extra = -1);
+
+    // 先算整片，再统一写回，左右侧和遍历次序不应改变松弛结果。
+    internal void Relax(ReadOnlySpan<Stencil> patch, float strength, float limit, int passes)
+    {
+        var next = new Vector3[patch.Length];
+        for (int pass = 0; pass < passes; pass++)
+        {
+            for (int i = 0; i < patch.Length; i++)
+            {
+                var s = patch[i];
+                var sum = _points[s.A] + _points[s.B] + _points[s.C] + _points[s.D];
+                var center = s.Extra < 0 ? sum * .25f : (sum + _points[s.Extra]) * .2f;
+                var current = _points[s.Index];
+                var delta = (center - current) * (strength * s.Weight);
+                float length = delta.Length();
+                if (length > limit) delta *= limit / length;
+                next[i] = current + delta;
+            }
+            for (int i = 0; i < patch.Length; i++) _points[patch[i].Index] = next[i];
         }
     }
 

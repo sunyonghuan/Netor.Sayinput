@@ -25,8 +25,33 @@ internal sealed class Program : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new StudioWindow(ResolveInitialFolder(desktop.Args));
+        {
+            if (ResolveShapeLaunch(desktop.Args, AppContext.BaseDirectory) is { } shapePath)
+                desktop.MainWindow = StudioWindow.OpenShapeMesh(shapePath);
+            else if (ResolveStudioMesh(desktop.Args) is { } path)
+                desktop.MainWindow = StudioWindow.OpenReference(path);
+            else if (desktop.Args is ["--mesh", .. var paths])
+                desktop.MainWindow = new ReferenceMeshWindow(paths);
+            else
+                desktop.MainWindow = new StudioWindow(ResolveInitialFolder(desktop.Args));
+        }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    // 无参始终进入调参模式，缺失或损坏由异步加载提示，不能误打开旧工作包。
+    internal static string? ResolveShapeLaunch(string[]? args, string baseDirectory) =>
+        args is null or [] ? Path.Combine(baseDirectory, "models", "02-Hairless.obj") : ResolveShapeMesh(args);
+
+    // null 表示未请求；显式请求但参数错误留在对应预览入口，不能误打开工作包。
+    internal static string? ResolveStudioMesh(string[]? args) => ResolveMeshPath(args, "--studio-mesh");
+    internal static string? ResolveShapeMesh(string[]? args) => ResolveMeshPath(args, "--shape-mesh");
+
+    private static string? ResolveMeshPath(string[]? args, string option)
+    {
+        if (args is null || !args.Contains(option, StringComparer.OrdinalIgnoreCase)) return null;
+        return args is [var flag, var path] && flag.Equals(option, StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(path) && !path.StartsWith("--", StringComparison.Ordinal)
+            ? path : string.Empty;
     }
 
     private static string? ResolveInitialFolder(string[]? args)

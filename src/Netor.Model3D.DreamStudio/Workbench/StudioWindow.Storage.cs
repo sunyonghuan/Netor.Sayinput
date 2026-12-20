@@ -10,7 +10,7 @@ namespace Netor.Model3D.DreamStudio.Workbench;
 
 internal sealed partial class StudioWindow
 {
-    private string CurrentExternalLabel => $"{_store.DisplayName}/studio.json";
+    private string CurrentExternalLabel => $"{Store.DisplayName}/studio.json";
     private static bool DataError(Exception ex) => ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException;
 
     private StudioSession LoadStartup(bool customFolder)
@@ -19,7 +19,7 @@ internal sealed partial class StudioWindow
         {
             try
             {
-                _store.EnsureDefaultWorkspaceSeeded();
+                Store.EnsureDefaultWorkspaceSeeded();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -33,7 +33,7 @@ internal sealed partial class StudioWindow
 
         try
         {
-            var decoded = _store.Read();
+            var decoded = Store.Read();
             var session = new StudioSession(decoded.Package);
             _origin = CurrentExternalLabel;
             RememberSource(decoded);
@@ -62,14 +62,14 @@ internal sealed partial class StudioWindow
 
     private void RememberSource(PackageCodec.Decoded decoded)
     {
-        _scene.ReloadTextures(_store.TexturesFolder);
+        _scene.ReloadTextures(Store.TexturesFolder);
         _sourceVersion = decoded.SourceVersion;
         _sourceDiscarded = decoded.Discarded;
     }
 
     private void NotifyCatalogWarnings()
     {
-        var warnings = _store.LastWarnings;
+        var warnings = Store.LastWarnings;
         if (warnings.Count == 0)
             return;
         string summary = warnings.Count == 1
@@ -109,8 +109,8 @@ internal sealed partial class StudioWindow
         _modal = true;
         try
         {
-            IStorageFolder? start = Directory.Exists(_store.Folder)
-                ? await StorageProvider.TryGetFolderFromPathAsync(_store.Folder)
+            IStorageFolder? start = Directory.Exists(Store.Folder)
+                ? await StorageProvider.TryGetFolderFromPathAsync(Store.Folder)
                 : null;
             picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
@@ -139,19 +139,19 @@ internal sealed partial class StudioWindow
         }
         try
         {
-            var decoded = _store.SwitchFolder(selectedPath);
-            _editor.Reload(decoded.Package);
+            var decoded = Store.SwitchFolder(selectedPath);
+            Editor.Reload(decoded.Package);
             _selected = null;
             _trial = null;
             _origin = CurrentExternalLabel;
             RememberSource(decoded);
             Refresh();
             if (decoded.Discarded is { Length: > 0 })
-                Notice($"工作包包含多个角色，已保留「{_editor.Actor.Name}」，未载入：{string.Join("、", decoded.Discarded)}", true);
-            else if (_store.LastWarnings.Count > 0)
+                Notice($"工作包包含多个角色，已保留「{Editor.Actor.Name}」，未载入：{string.Join("、", decoded.Discarded)}", true);
+            else if (Store.LastWarnings.Count > 0)
                 NotifyCatalogWarnings();
             else
-                Notice($"已打开工作区：{_store.DisplayName}");
+                Notice($"已打开工作区：{Store.DisplayName}");
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException || DataError(ex))
         {
@@ -165,7 +165,7 @@ internal sealed partial class StudioWindow
     {
         try
         {
-            bool force = _store.NeedsConfirmation();
+            bool force = Store.NeedsConfirmation();
             if (force && await Ask("磁盘包已改变或无法载入。保留备份并覆盖 studio.json？", "备份并保存") != 1) return false;
             if (_sourceVersion < PackageCodec.CurrentSchemaVersion)
             {
@@ -174,8 +174,8 @@ internal sealed partial class StudioWindow
                     ? $"，另外 {_sourceDiscarded.Length} 个角色（{string.Join("、", _sourceDiscarded)}）将不再保留" : "";
                 if (await Ask($"当前文件是旧版格式（v{_sourceVersion}）。保存后将升级为 v{PackageCodec.CurrentSchemaVersion}{others}，旧版程序将无法打开。", "升级并保存") != 1) return false;
             }
-            _store.Save(Pack, force);
-            _editor.MarkSaved();
+            Store.Save(Pack, force);
+            Editor.MarkSaved();
             _origin = CurrentExternalLabel;
             _sourceVersion = PackageCodec.CurrentSchemaVersion;
             _sourceDiscarded = [];
@@ -192,7 +192,7 @@ internal sealed partial class StudioWindow
 
     private async Task<bool> MayDiscard()
     {
-        if (!_editor.Dirty) return true;
+        if (!Editor.Dirty) return true;
         int result = await Ask("还有未保存的修改。是否先保存？", "保存", "放弃");
         return result == 2 || result == 1 && await Save();
     }
@@ -203,15 +203,15 @@ internal sealed partial class StudioWindow
         try
         {
             string? previous = Player.Current?.Id;
-            var decoded = _store.Read();
-            _editor.Reload(decoded.Package);
+            var decoded = Store.Read();
+            Editor.Reload(decoded.Package);
             _origin = CurrentExternalLabel;
             _trial = null;
             RememberSource(decoded);
             Refresh();
             if (decoded.Discarded is { Length: > 0 })
-                Notice($"工作包包含多个角色，已保留「{_editor.Actor.Name}」，未载入：{string.Join("、", decoded.Discarded)}", true);
-            else if (_store.LastWarnings.Count > 0)
+                Notice($"工作包包含多个角色，已保留「{Editor.Actor.Name}」，未载入：{string.Join("、", decoded.Discarded)}", true);
+            else if (Store.LastWarnings.Count > 0)
                 NotifyCatalogWarnings();
             else
                 Notice(previous != null && Player.Current == null ? "原动作不可用，已回待机" : "工作包已重载");
@@ -237,7 +237,7 @@ internal sealed partial class StudioWindow
 
     private async void ClosingWindow(object? sender, WindowClosingEventArgs args)
     {
-        if (_closing || !_editor.Dirty) return;
+        if (_closing || !Editor.Dirty) return;
         args.Cancel = true;
         if (_modal || !await MayDiscard()) return;
         _closing = true;

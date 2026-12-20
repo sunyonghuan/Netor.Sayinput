@@ -9,6 +9,36 @@ namespace Netor.Model3D.DreamStudio.Tests;
 [TestClass]
 public sealed class StudioSessionTests
 {
+    [TestMethod]
+    public void CaptureHistory_RejectedCandidate_RestoresSavedPointAndBothStacks()
+    {
+        var session = new StudioSession(PackageCodec.Defaults());
+        var first = session.Actor;
+        session.EditActor(first.Resize("height", .97));
+        var saved = session.Actor;
+        session.MarkSaved();
+        session.EditActor(saved.Resize("waistWidth", .9));
+        var second = session.Actor;
+        session.EditActor(second.Resize("hipWidth", 1.1));
+        var third = session.Actor;
+        session.Undo();
+        session.Undo();
+        var restore = session.CaptureHistory();
+        session.EditActor(saved.Resize("height", 1.05));
+        session.MarkSaved();
+        restore();
+        Assert.IsFalse(session.Dirty);
+        Assert.AreSame(saved, session.Actor);
+        session.Undo();
+        Assert.AreSame(first, session.Actor);
+        session.Redo();
+        session.Redo();
+        Assert.AreSame(second, session.Actor);
+        session.Redo();
+        Assert.AreSame(third, session.Actor);
+        Assert.IsFalse(session.CanRedo);
+    }
+
     private static StudioSession Paused()
     {
         var editor = new StudioSession(PackageCodec.Defaults());

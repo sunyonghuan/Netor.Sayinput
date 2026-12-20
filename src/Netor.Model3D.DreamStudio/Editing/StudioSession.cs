@@ -44,6 +44,25 @@ internal sealed class StudioSession
 
     public void EndGesture() => _merge = null;
 
+    // 仅供静态参数预览恢复上一帧。快照不可变，复制历史引用，不复制网格或贴图。
+    internal Action CaptureHistory()
+    {
+        var package = Package;
+        var saved = _saved;
+        var undo = _undo.ToArray();
+        var redo = _redo.ToArray();
+        return () =>
+        {
+            EndGesture();
+            _undo.Clear();
+            _undo.AddRange(undo);
+            _redo.Clear();
+            for (int i = redo.Length - 1; i >= 0; i--) _redo.Push(redo[i]);
+            _saved = saved;
+            Apply(package);
+        };
+    }
+
     private void Apply(StudioPackage candidate)
     {
         Package = candidate;

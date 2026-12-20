@@ -96,7 +96,7 @@ internal sealed partial class StudioWindow
             Refresh();
             return;
         }
-        Change(() => _editor.Wear(additions, remove), feedback: feedback);
+        Change(() => Editor.Wear(additions, remove), feedback: feedback);
     }
 
     private void SwapLeft()
@@ -118,7 +118,7 @@ internal sealed partial class StudioWindow
         // 试穿不进历史；已是素模时不制造无变化的撤销记录。
         Change(() =>
         {
-            if (Actor.Wear.Length > 0) _editor.EditActor(Actor with { Wear = [] });
+            if (Actor.Wear.Length > 0) Editor.EditActor(Actor with { Wear = [] });
         }, feedback: "已恢复素模，穿戴与试穿均已清空");
     }
 
@@ -149,7 +149,7 @@ internal sealed partial class StudioWindow
         if (_trial is not { } trial) return;
         Change(() =>
         {
-            if (!Actor.Wear.ToHashSet().SetEquals(trial.Wear)) _editor.EditActor(trial);
+            if (!Actor.Wear.ToHashSet().SetEquals(trial.Wear)) Editor.EditActor(trial);
         }, feedback: "已确认穿戴");
     }
 

@@ -84,12 +84,14 @@ internal sealed class FocusState
         _current = _current with { Zoom = zoom, Center = center };
     }
 
-    internal void Project(WorkbenchCamera camera, Figure? figure, float width, float height, float inset)
+    internal void Project(WorkbenchCamera camera, Figure? figure, float width, float height, float inset,
+        Character? reference = null)
     {
         if (!WorkbenchCamera.ValidViewport(width, height)) return;
         if (_current.Target != FocusTarget.FullBody)
         {
-            var (center, radius) = Measure(figure);
+            var (center, radius) = reference is not null && FaceFocused
+                ? ReferenceFaceShape.FocusSphere(reference) : Measure(figure);
             if (WorkbenchCamera.ValidSphere(center, radius))
             {
                 _current = _current with { Center = center, Radius = radius };
@@ -163,6 +165,7 @@ internal sealed class ScenePresenter : IDisposable
     private readonly DirectionalLight _key = new(ColorF.FromHex(0xFCFCFF), 1.65f) { Position = new(-4, 6, 6) };
     private readonly CoordinateGrid _guides = new();
     private Figure? _figure;
+    private WorkbenchReferenceLayer? _reference;
     private TextureStore? _previewTextures;
     private string? _textureFolder;
     private bool _reloadTextures;
@@ -239,6 +242,56 @@ internal sealed class ScenePresenter : IDisposable
         Project();
     }
 
+    internal event Action<Character?>? ReferenceShapeRolledBack;
+    internal string? ReferenceSourceSha256 => _reference?.SourceSha256;
+
+    internal void ShowReferenceShape(Character actor)
+    {
+        var layer = _reference ?? throw new InvalidOperationException("模型尚未加载。");
+        layer.ShowShape(actor);
+        RenderReference(layer);
+    }
+
+    internal void ShowReference(ReferenceMesh mesh, Character? shape = null, string? sourceSha256 = null)
+    {
+        if (_figure is not null) throw new InvalidOperationException("Cannot replace an editable figure.");
+        if (_reference is null)
+        {
+            _reference = new WorkbenchReferenceLayer(_scene);
+            View.PropertyChanged += ReferenceRendererChanged;
+        }
+        _reference.Show(mesh, shape, sourceSha256);
+        RenderReference(_reference);
+    }
+
+    private void RenderReference(WorkbenchReferenceLayer layer)
+    {
+        try
+        {
+            if (_focus.FaceFocused) Project();
+            else View.RequestRender();
+        }
+        catch
+        {
+            if (layer.Current is { } failed) layer.Rollback(failed);
+            throw;
+        }
+    }
+
+    private void ReferenceRendererChanged(object? sender, Avalonia.AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != Viewport3D.RendererErrorProperty || View.RendererError is null ||
+            _reference?.Current is not { } failed) return;
+
+        // 渲染回调内不能改场景树；旧帧的错误不得撤回新请求或触碰已关闭的视口。
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_reference is not { } layer || View.RendererError is null || !layer.Rollback(failed)) return;
+            ReferenceShapeRolledBack?.Invoke(layer.CurrentShape);
+            Project();
+        });
+    }
+
     public void Show(Character actor, Part[] parts, Playback player, BodyProfile? body = null) =>
         ShowCore(actor, parts, player, body, false);
 
@@ -247,6 +300,7 @@ internal sealed class ScenePresenter : IDisposable
 
     private void ShowCore(Character actor, Part[] parts, Playback player, BodyProfile? body, bool shape)
     {
+        if (_reference is not null) throw new InvalidOperationException("The reference scene is read-only.");
         var slots = Wardrobe.Bind(parts, actor.Wear);
         if (!_reloadTextures && _figure?.TrySleeves(actor, slots, body) == true)
         {
@@ -321,13 +375,16 @@ internal sealed class ScenePresenter : IDisposable
         float width = (float)bounds.Width, height = (float)bounds.Height;
         if (!WorkbenchCamera.ValidViewport(width, height)) return;
         var before = Snapshot;
-        _focus.Project(_camera, _figure, width, height, _inset);
+        _focus.Project(_camera, _figure, width, height, _inset, _reference?.CurrentShape);
         if (requestRender || before != Snapshot) Coordinates.InvalidateVisual();
         if (requestRender) View.RequestRender();
     }
 
     public void Dispose()
     {
+        View.PropertyChanged -= ReferenceRendererChanged;
+        _reference?.Dispose();
+        _reference = null;
         _figure?.Dispose();
         _previewTextures?.Dispose();
         _guides.Dispose();

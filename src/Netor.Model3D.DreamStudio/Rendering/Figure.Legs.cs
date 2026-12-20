@@ -73,6 +73,12 @@ internal sealed partial class Figure
             new(knee + .02f, .159f, .156f, .043f, kneeX - .002f),
             new(knee, .157f, .157f, .039f, kneeX)
         };
+        // 侧面轮廓从臀下逐渐过渡到腿后，不在第二环突然撤掉后侧厚度。
+        ReadOnlySpan<float> posteriorBlend = [.018f, .00954f, .02988f, .036f, .02088f, .00504f];
+        // 浅骨盆保留原余量，避免把腿根推到臀底之后。
+        float rearScale = widthScale * SmoothWeight((hipDepth - .80f) / .20f);
+        // 以髋外缘为锚点，把收束分散到腿根以下几环，避开内弧与膝盖。
+        ReadOnlySpan<float> taper = [0f, .18f, .67f, 1f, .85f, .49f, .16f];
         int thighStart = surface.Count;
         for (int j = 0; j < rows.Length; j++)
         {
@@ -80,10 +86,14 @@ internal sealed partial class Figure
             var row = rows[j].Widen(widthScale, Math.Clamp(Min(t, 1 - t) * 3, 0, 1));
             // 沿骨长的权重只需每环计算一次，内侧衣料余量在上段逐环释放。
             float lateralBulge = .0055f * Soft((t - .61f) / .23f);
+            if (j < taper.Length) lateralBulge -= .042f * widthScale * taper[j];
             float medialBulge = .007f * (Soft((t - .22f) / .10f) + Soft((t - .66f) / .20f));
             float quadriceps = .013f * (Soft((t - .48f) / .24f) + Soft((t - .68f) / .16f));
             float posterior = (j switch { 0 => .029f, 1 => .019f, _ => 0f }) * hipDepth;
+            if (j < posteriorBlend.Length) posterior += posteriorBlend[j] * rearScale;
             float relief = j switch { < 3 => 1f, 3 => .64f, 4 => .33f, _ => 0f };
+            // 后弧转入共用桥前，两个截面的列距差最大；仅在这里补偿深度，不挤占腿间距。
+            float fold = rearScale * (j switch { 0 => .022f, 1 => .01056f, 2 => .00264f, _ => 0f });
             float patella = Kneecap(row.Y - knee);
             var loop = surface.Loop(LegSides, a =>
             {
@@ -94,6 +104,8 @@ internal sealed partial class Figure
                 float front = Max(0, forward), back = Max(0, -forward);
                 p.X += outer * outer * lateralBulge - inner * inner * medialBulge;
                 p.Z += front * front * (quadriceps + patella * front * front) - back * back * posterior;
+                if (fold > 0 && back > 0 && inner > 0)
+                    p.Z -= fold * Soft((inner - .57f) / .25f) * SmoothWeight(back / .65f) * SmoothWeight(inner / .22f);
                 p.X = Max(.004f, p.X + ease * inner * relief);
                 if (j == 0) p.Y -= (.085f + ease) * Pow(inner, 4);
                 if (j == 1) p.Y -= ease * inner;
@@ -104,6 +116,32 @@ internal sealed partial class Figure
             above = loop;
         }
         LowerLeg(surface, side, above, tint, ease, thighStart: thighStart);
+        FairHipJoin(surface, hip, thighStart, side);
+    }
+
+    // 两套截面每侧分别有 48 与 72 个点。只沿外弧的同号列跨环修形，盆底共用桥和腿内侧固定。
+    private static void FairHipJoin(FigureSurface surface, int[] hip, int thighStart, int side)
+    {
+        const int half = TrunkSides / 2;
+        ReadOnlySpan<float> weights = [.10f, .35f, .75f, 1f, .90f, .50f, .18f];
+        const int start = TrunkSides / 4 - 4;
+        Span<FigureSurface.Stencil> patch = stackalloc FigureSurface.Stencil[(half - start) * weights.Length];
+        int index = 0;
+        // Pelvis 的躯干各环连续存放；列号始终从前向后，左右共用同一衰减函数。
+        int Point(int row, int column) => row <= 0
+            ? hip[(TrunkSides + column * side) % TrunkSides] - row * TrunkSides
+            : thighStart + (row - 1) * LegSides + column;
+
+        for (int column = start; column < half; column++)
+        {
+            float fade = SmoothWeight((column - start + 1) / 8f) * SmoothWeight((half - column) / 5f);
+            for (int row = -3; row <= 3; row++)
+            {
+                patch[index++] = new(Point(row, column), weights[row + 3] * fade,
+                    Point(row - 1, column), Point(row + 1, column), Point(row, column - 1), Point(row, column + 1));
+            }
+        }
+        surface.Relax(patch, .52f, .009f, 5);
     }
 
     private const int CalfStockingStart = 1, CalfBootStart = 6, CalfShortSockStart = 9, CalfShoeStart = 13;

@@ -144,6 +144,12 @@ internal sealed partial class Figure
         return t * t * (3 - 2 * t);
     }
 
+    private static float SmoothWeight(float value)
+    {
+        float t = Math.Clamp(value, 0f, 1f);
+        return t * t * (3 - 2 * t);
+    }
+
     // 躯干连续塑形（对称双峰自然胸型 + 胸骨微凹 + 圆润臀弧 + 柔顺斜方肌溜肩），作用于人体及贴身衣物同相位，杜绝穿模。
     private Vector3 SculptTrunkPoint(Vector3 point, float y, float angle, float ease)
     {
@@ -160,9 +166,16 @@ internal sealed partial class Figure
         if (cosA > 0f && Abs(bustDy) < 2.8f && bustScale > 0f)
         {
             float peakSin = Math.Clamp(.36f * (.78f + .22f * sculpt.BustSeparation), .22f, .54f);
-            // 侧向仅覆盖双峰区域（不波及腋下与胸廓最外侧），且采用微平顶广义高斯消除尖锥感。
-            float lateral = (absSin - peakSin) / .322f;
-            float vertical = bustDy < 0f ? bustDy * 1.12f : bustDy * .76f; // 上胸平缓斜下，下胸柔和圆润承托
+            // 只在前胸中段修形，腰封、肩孔和腋下边界沿用原来的轮廓。
+            float lower = SmoothWeight((y - _rig.Waist - .06f) / .20f);
+            float upper = SmoothWeight((_rig.Waist + _rig.Torso - .302f - y) / .16f);
+            float blend = lower * upper * SmoothWeight((.82f - absSin) / .24f);
+            // 左右镜像的 |sin| 在胸骨处有尖点。三次补偿让中心零斜率，在带宽边界回到原值、原斜率。
+            const float radius = .21f;
+            float tCenter = Max(0, 1 - absSin / radius);
+            float smoothSin = absSin + blend * (radius / 3) * tCenter * tCenter * tCenter;
+            float lateral = (smoothSin - peakSin) / float.Lerp(.322f, .334f, blend);
+            float vertical = bustDy < 0f ? bustDy * float.Lerp(1.12f, 1.06f, blend) : bustDy * .76f;
             float r2 = lateral * lateral + vertical * vertical;
             // 广义圆顶函数：在峰顶附近平坦圆润（告别尖锥），向四周光滑衰减至 0。
             float dome = Exp(-r2 * (.90f + .10f * r2));
@@ -170,7 +183,8 @@ internal sealed partial class Figure
             float frontFocus = Pow(cosA, .85f);
             float mound = dome * frontFocus;
 
-            float fullness = .077f * bustScale;
+            // 只在同一局部窗口补偿圆滑过渡损失的截面深度，不调整角色的体型倍率。
+            float fullness = float.Lerp(.077f, .081f, blend) * bustScale;
             point.Z += fullness * mound;
             // 轻微自然下缘承托垂感（仅在胸体中下段，让侧面轮廓呈自然水滴圆弧而非上翘锥体）。
             float droop = Exp(-lateral * lateral - Pow((bustDy + .32f) / .85f, 2)) * frontFocus;
@@ -194,6 +208,10 @@ internal sealed partial class Figure
             float vTerm = gluteDy < 0f ? gluteDy * 1.08f : gluteDy * .95f;
             float cheek = Exp(-Pow((absSin - .36f) / .34f, 2) - vTerm * vTerm) * Pow(back, .7f);
             point.Z -= .032f * gluteFull * hipDepth * cheek;
+            // 将后侧弧顶分布在两侧，不在中线叠加。臀下向共用桥和腰线平滑淡出。
+            float haunch = Soft((absSin - .43f) / .24f) * Soft((y - gluteCenterY) / .15f)
+                * SmoothWeight((_rig.Waist - y) / .14f);
+            point.Z -= .008f * gluteFull * hipDepth * haunch * back * SmoothWeight(absSin / .28f);
             // 后正中微微柔凹，避免侧面臀尖成单点棱。
             float cleft = Exp(-Pow(sinA / .13f, 2) - Pow(vTerm / 1.05f, 2)) * back;
             point.Z += .010f * Math.Clamp(gluteFull, 0f, 1.8f) * cleft * garmentSoft;
@@ -292,8 +310,17 @@ internal sealed partial class Figure
         // 只修整胸廓完整环，保留领口、腋孔及腰封边界。
         const int firstRib = 2;
         if (hem == 0)
+        {
             surface.FairRings(rows[firstRib][0], TrunkSides, opening - firstRib + 1, .28f, depthOnly: true, passes: 2);
-        foreach (int side in Sides) UpperArm(surface, side, Socket(rows, opening, side), tint, ease);
+            // 末次只修整前胸纵向折线，权重在腋前淡出，不改变背部、肩孔与腰封。
+            for (int i = -14; i <= 14; i++)
+            {
+                int column = (i + TrunkSides) % TrunkSides;
+                float weight = SmoothWeight((15 - Math.Abs(i)) / 6f);
+                surface.FairColumn(rows[firstRib][column], TrunkSides, opening - firstRib + 1, .22f * weight, depthOnly: true);
+            }
+        }
+        foreach (int side in Sides) UpperArm(surface, side, rows, tint, ease);
         if (tint != Plain) return;
 
         int[] neck = rows[^1];

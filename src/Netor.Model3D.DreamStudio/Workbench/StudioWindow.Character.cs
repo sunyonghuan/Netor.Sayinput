@@ -16,8 +16,11 @@ internal sealed partial class StudioWindow
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
-        Item("整脸近景", () => _scene.FocusFace(true));
-        Item("恢复聚焦前的全身视角", () => _scene.FocusFace(false));
+        if (!IsReference || IsShapeMesh)
+        {
+            Item("整脸近景", () => _scene.FocusFace(true));
+            Item("恢复聚焦前的全身视角", () => _scene.FocusFace(false));
+        }
         Item("回全身", _scene.Reset);
         Item("正面", () => _scene.Angle(0));
         Item("侧面", () => _scene.Angle(MathF.PI / 2));

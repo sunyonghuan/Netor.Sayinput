@@ -44,6 +44,9 @@ internal sealed class WorkbenchCamera() : PerspectiveCamera(30, 1, .1f, 90)
         Fit(width, height, inset, yaw, pitch, ClampZoom(zoom, local: true), center, span, span);
     }
 
+    internal void FrameReference(float width, float height, float yaw, float pitch, float zoom, Vector3 target) =>
+        Fit(width, height, 0, yaw, pitch, zoom, target, 6.5f, 6.5f);
+
     private void Fit(float width, float height, float inset, float yaw, float pitch, float zoom,
         Vector3 target, float minWidth, float minHeight)
     {

@@ -561,6 +561,51 @@ public sealed class FigureDetailTests
     }
 
     [TestMethod]
+    [DataRow(1.0, 1.0)]
+    [DataRow(1.09, .965)]
+    [DataRow(.80, 1.0)]
+    public void HipJoin_BackArcAvoidsAContinuousHardBand(double depth, double thigh)
+    {
+        var actor = _pack.Character.Resize("hipDepth", depth).Resize("thighWidth", thigh)
+            with { Wear = ["trousers"] };
+        using var figure = Build(actor);
+
+        // 同一拓扑的第一腿环。逐边检查后侧外弧，避免只量极值点漏掉中间的横向折面。
+        Check(MeshOf(figure, "body").Geometry, 1271, 4080);
+        Check(MeshOf(figure, "lower.body").Geometry, 1271, 2927);
+
+        static void Check(BufferGeometry mesh, int left, int right)
+        {
+            var points = mesh.GetAttribute(BufferGeometry.Position)!;
+            var normals = new Dictionary<(int, int), Vector3>();
+            for (int i = 0; i < mesh.IndexCount; i += 3)
+            {
+                int a = mesh.GetIndex(i), b = mesh.GetIndex(i + 1), c = mesh.GetIndex(i + 2);
+                var origin = points.GetVector3(a);
+                var n = Vector3.Normalize(Vector3.Cross(points.GetVector3(b) - origin, points.GetVector3(c) - origin));
+                Add(a, b, n);
+                Add(b, c, n);
+                Add(c, a, n);
+            }
+
+            void Add(int from, int to, Vector3 normal)
+            {
+                int column = Math.Min(from, to);
+                if (Math.Abs(from - to) != 1) return;
+                if (column - left is >= 24 and < 44 || column - right is >= 24 and < 44)
+                    normals.Add((from, to), normal);
+            }
+
+            foreach (int start in new[] { left, right })
+            for (int i = start + 24; i < start + 44; i++)
+            {
+                float dot = Vector3.Dot(normals[(i, i + 1)], normals[(i + 1, i)]);
+                Assert.IsTrue(dot > MathF.Cos(25 * MathF.PI / 180), $"Posterior edge {i}: dot={dot}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void PelvisToThighPosteriorContour_TransitionsSmoothlyWithoutHorizontalNotchOrBackSpike()
     {
         var profiles = new (string Label, Character Actor, BodyProfile? Profile)[]
@@ -718,6 +763,120 @@ public sealed class FigureDetailTests
         CollectionAssert.AreEqual(MeshOf(baseline, "face").Geometry.GetAttribute(BufferGeometry.Position)!.FloatData,
             MeshOf(figure, "face").Geometry.GetAttribute(BufferGeometry.Position)!.FloatData);
         Assert.AreEqual(0f, Enumerable.Range(0, points.Count).Min(i => points.GetVector3(i).Y), 1e-6f);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ShoulderSocket_UpperFrontAndBackStaySmoothDuringMotion(bool natural)
+    {
+        var profile = BodyProfile.Defaults();
+        var actor = _pack.Character with { Wear = ["sea-top"] };
+        if (natural)
+        {
+            profile = profile with
+            {
+                Proportions = profile.Proportions with { Shoulder = .544f, ShoulderDrop = .19f },
+                Sculpt = profile.Sculpt with { ShoulderRoundness = 1.23f }
+            };
+            actor = actor.Resize("shoulderSlope", 1.18).Resize("chestDepth", 1.12);
+        }
+        using var figure = Build(actor, profile);
+        var player = new Playback();
+
+        foreach (var (wave, bow) in new[] { (0f, 0f), (.5f, 0f), (1f, 0f), (0f, 1f) })
+        {
+            player.Preview["wave"] = wave;
+            player.Preview["bow"] = bow;
+            figure.Pose(player);
+            Check(MeshOf(figure, "body").Geometry, 9047, 11410);
+            Check(MeshOf(figure, "upper.body").Geometry, 2254, 2686);
+        }
+
+        // 固定拓扑下，由相邻两个上臂顶点共同连接的躯干点还原肩孔，不依赖形变后的空间位置。
+        static void Check(BufferGeometry geometry, int negative, int positive)
+        {
+            const int sides = 48;
+            var p = geometry.GetAttribute(BufferGeometry.Position)!;
+            var faces = new Dictionary<(int, int), Vector3>();
+            var socket = new Dictionary<int, int>();
+            for (int i = 0; i < geometry.IndexCount; i += 3)
+            {
+                int a = geometry.GetIndex(i), b = geometry.GetIndex(i + 1), c = geometry.GetIndex(i + 2);
+                if (Math.Min(a, Math.Min(b, c)) >= negative) continue;
+                Vector3 n = Vector3.Normalize(Vector3.Cross(p.GetVector3(b) - p.GetVector3(a),
+                    p.GetVector3(c) - p.GetVector3(a)));
+                faces[(a, b)] = faces[(b, c)] = faces[(c, a)] = n;
+                // 两侧 Join 绕序相反，接缝三角形的躯干顶点分别为 a 和 c。
+                if (a >= positive && a < positive + sides && b >= positive && c < negative) socket[a] = c;
+                if (a < negative && b >= negative && b < negative + sides && c >= negative) socket[b] = a;
+            }
+            foreach (int start in new[] { negative, positive })
+            for (int i = start; i < start + sides / 2; i++)
+            {
+                int x = socket[i], y = socket[i + 1];
+                float cosine = Vector3.Dot(faces[(x, y)], faces[(y, x)]);
+                Assert.IsTrue(cosine > .7071f, $"Shoulder edge {x}-{y}: cosine {cosine}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ChestCenter_SoftensMirrorSeamWithoutFlatteningTheProfile(bool natural)
+    {
+        var profile = BodyProfile.Defaults();
+        var actor = _pack.Character with { Wear = ["sea-top"] };
+        if (natural)
+        {
+            profile = profile with
+            {
+                Proportions = profile.Proportions with { Shoulder = .544f },
+                Sculpt = profile.Sculpt with { BustFullness = 1.48f, BustSeparation = 1.76f, BustHeight = .16f }
+            };
+            actor = actor.Resize("chestWidth", 1.1).Resize("chestDepth", 1.12);
+        }
+        using var figure = Build(actor, profile);
+        var rig = new CharacterRig(actor, profile);
+        float height = rig.Waist + rig.Torso * .53f;
+
+        foreach (string name in new[] { "body", "upper.body" })
+        {
+            var mesh = MeshOf(figure, name).Geometry;
+            float center = DepthBounds(mesh, 0, height).Front;
+            float left = DepthBounds(mesh, -.02f, height).Front;
+            float right = DepthBounds(mesh, .02f, height).Front;
+            float peak = DepthBounds(mesh, .14f, height).Front;
+
+            // 小范围对称割线的夹角须低于 35°，不能用整片削平来满足。
+            float turn = MathF.Atan((left - center) / .02f) + MathF.Atan((right - center) / .02f);
+            Assert.IsTrue(turn > 0 && turn < 35 * MathF.PI / 180, $"{name}: center turn {turn} rad");
+            Assert.IsTrue(peak - center > .01f, $"{name}: missing relief {peak - center}");
+        }
+    }
+
+    [TestMethod]
+    public void ChestClothing_ClearsTheMidlineAndBothSidesWhenBowing()
+    {
+        var actor = _pack.Character.Resize("chestDepth", 1.12) with { Wear = ["sea-top"] };
+        using var figure = Build(actor);
+        var player = new Playback();
+        var body = MeshOf(figure, "body").Geometry;
+        var shirt = MeshOf(figure, "upper.body").Geometry;
+
+        foreach (float bow in new[] { 0f, .5f, 1f })
+        {
+            player.Preview["bow"] = bow;
+            figure.Pose(player);
+            foreach (float x in new[] { -.25f, -.14f, 0, .14f, .25f })
+            foreach (float y in new[] { 3.72f, 3.88f, 4f })
+            {
+                float skin = DepthBounds(body, x, y).Front;
+                float cloth = DepthBounds(shirt, x, y).Front;
+                Assert.IsTrue(float.IsFinite(skin) && cloth > skin, $"Chest at {x},{y}, bow={bow}: {skin}, {cloth}");
+            }
+        }
     }
 
     [TestMethod]

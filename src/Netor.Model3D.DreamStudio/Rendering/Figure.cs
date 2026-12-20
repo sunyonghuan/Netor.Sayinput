@@ -11,7 +11,9 @@ internal sealed partial class Figure : IDisposable
 {
     private const uint Gold = 0xE4AE5E, Snow = 0xFFF4DB;
     private static readonly int[] Sides = [-1, 1];
-    private readonly PhongMaterial _plaster = new()
+    private readonly PhongMaterial _plaster = CreatePlaster();
+
+    internal static PhongMaterial CreatePlaster() => new()
     {
         Color = ColorF.FromHex(0xC4C4C4), Specular = new(.013f, .013f, .013f), Shininess = 9, Side = Side.Double
     };

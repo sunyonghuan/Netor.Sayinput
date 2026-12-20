@@ -9,6 +9,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Arc = TKCode.Arc;
+using Netor.Model3D.DreamStudio.Model;
 using static Netor.Model3D.DreamStudio.Workbench.PanelKit;
 using static Netor.Model3D.DreamStudio.Workbench.StudioPalette;
 
@@ -22,6 +23,10 @@ internal sealed partial class StudioWindow
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         VerticalScrollBarVisibility = ScrollBarVisibility.Hidden
     };
+
+    private const int SceneTab = 11;
+
+    private bool PageEnabled(int index) => !IsShapeMesh || index is 0 or 1 or SceneTab;
 
     private Control CreateNavigation()
     {
@@ -70,8 +75,14 @@ internal sealed partial class StudioWindow
                 // Selected 是 StudioWindow.Animation 中的 Clip 属性，会遮蔽同名画刷，必须显式限定
                 Setters = { new Setter(TemplatedControl.BackgroundProperty, StudioPalette.Selected) }
             });
-            AutomationProperties.SetName(tab, _titles[i]);
-            ToolTip.SetTip(tab, _titles[i]);
+            string title = _titles[i];
+            if (!PageEnabled(index))
+            {
+                tab.IsEnabled = false;
+                title += "（未绑定）";
+            }
+            AutomationProperties.SetName(tab, title);
+            ToolTip.SetTip(tab, title);
             tab.GotFocus += (_, _) => RevealPage(index);
             _tabs.Items.Add(tab);
         }
@@ -89,7 +100,7 @@ internal sealed partial class StudioWindow
     private static FuncControlTemplate<Arc.TabItem> NavigationTabTemplate(string title) => new((tab, _) =>
     {
         var text = Label(title, 12);
-        text.Foreground = Ink;
+        text.Foreground = tab.IsEnabled ? Ink : Muted;
         text.TextWrapping = TextWrapping.NoWrap;
         text.HorizontalAlignment = HorizontalAlignment.Center;
         text.VerticalAlignment = VerticalAlignment.Center;
@@ -123,11 +134,25 @@ internal sealed partial class StudioWindow
 
     private void SelectPage(int index, bool focus = false)
     {
-        if (index < 0 || index >= _titles.Length) return;
+        if (_closing || index < 0 || index >= _titles.Length) return;
+        if (!PageEnabled(index))
+        {
+            if (_tabs.SelectedIndex != _tab) _tabs.SelectTab(_tab);
+            return;
+        }
         if (_tab != index)
         {
             EndShapeGesture();
             _tab = index;
+            if (IsShapeMesh && _shapeLoaded)
+            {
+                if (index == 1) _scene.FocusFace(true);
+                else if (index == 0) _scene.FocusFace(false);
+            }
+            if (IsShapeMesh && index == 1 && _activeGroup is not (BodyGroup.Contour or BodyGroup.JawEar or
+                    BodyGroup.Eyes or BodyGroup.Nose or BodyGroup.Lips)) _activeGroup = BodyGroup.Contour;
+            if (IsShapeMesh && index == 0 && _activeGroup is not (BodyGroup.Form or BodyGroup.Trunk or BodyGroup.Legs))
+                _activeGroup = BodyGroup.Form;
             DrawPage();
             _scroll.Offset = default;
         }

@@ -1,0 +1,1711 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file: data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+<title>Sayinput · 绛雪 · 正在加载…</title>
+<style>
+:root{--ink:#473433;--tea:#8e6954;--red:#b33d37;--line:#ab81513e;--paper:#fffaf1;--jade:#245b58;--edge:clamp(18px,3.5vw,62px);--bottom:max(20px,env(safe-area-inset-bottom));--base:calc(56px + var(--bottom));--top:0px;color:var(--ink);font:14px/1.45 "Microsoft YaHei UI","PingFang SC",sans-serif}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{isolation:isolate;user-select:none;-webkit-user-select:none}svg{display:block}button{border:0;padding:0;display:inline-flex;justify-content:center;align-items:center;gap:7px;cursor:pointer;color:inherit;font:inherit;white-space:nowrap;background:none;border-radius:999px;transition:background .16s,box-shadow .16s,transform .16s;touch-action:manipulation;-webkit-tap-highlight-color:transparent}button:focus-visible{outline:3px solid #408b86;outline-offset:3px}button:hover{background:#a66b4220}button:active{transform:scale(.95)}button:disabled{opacity:.4;cursor:default}
+.ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#paper,#stage,#sky{position:absolute;inset:0;overflow:hidden}#paper{background:radial-gradient(ellipse at 88% 8%,#f9e0d29c,transparent 54%),radial-gradient(ellipse at 8% 105%,#c0dbd2b3,transparent 52%),linear-gradient(135deg,#f3ede1,#fcf6e8 50%,#f5e6d7);z-index:-2}
+#sky,#stage{top:var(--top);bottom:var(--base)}#sky{pointer-events:none;z-index:-1;display:grid;place-items:center;overflow:visible}
+.moon{position:absolute;top:46%;left:50%;width:min(77vh,84vw);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:linear-gradient(160deg,#fffef8e6 8%,#fff9e9ab 64%,#fff7df00 97%);border:1px solid #c99f5c69;box-shadow:0 0 90px #fff9e452}
+.moon:before{content:"";position:absolute;inset:-9px;border-radius:50%;border:1px solid #c6995040;clip-path:polygon(0 0,100% 0,100% 79%,0 65%)}
+.etch{position:absolute;inset:-12%;width:124%;height:124%;overflow:visible}
+#stage{touch-action:none;cursor:grab;outline:none}#stage:focus-visible{outline:2px solid #ab815170;outline-offset:-4px}#stage.moving{cursor:grabbing}#stage canvas{display:block;position:absolute;inset:0;width:100%;height:100%}
+#brand{position:absolute;top:max(24px,4vh);left:var(--edge);display:flex;align-items:center;gap:14px;pointer-events:none}h1{margin:0;font:600 34px/1.2 "STKaiti","KaiTi","Songti SC",serif;letter-spacing:.16em}#brand small{display:block;color:#866444;font:11px/1.6 Georgia,serif;letter-spacing:.21em;margin-top:4px}#seal{background:var(--red);border:1px solid #8c2419;box-shadow:inset 0 0 0 2px var(--red),inset 0 0 0 3px #fff2cc9c;padding:6px 4px;color:var(--paper);font:13px/1.28 KaiTi,serif;letter-spacing:.12em;writing-mode:vertical-rl;border-radius:5px 3px 6px 4px;transform:rotate(2deg)}
+.glass{background:#fffdf5e8;border:1px solid #fff;box-shadow:0 6px 26px #76412612,0 1px 4px #4b301019,inset 0 0 0 1px #ccae7e33;border-radius:999px}
+#alpha{position:absolute;top:max(24px,4vh);right:var(--edge);height:38px;padding:0 15px;font-size:13px}#alpha:hover{background:#fff}#alpha[aria-pressed=true]{color:white;background:var(--jade)}
+#dock{position:absolute;bottom:var(--bottom);left:50%;transform:translateX(-50%);padding:6px 10px 6px 6px;display:flex;align-items:center;gap:3px;font-size:13px}#dock button{height:40px;min-width:40px}#dock .divide{height:19px;border-left:1px solid var(--line);margin:0 6px}#greet{padding:0 22px;color:white;background:var(--red);font:600 15px/1.1 "Microsoft YaHei",sans-serif;letter-spacing:.12em;box-shadow:inset 0 1px 1px #ffce9b42}#greet:hover{background:#9b302c}#greet .ico{width:21px;height:21px;stroke-width:1.45}#zoom{font:14px/1.3 Georgia,serif;font-variant-numeric:tabular-nums;min-width:66px;white-space:nowrap;text-align:center}#reset{padding:0 12px}#tip{position:absolute;bottom:calc(var(--bottom) + 17px);right:var(--edge);font-size:12px;color:#795f51;letter-spacing:.05em;display:flex;align-items:center;gap:9px;pointer-events:none}
+#notice{display:none;position:absolute;bottom:var(--bottom);left:50%;transform:translateX(-50%);text-align:center;background:#fff9ebed;color:var(--ink);padding:12px 20px;border-radius:14px;width:max-content;max-width:94vw;box-shadow:0 2px 18px #533c2612}
+#mini{display:none;position:absolute;inset:0;width:100%;height:100%}body:not(.ready) :is(#dock,#tip,#alpha,#actions){display:none}body:not(.ready) #notice{display:block}body:not(.ready) #stage{cursor:default}.fallback #stage{bottom:max(92px,var(--base))}.fallback #mini{display:block}.fallback canvas{display:none!important}
+.clear #paper,.clear #sky{display:none}.clear{background:conic-gradient(#e8e7e4 25%,#faf9f6 0 50%,#e8e7e4 0 75%,#faf9f6 0) 0 0/28px 28px}.clear #brand,.clear #tip{visibility:hidden}
+@media(max-width:930px){#tip{display:none!important}}
+@media(max-width:640px),(max-aspect-ratio:4/5){:root{--top:66px;--bottom:max(16px,env(safe-area-inset-bottom))}#brand,#alpha{top:max(16px,env(safe-area-inset-top))}#brand{gap:9px}h1{font-size:25px}#brand small{font-size:9px;margin:0}#seal{font-size:11px;padding:5px 3px}.moon{width:min(90vw,68vh)}#dock{gap:0;padding-right:6px}#dock button{min-width:36px}#greet{padding:0 15px}#reset{padding:0 9px}#dock .divide{margin:0 4px}#notice{font-size:12px}}
+@media(max-height:540px){:root{--top:0px;--bottom:8px;--base:56px}#brand,#alpha{top:12px}#brand{gap:7px}#brand small{display:none}h1{font-size:23px}#seal{font-size:10px}#dock{padding:4px 6px 4px 4px}#dock button{height:34px}}
+@media(max-width:355px){#reset span,#greet svg{display:none}#dock .divide{margin:0 2px}#greet{padding:0 12px}}
+/* 动作栏独占舞台外的空间。窄屏收短动作名，仍保留完整的读屏标签。 */
+#stage,#sky{bottom:calc(var(--base) + 56px)}
+#actions{position:absolute;left:50%;bottom:calc(var(--base) + 4px);transform:translateX(-50%);display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) auto;width:min(620px,calc(100% - 16px));padding:5px;font-size:13px}
+#actions strong{display:none}#actions button{height:38px}#actions [data-move]{gap:0}
+#actions [aria-current=true]{color:var(--red);background:#b33d3717;box-shadow:inset 0 0 0 1px #b33d3733}
+#greet[aria-current=true]{background:#882d29;box-shadow:inset 0 0 0 2px #ffdfa2}
+#idle{color:var(--tea);padding:0 10px;gap:6px}#idle:disabled{opacity:1}#idle:disabled i{display:none}
+#idle i{width:25px;height:14px;border-radius:10px;background:radial-gradient(circle at 7px 50%,white 5px,transparent 5.6px),#a18c7f}
+#idle[aria-checked=true]{color:var(--jade)}#idle[aria-checked=true] i{background:radial-gradient(circle at 18px 50%,white 5px,transparent 5.6px),var(--jade)}
+@media(min-width:761px) and (min-height:541px) and (min-aspect-ratio:6/5){
+  #stage,#sky{bottom:var(--base)}body:not(.fallback) #stage{left:calc(var(--edge) + 126px);right:calc(var(--edge) + 126px)}
+  #actions{top:50%;bottom:auto;left:var(--edge);transform:translateY(-50%);width:112px;grid-template-columns:1fr;gap:2px;padding:10px;border-radius:23px}
+  #actions strong{display:flex;align-items:center;justify-content:center;gap:7px;color:var(--tea);font:600 14px/30px KaiTi,serif;letter-spacing:.12em}
+  #actions strong:before,#actions strong:after{content:"";width:16px;border-top:1px solid var(--line)}
+  #idle{margin-top:6px;border-top:1px solid var(--line);border-radius:0 0 14px 14px}
+  @media(max-height:590px){#actions{gap:0;padding-block:6px}#actions button{height:34px}}
+}
+@media(max-width:540px){#actions{width:min(436px,calc(100% - 12px));padding:5px 3px}#actions [data-move] span{display:none}#idle{padding:0 5px;gap:4px}}
+@media(max-height:540px){#actions{padding-block:3px}#actions button{height:34px}#stage,#sky{bottom:calc(var(--base) + 48px)}}
+@media(max-width:540px) and (max-height:540px){:root{--top:56px}}
+@media(max-width:355px){#actions{grid-template-columns:repeat(4,minmax(0,1fr));border-radius:22px}#stage,#sky{bottom:calc(var(--base) + 94px)}}
+@media(prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
+#gaits{position:absolute;left:16px;bottom:calc(var(--bottom) + 66px);display:flex;flex-direction:column;gap:4px;padding:5px;border:1px solid var(--line);border-radius:20px;background:#fff9edf2;z-index:5}
+#gaits button{font-size:13px;padding:8px 12px;color:#32635e}
+#gaits button[aria-pressed=true]{color:white;background:var(--red)}
+#wardrobe{position:absolute;top:max(24px,4vh);left:50%;transform:translateX(-50%);display:flex;gap:2px;padding:4px;font-size:13px;z-index:6}
+#wardrobe button{height:32px;padding:0 16px;color:var(--tea);letter-spacing:.08em}
+#wardrobe button[aria-selected=true]{color:white;background:var(--red);box-shadow:inset 0 1px 1px #ffce9b42}
+body.outfit-mode #brand,body.outfit-mode #actions,body.outfit-mode #gaits,body.outfit-mode #alpha,body.outfit-mode #greet,body.outfit-mode #dock .divide:first-of-type{display:none!important}
+body.outfit-mode #stage,body.outfit-mode #sky{bottom:var(--base)}
+@media(max-width:640px){#gaits{left:50%;transform:translateX(-50%);flex-direction:row;bottom:calc(var(--bottom) + 56px)}}
+</style>
+</head>
+<body>
+<nav id="gaits" aria-label="步态">
+ <button data-gait="march">原地踏步</button>
+ <button data-gait="stroll">慢步行走</button>
+ <button data-gait="jog">轻快小跑</button>
+</nav>
+<div id="paper" aria-hidden="true"></div>
+<div id="sky" aria-hidden="true"><div class="moon">
+<svg viewBox="0 0 640 640" class="etch" fill="none">
+  <defs>
+    <path id="flake" d="M0 0Q-9-7-5-15Q-2-19 0-15Q7-20 6-10Q6-5 0 0Z" fill="#cf6654"/>
+    <path id="twinkle" d="M0-9Q1-1 6 0Q1 1 0 9Q-1 1-6 0Q-1-1 0-9" fill="#c3924c"/>
+    <g id="cloud" stroke="#bc9050" stroke-linecap="round" stroke-width="1">
+      <path d="M0 0h96c32 0 32-30 9-30s-17 22-3 16c5-1 2-8-2-6m-74 8h40c0-20 23-23 31-16m-36 12H41m77 4h49m-41 5h25M72 6h36"/>
+    </g>
+  </defs>
+  <g opacity=".48"><use href="#cloud" transform="translate(-10 246) scale(.94)"/><use href="#cloud" transform="translate(684 423) scale(-1.2 1.2)"/></g>
+  <g opacity=".65"><use href="#twinkle" x="137" y="150"/><use href="#twinkle" x="491" y="209"/><use href="#twinkle" x="79" y="373"/><use href="#twinkle" x="539" y="461"/></g>
+  <g opacity=".53"><use href="#flake" transform="translate(502 111) rotate(50) scale(.9)"/><use href="#flake" transform="translate(559 138) rotate(105) scale(.53)"/><use href="#flake" transform="translate(94 408) rotate(-67) scale(.82)"/><use href="#flake" transform="translate(163 497) rotate(-112) scale(.52)"/><use href="#flake" transform="translate(588 332) rotate(39) scale(.64)"/><use href="#flake" transform="translate(45 293) rotate(-48) scale(.43)"/></g>
+</svg></div></div>
+<main id="stage" tabindex="0" aria-label="绛雪。拖动或按左右方向键旋转，滚轮、双指或加减键缩放，轻点行礼，按 Home 或 0 复位。">
+<!-- 独立的本地矢量后备，仅在初始化或绘制失败时显示。 -->
+<svg id="mini" viewBox="0 0 400 630" role="img" aria-label="绛雪的静态小像">
+ <defs>
+  <linearGradient id="jade" x2=".3" y2="1"><stop stop-color="#c2ecda"/><stop offset="1" stop-color="#297b77"/></linearGradient>
+  <linearGradient id="ink" x2=".3" y2="1"><stop stop-color="#4a3751"/><stop offset="1" stop-color="#211c31"/></linearGradient>
+  <radialGradient id="blush"><stop stop-color="#f07269" stop-opacity=".65"/><stop offset="1" stop-color="#ff8a72" stop-opacity="0"/></radialGradient>
+  <g id="flower" fill="#db4545" stroke="#ae373c" stroke-width="1.5"><circle r="15" cy="-15"/><circle r="15" cx="15" cy="-4"/><circle r="15" cx="9" cy="14"/><circle r="15" cx="-9" cy="14"/><circle r="15" cx="-15" cy="-4"/><circle r="10" fill="#ffda86"/></g>
+  <g id="half"><path d="M144 204Q50 232 84 339T48 444Q170 434 183 275" fill="url(#ink)"/><ellipse cx="119" cy="82" rx="49" ry="54" fill="url(#ink)"/><path d="M86 110Q121 66 153 66" fill="none" stroke="#e3b367" stroke-width="6"/><path d="M160 490L154 583L184 588L201 496" fill="#fff8ea"/><path d="M188 584Q120 551 134 601Q160 609 189 601Z" fill="#bf4646"/><path d="M178 262Q108 275 38 379Q33 415 91 460Q146 451 181 332Z" fill="url(#jade)" stroke="#fff4db" stroke-width="8"/><path d="M109 365q-29 22-10 39q21-6 31-24" fill="#ffd7c1"/></g>
+  <g id="eye"><ellipse cx="140" cy="219" rx="36" ry="18" fill="url(#blush)"/><path d="M125 189Q150 144 187 188Q153 227 125 189" fill="#fff9f4"/><ellipse cx="157" cy="186" rx="22" ry="23" fill="#462136"/><path d="M139 192q16 9 36 0q-19 28-36 0" fill="#bd6734"/><circle cx="149" cy="177" r="7" fill="white"/><circle cx="167" cy="194" r="3" fill="#ffe3ae"/><path d="M115 165Q126 179 129 172Q158 150 187 183Q149 157 127 192Z" fill="#281625"/><path d="M130 148Q145 138 168 148" stroke="#55303d" stroke-width="4" fill="none" stroke-linecap="round"/></g>
+ </defs>
+ <ellipse cx="200" cy="602" rx="125" ry="12" fill="#935f49" opacity=".14"/>
+ <use href="#half"/><use href="#half" transform="translate(400) scale(-1 1)"/>
+ <path d="M155 259Q168 361 78 530Q200 593 322 530Q240 370 245 259" fill="url(#jade)" stroke="#ffefc4" stroke-width="9"/>
+ <path d="M174 343L139 549M190 342L180 558M210 342L220 558M226 343L261 549" stroke="#ffe9be" opacity=".4" stroke-width="5"/>
+ <path d="M148 272L225 338M252 272L177 338" stroke="#fff5e2" stroke-width="23"/><path d="M145 331Q200 349 255 331" stroke="#b0383a" stroke-width="29" fill="none"/>
+ <use href="#flower" transform="translate(201 346) scale(.68)"/><use href="#flower" transform="translate(137 504) scale(.7)"/><use href="#flower" transform="translate(164 485) scale(.39)"/>
+ <path d="M86 180C62 324 338 324 314 180Q310 68 200 77Q90 68 86 180" fill="#ffdeca"/>
+ <use href="#eye"/><use href="#eye" transform="translate(400) scale(-1 1)"/>
+ <path d="M187 234Q200 246 213 234" fill="none" stroke="#a04243" stroke-width="4" stroke-linecap="round"/><path d="M200 122q-12 22 0 24q12-2 0-24" fill="#bc3640"/>
+ <path d="M198 91Q174 148 103 157Q72 228 131 328C54 291 32 61 184 52C360 29 343 261 275 313Q320 226 294 163Q229 159 198 91" fill="url(#ink)"/>
+ <path d="M74 115L64 219M326 125L338 243M337 126L358 217" stroke="#d69c57" stroke-width="3"/><g fill="#40a99f"><ellipse cx="64" cy="225" rx="7" ry="13"/><ellipse cx="339" cy="248" rx="7" ry="13"/><circle cx="358" cy="221" r="7"/></g>
+ <use href="#flower" transform="translate(302 106) scale(1.4)"/><use href="#flower" transform="translate(94 119) scale(.82)"/>
+</svg>
+</main>
+<header id="brand"><div><h1>绛雪</h1><small>JIANG XUE</small></div><span id="seal">山茶花灵</span></header>
+<button class="glass" id="alpha" title="切换透明底，方格表示透明区域" aria-pressed="false"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="3"/><path fill="currentColor" stroke="none" d="M3 3H10V10H3ZM10 10H17V17H10Z"/></svg>透明底</button>
+<div id="wardrobe" class="glass" role="tablist" aria-label="模型切换">
+ <button role="tab" aria-selected="true" data-model="jiangxue" title="绛雪（山茶花灵）">绛雪</button>
+ <button role="tab" aria-selected="false" data-model="outfit" title="服装（001.jpg 重建）">服装</button>
+</div>
+<div id="actions" class="glass" role="group" aria-label="绛雪动作">
+ <strong aria-hidden="true">动作</strong>
+ <button data-move="wave" aria-label="挥袖招呼" title="挥袖招呼"><span>挥袖</span>招呼</button>
+ <button data-move="talk" aria-label="说话" title="无声表演「你好，陪我赏花吧」 · 再点停止">说话</button>
+ <button data-move="listen" aria-label="侧耳倾听" title="侧耳倾听"><span>侧耳</span>倾听</button>
+ <button data-move="shake" aria-label="左右摇头" title="左右摇头"><span>左右</span>摇头</button>
+ <button data-move="hop" aria-label="欢喜小跳" title="欢喜小跳"><span>欢喜</span>小跳</button>
+ <button data-move="doze" aria-label="困倦打盹" title="困倦打盹"><span>困倦</span>打盹</button>
+ <button data-move="dance" aria-label="展袖旋舞" title="展袖旋舞"><span>展袖</span>旋舞</button>
+ <button id="idle" role="switch" aria-checked="true" aria-label="待机小反应"><span>待机</span><i aria-hidden="true"></i></button>
+</div>
+<nav id="dock" class="glass" aria-label="手办控制">
+ <button id="greet" data-move="bow" title="请绛雪行礼"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19Q3 12 12 3Q21 12 12 19ZM12 19Q3 20 2 9L7.8 11M12 19Q21 20 22 9L16.2 11M6 21L18 21"/></svg>行礼</button><span class="divide"></span>
+ <button id="less" aria-label="缩小" title="缩小"><svg class="ico" viewBox="0 0 20 20"><path d="M4 10H16"/></svg></button>
+ <output id="zoom" aria-label="当前缩放">100%</output>
+ <button id="more" aria-label="放大" title="放大"><svg class="ico" viewBox="0 0 20 20"><path d="M4 10H16M10 4V16"/></svg></button><span class="divide"></span>
+ <button id="reset" title="回正并恢复 100% (Home / 0)" aria-label="复位"><svg viewBox="0 0 20 20" class="ico"><path d="M3 4V9H8M3 9a7 7 0 1 1 1.3 5"/></svg><span>复位</span></button>
+</nav>
+<div id="tip"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15c-7-3-3-9 7-9 13 0 14 10 1 10H9m3-3-3 3 3 3"/></svg>拖动旋转 · 滚轮缩放</div>
+<div id="notice" role="status">正在雕琢绛雪…</div>
+<script>
+function stillPortrait(message){
+  document.body.className='fallback';
+  document.title='Sayinput · 绛雪 · 3D 预览失败（静态小像）';
+  document.getElementById('notice').textContent=message;
+  document.getElementById('stage').setAttribute('aria-label','绛雪 · 静态小像');
+}
+window.addEventListener('error',()=>stillPortrait('实时画面未能载入，已显示静态小像。请检查同目录的脚本后刷新。'));
+</script>
+<script src="./three-0.180.0.js"></script>
+<script>
+(()=>{
+'use strict';
+const T=window.THREE, $=id=>document.getElementById(id), stage=$('stage');
+if(!T || !T.WebGLRenderer){stillPortrait('缺少本地绘图库，已显示静态小像。请把同目录的脚本和页面放在一起。');return}
+let failed=false;
+function stop(reason,error){failed=true;stillPortrait(reason);if(error)console.error(error)}
+const canvas=document.createElement('canvas');
+canvas.addEventListener('webglcontextlost',()=>stop('图形上下文已中断，已切换为静态小像。请刷新页面重试。'));
+let renderer, gl;
+try{
+  gl=canvas.getContext('webgl2',{antialias:true,alpha:true,premultipliedAlpha:true});
+  if(!gl)throw new Error('WebGL 2');
+  renderer=new T.WebGLRenderer({canvas,context:gl,antialias:true,alpha:true});
+  renderer.setClearColor(0,0);
+  renderer.debug.onShaderError=()=>stop('当前设备无法绘制手办，已显示静态小像。请开启图形加速后刷新。');
+  stage.appendChild(canvas);
+}catch(err){stop('此处无法使用 WebGL 2，已显示静态小像。请开启浏览器图形加速后刷新。',err);return}
+
+// 世界坐标：+Y 向上，+Z 朝观者。服装和五官共用各自的参数曲面，避免平面贴片。
+const {sin,cos,abs,pow,sqrt,exp,PI,max,min}=Math,TAU=2*PI;
+const xyz=(x=0,y=0,z=0)=>new T.Vector3(x,y,z), pair=[-1,1];
+const clamp=(a,l=0,h=1)=>min(h,max(l,a)),blend=(a,b,t)=>a+(b-a)*t;
+function ease(v){v=clamp(v);return v*v*(3-2*v)}
+function smooth(a,b,t){return ease((t-a)/(b-a))}
+const sq=a=>a*a,bell=t=>exp(-t*t),oval=(x,y)=>exp(-sq(x)-sq(y));
+const palette=new Map();
+function rgb(c){
+  if(c && c.isColor)return c;
+  if(!palette.has(c))palette.set(c,new T.Color(c));
+  return palette.get(c);
+}
+const tint=(a,b,t)=>rgb(a).clone().lerp(rgb(b),clamp(t));
+const tone=(c,k)=>rgb(c).clone().multiplyScalar(max(0,k));
+// 单调 Hermite 分段插值：控制下颌、袖口与腰线的截面，不在极值处鼓包。
+function profile(rows){
+  const slopes=rows.map((r,i)=>r.map((val,j)=>{
+    const prev=rows[i-1],next=rows[i+1];
+    const a=prev?(val-prev[j])/(r[0]-prev[0]):0,b=next?(next[j]-val)/(next[0]-r[0]):0;
+    return !prev?b:!next?a:a*b>0?2*a*b/(a+b):0;
+  }));
+  return x=>{
+    let i=0;while(i<rows.length-2&&x>rows[i+1][0])i++;
+    const p=rows[i],q=rows[i+1],d=q[0]-p[0],t=clamp((x-p[0])/d);
+    return p.slice(1).map((a,n)=>{
+      const j=n+1;
+      return blend(a,q[j],ease(t))+t*(1-t)*d*((1-t)*slopes[i][j]-t*slopes[i+1][j]);
+    });
+  };
+}
+const scene=new T.Scene(), camera=new T.OrthographicCamera(-3,3,4,-4,.1,60);
+const mobile=matchMedia('(pointer:coarse)').matches;
+const motionPreference=matchMedia('(prefers-reduced-motion:reduce)');
+let reduced=motionPreference.matches;
+function group(parent,x=0,y=0,z=0){const o=new T.Group();parent.add(o);o.position.set(x,y,z);return o}
+function joint(parent,x,y,z){const bone=group(parent,x,y,z);return [bone,group(bone,-x,-y,-z)]}
+const figure=group(scene), [waist,torso]=joint(figure,0,2.99,0), [neck,head]=joint(torso,0,3.892,0);
+const outfit=group(scene);outfit.visible=false;let mode='jiangxue';
+const arms=[],drops=[],petals=[],eyelids=[];
+function finish(shine,specular){return new T.MeshPhongMaterial({side:T.DoubleSide,vertexColors:true,shininess:shine,specular})}
+const silk=finish(22,0x211923),hair=finish(39,0x302739),skin=finish(12,0x2a2220),gold=finish(40,0xffd297),stone=finish(52,0x88817d),petal=finish(26,0x40211c);
+const painted=new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true});
+const COAL=0x231c33,PLUM=0x382941,HEATHER=0x594059,ROSE=0xdd4146,RED=0xa31e37,
+      CREAM=0xfff6d9,MINT=0xb4e9db,JADE=0x3eaaa0,DEEP=0x145465,LAKE=0x187d80,
+      HONEY=0xf5b651,BRASS=0xc77b39,GILT=0xffdb87,PEARL=0xfff6ea,PEACH=0xffd2bd;
+function attach(parent,geo,material){
+  const mesh=new T.Mesh(geo,material);
+  mesh.castShadow=material!==painted;mesh.receiveShadow=mesh.castShadow;
+  parent.add(mesh);return mesh;
+}
+function colors(geo,col){
+  const n=geo.attributes.position.count,arr=new Float32Array(n*3);
+  for(let i=0;i<n;i++)rgb(typeof col==='function'?col(i):col).toArray(arr,i*3);
+  geo.setAttribute('color',new T.BufferAttribute(arr,3));return geo;
+}
+// 规则网格共用索引。环面封口在同一列顶点，缝合处的法线与漫反射连续。
+function surface(parent,n,m,sample,material=silk,wrap=true,reverse=false){
+  const geo=new T.BufferGeometry(),stride=n+(wrap?0:1);
+  const pos=new Float32Array(stride*(m+1)*3),col=new Float32Array(pos.length),idx=[];
+  for(let j=0;j<=m;j++)for(let i=0;i<stride;i++){
+    const k=stride*j+i,[x,y,z,c]=sample(i/n,j/m);
+    pos[k*3]=x;pos[k*3+1]=y;pos[k*3+2]=z;rgb(c).toArray(col,k*3);
+    if(i<n&&j<m){
+      const l=i===stride-1?k-i:k+1;
+      if(reverse)idx.push(k,k+stride,l,l,k+stride,l+stride);
+      else idx.push(k,l,k+stride,l,l+stride,k+stride);
+    }
+  }
+  geo.setAttribute('position',new T.BufferAttribute(pos,3));geo.setAttribute('color',new T.BufferAttribute(col,3));
+  geo.setIndex(idx);if(material!==painted)geo.computeVertexNormals();
+  return attach(parent,geo,material);
+}
+function bead(parent,p,r,c,material=stone,rot=null,n=16){
+  const geo=new T.SphereGeometry(1,n,max(7,Math.ceil(n*.67)));
+  colors(geo,c);const mesh=attach(parent,geo,material);mesh.position.set(...p);
+  if(typeof r==='number')mesh.scale.setScalar(r);else mesh.scale.set(...r);
+  if(rot)mesh.rotation.set(...rot);return mesh;
+}
+const curve=points=>new T.CatmullRomCurve3(points.map(p=>xyz(...p)),false,'centripetal');
+function thread(parent,points,r,c,material=gold,n=0,edges=7){
+  const path=curve(points),steps=n||max(12,points.length*3);
+  const geo=new T.TubeGeometry(path,steps,r,edges,false);
+  colors(geo,typeof c==='function'?i=>c(Math.floor(i/(edges+1))/steps):c);
+  return attach(parent,geo,material);
+}
+function stroke(parent,fn,r,c,mat=gold,n=32,edges=7){
+  return thread(parent,Array.from({length:n+1},(_,i)=>fn(i/n)),r,c,mat,n,edges);
+}
+// 有厚度的扫掠体。局部副法线由朝向约束，宽、厚、扭转和染色分别插值。
+function sweep(parent,points,width,depth,normal,col,mat=hair,steps=32,sides=14,twist=0){
+  const path=curve(points),frames=[];
+  for(let j=0;j<=steps;j++){
+    const v=j/steps,p=path.getPoint(v),t=path.getTangent(v);
+    const a=xyz(...(typeof normal==='function'?normal(v,p):normal)).cross(t);
+    if(a.lengthSq()<.00001)a.set(1,0,0).cross(t);
+    a.normalize().applyAxisAngle(t,typeof twist==='function'?twist(v):twist*v);
+    const b=t.clone().cross(a);
+    a.multiplyScalar(typeof width==='function'?width(v):width);
+    b.multiplyScalar(typeof depth==='function'?depth(v):depth);
+    frames.push({p,a,b});
+  }
+  function at(u,v,scale=1){
+    const {p,a,b}=frames[Math.round(v*steps)];
+    return p.clone().addScaledVector(a,sin(u)*scale).addScaledVector(b,cos(u)*scale).toArray();
+  }
+  const mesh=surface(parent,sides,steps,(u,v)=>[...at(u*TAU,v),typeof col==='function'?col(u*TAU,v):col],mat,true,true);
+  return {mesh,at};
+}
+// 按骨骼和材质合并静态网格；每片花瓣与每道金线都保留体积、法线和顶点色。
+function bake(root){
+  const piles=new Map();
+  for(const child of root.children.slice()){
+    if(child.isGroup){bake(child);continue}
+    if(!child.isMesh || child.userData.live)continue;
+    if(!piles.has(child.material))piles.set(child.material,[]);
+    piles.get(child.material).push(child);
+  }
+  for(const [mat,list] of piles){
+    if(list.length<2)continue;
+    let count=0,indexCount=0;
+    for(const {geometry:g} of list){count+=g.attributes.position.count;indexCount+=g.index.count}
+    const geo=new T.BufferGeometry(),ix=new Uint32Array(indexCount);
+    const attrs=mat===painted?['position','color']:['position','color','normal'];
+    for(const name of attrs)geo.setAttribute(name,new T.BufferAttribute(new Float32Array(count*3),3));
+    let offset=0,cursor=0;
+    for(const item of list){
+      const src=item.geometry;item.updateMatrix();src.applyMatrix4(item.matrix);
+      for(const name of attrs)geo.attributes[name].array.set(src.attributes[name].array,offset*3);
+      for(let k=0;k<src.index.count;k++)ix[cursor++]=offset+src.index.array[k];
+      offset+=src.attributes.position.count;
+      root.remove(item);src.dispose();
+    }
+    geo.setIndex(new T.BufferAttribute(ix,1));attach(root,geo,mat);
+  }
+}
+
+// 01 · 瓷面。颊面比后脑平，颏部前移；鼻梁、鼻尖、唇丘、眼窝都在同一网格上。
+const cranium=profile([
+ [3.963,.004,.006,.243],[3.982,.154,.163,.253],[4.027,.323,.310,.249],
+ [4.115,.557,.482,.199],[4.246,.772,.64,.14],[4.404,.961,.76,.084],
+ [4.57,1.048,.829,.041],[4.76,1.084,.877,.018],[5.02,1.09,.9,.002],
+ [5.245,1.054,.881,-.015],[5.505,.961,.806,-.05],[5.749,.754,.65,-.07],
+ [5.927,.45,.438,-.09],[6.015,.01,.01,-.086]
+]);
+function frontZ(x,y){
+  const [w,d,z]=cranium(y),ax=abs(x);
+  const base=z+d*sqrt(max(0,1-pow(min(ax/w,1),2.42)));
+  return base+.053*oval(x/.092,(y-4.474)/.069)+.025*oval(x/.082,(y-4.587)/.155)
+   +.024*oval(x/.194,(y-4.305)/.064)-.024*oval((ax-.48)/.34,(y-4.804)/.21)
+   +.022*oval((ax-.6)/.24,(y-4.46)/.124);
+}
+function complexion(x,y){
+  const a=abs(x);
+  let c=tint(0xffba9f,0xffe3cf,smooth(3.94,4.26,y));
+  c.lerp(rgb(0xffe7d6),.18*smooth(4.1,4.42,y)*smooth(.05,.35,a));
+  c.lerp(rgb(0xffc5b0),.67*smooth(.71,1.09,a));
+  c.lerp(rgb(0xffdcc8),.24*oval(a/.46,(y-4.72)/.26));
+  c.lerp(rgb(0xd9867b),.39*smooth(5.036,5.42,y)+.23*oval((a-.486)/.32,(y-4.974)/.115));
+  c.lerp(rgb(0xf1716f),.65*oval((a-.655)/.226,(y-4.487)/.118));
+  c.lerp(rgb(0xf98271),.5*oval(a/.098,(y-4.458)/.064));
+  c.lerp(rgb(0xffb5a8),.15*oval(a/.52,(y-4.38)/.18));
+  c.lerp(rgb(0xd15f62),.29*oval(a/.148,(y-4.294)/.058));
+  return c;
+}
+surface(head,156,102,(u,v)=>{
+  const a=u*TAU,y=blend(3.963,6.015,v),[w,d,z]=cranium(y),x=w*sin(a);
+  return [x,y,cos(a)>0?frontZ(x,y):z+d*cos(a),complexion(x,y)];
+},skin);
+function cameo(x,y,extra=0){return [x,y,frontZ(x,y)+.008+extra]}
+for(const s of pair){
+  bead(head,[s*1.032,4.499,.06],[.134,.196,.112],PEACH,skin,[.22,0,-s*.11],22);
+  bead(head,[s*1.095,4.497,.128],[.057,.101,.048],0xf4a092,skin);
+  bead(head,[s*1.081,4.35,.184],.054,GILT,gold);
+  bead(head,[s*1.087,4.245,.185],[.058,.088,.056],0x51bdb5,stone);
+  for(let i=0;i<3;i++){
+    const x=s*(.564+.057*i),y=4.482+.012*i;
+    thread(head,[cameo(x-.012,y-.018),cameo(x+.012,y+.018)],.0058,0xe99383,painted,4,6);
+  }
+}
+// 卧蚕和眉毛用依附曲面的收尖笔触，不以正面平板承载。
+function brush(parent,fn,weight,color,mat=painted,n=34){
+  return surface(parent,n,4,(u,t)=>{
+    const [x,y,h]=fn(u),w=weight(u),yy=y+w*(t-.5)*2;
+    return [...cameo(x,yy,(h||0)+.002*sin(t*PI)),typeof color==='function'?color(u,t):color];
+  },mat,false);
+}
+// 五官只在建模时分配网格。独立保留可变顶点，不参与 bake(figure) 的静态合批。
+function liveFace(mesh){
+  mesh.userData.live=true;mesh.frustumCulled=false;
+  return mesh.geometry.attributes.position.setUsage(T.DynamicDrawUsage);
+}
+// 从下唇到上唇共用一圈嘴角。口腔各行随开度收拢，合唇时只剩两道唇缘的接缝。
+function makeMouth(){
+  const n=40,bands=[
+    0xffc4ad,0xf59587,q=>tint(0xed817b,0xffedda,.92*bell((q+.18)/.24)),0xd85862,0x982f47,
+    0x762039,q=>tint(0x651830,0xc44659,1-q*q),q=>tint(0x721d36,0xf08280,1-q*q),
+    0x65172f,0x43152a,0x4d1429,q=>tint(0x581b30,0xffeed9,smooth(.81,.45,abs(q))),
+    q=>tint(0x60192f,0xe5b6a8,smooth(.81,.45,abs(q))),0x671932,
+    0x90283f,0xc9505b,0xe97871,0xfab7a3
+  ];
+  const lips=surface(head,n,bands.length-1,(u,v)=>{
+    const color=bands[Math.round(v*(bands.length-1))];
+    return [0,0,0,typeof color==='function'?color(2*u-1):color];
+  },painted,false);
+  const pos=liveFace(lips),last={};
+  function put(i,row,x,y,depth){pos.setXYZ(row*(n+1)+i,x,y,frontZ(x,y)+depth)}
+  return ({jaw,spread,round,press,smile})=>{
+    if(jaw===last.jaw&&spread===last.spread&&round===last.round&&press===last.press&&smile===last.smile)return;
+    last.jaw=jaw;last.spread=spread;last.round=round;last.press=press;last.smile=smile;
+    const width=.1285+.045*spread-.060*round+.018*jaw+.017*smile-.011*press;
+    const corner=(.035+.031*smile-.014*jaw)*(1-.95*round)*(1-.72*press);
+    const open=smooth(.06,.42,jaw);
+    for(let i=0;i<=n;i++){
+      const q=2*i/n-1,x=width*q,h=1-q*q,r=pow(h,.64);
+      const seam=4.298+corner*q*q-.005*sin(PI*q)*(1-round)+.004*press;
+      const gap=.139*jaw*pow(h,.87-.35*round),bottom=seam-.74*gap,top=seam+.26*gap;
+      const rim=(.009-.004*open+.002*press)*r,roll=r*(1+.24*round-.39*press);
+      const low=bottom-rim,high=top+rim,peak=.007*bell((abs(q)-.29)/.19)-.003*bell(q/.16);
+      const z=.006+(.008+.013*round)*r,recess=.007*open*r;
+      // 下唇软边、唇珠反光、内缘；圆唇向前送，压唇时变薄。
+      put(i,0,x,low-.029*roll,.006);put(i,1,x,low-.022*roll,z+.004*roll);
+      put(i,2,x,low-.016*roll,z+.009*roll);put(i,3,x,low-.007*roll,z+.006*roll);
+      put(i,4,x,low,z+.003*roll);put(i,5,x,bottom,z);
+      // 舌面随开口抬起，展唇露上齿，圆唇遮齿；口内比唇缘浅退一层。
+      const tongue=gap*(.16+.19*h)*smooth(.12,.65,jaw);
+      const tooth=gap*(.13+.17*spread)*(1-round)*smooth(0,.48,h);
+      put(i,6,x,bottom+.52*tongue,z-.2*recess);put(i,7,x,bottom+.88*tongue,z-.28*recess);
+      put(i,8,x,bottom+tongue,z-.86*recess);put(i,9,x,bottom+.52*gap,z-recess);
+      put(i,10,x,top-1.17*tooth,z-recess*(1-round));put(i,11,x,top-tooth,z-.39*recess*(1-round));
+      put(i,12,x,top-.32*tooth,z-.18*recess*(1-round));put(i,13,x,top,z);
+      put(i,14,x,high,z+.003*roll);put(i,15,x,high+.007*roll,z+.007*roll);
+      put(i,16,x,high+(.013+.6*peak)*roll,z+.005*roll);put(i,17,x,high+(.020+peak)*roll,.006);
+    }
+    pos.needsUpdate=true;
+  };
+}
+const updateMouth=makeMouth(),brows=[];
+bead(head,cameo(-.015,4.493,.002),[.021,.009,.005],0xfff4de,painted);
+for(const s of pair){
+  const brow=brush(head,t=>[s*(.241+.478*t),5.092+.061*sin((t+.02)*PI)-.027*t],t=>.001+.033*pow(sin(PI*pow(t,.65)),.68),0x573141);
+  const pos=liveFace(brow),base=pos.array.slice();
+  let prior=0;
+  brows.push(p=>{
+    const lift=p.brow+s*p.quirk;
+    if(lift===prior)return;prior=lift;
+    for(let k=0;k<pos.count;k++){
+      const x=base[k*3],t=(abs(x)-.241)/.478,y=base[k*3+1]+lift*(.056-.043*t);
+      pos.setXYZ(k,x,y,frontZ(x,y)+.008+.002*sin(PI*Math.floor(k/35)/4));
+    }
+    pos.needsUpdate=true;
+  });
+  brush(head,t=>[s*(.24+.45*t),4.941+.053*sin(t*PI)+.006*t],t=>.008*sin(t*PI),0xce796f);
+  brush(head,t=>[s*(.438+.19*t),4.514+.023*t*t],t=>.009*sin(t*PI),0xffeddf);
+}
+// 额间三瓣山茶钿
+for(const s of [-1,0,1]){
+  const h=s ? .069:.13;
+  brush(head,t=>[s*(.02+t*.081),5.084+h*t+.017*abs(s)*sin(t*PI),.003],t=>.001+(s ? .017:.035)*pow(sin(t*PI),.72),t=>tint(RED,0xea483c,t));
+}
+bead(head,cameo(0,5.044),.018,HONEY,gold);
+
+// 02 · 琥珀虹膜。将瞳孔、放射纤维、星芒与窗光直接采样到双曲率角膜顶点。
+function iris(x,y,side){
+  const dx=(x-side*.439)/.203,dy=(y-4.752)/.226,r=Math.hypot(dx,dy),a=Math.atan2(dy,dx);
+  let c=tint(0xfffcf6,0xd5b8bb,.65*smooth(.2,.98,dy));
+  if(r<1.024){
+    const streak=.084*(.5+.5*cos(41*a+3*r))*(.63+.37*cos(22*a))*bell((r-.74)/.23);
+    let col=tint(0x311735,0xad482e,smooth(.31,-.63,dy));
+    col.lerp(rgb(0xffbc48),.87*bell((dy+.647)/.22)*bell((r-.714)/.225)+streak);
+    col.lerp(rgb(0x341829),smooth(.83,.97,r));
+    col.lerp(rgb(0x492642),.9*oval((dx-.21)/.67,(dy-.547)/.25));
+    const pupil=Math.hypot(dx/.518,(dy-.047)/.652);
+    col.lerp(rgb(0x241427),1-smooth(.91,1.04,pupil));
+    col.lerp(rgb(0x925668),.29*oval((dx-.23)/.61,(dy-.41)/.174));
+    c.lerp(col,1-smooth(.974,1.024,r));
+  }
+  const spark=(xx,yy,rx,ry)=>1-smooth(.8,1.2,Math.hypot((dx-xx)/rx,(dy-yy)/ry));
+  c.lerp(rgb(0xfff5d7),spark(.447,-.408,.082,.077));
+  c.lerp(rgb(0xfffbec),spark(-.35,.365,.218,.192));
+  c.lerp(rgb(0xffffff),spark(-.078,.512,.075,.067));
+  c.lerp(rgb(0xffdc8d),1-smooth(.85,1.4,abs(dx+.37)/.138+abs(dy+.53)/.21));
+  return c;
+}
+function eye(side){
+  function shape(q,v,openness){
+    const x=side*(.463+.279*q),m=4.732+.023*q;
+    const h=max(0,1-q*q),upper=.211*pow(h,.61)*(1+.06*q),lower=.179*pow(h,.708);
+    const y=m+blend(-.046+.041*h,blend(-lower,upper,v),openness);
+    return [x,y,frontZ(x,y)+.012+.050*openness*h*4*v*(1-v)];
+  }
+  const parts=[];
+  function moving(n,m,position,col){
+    const geoMesh=surface(head,n,m,(u,v)=>[...position(u,v,1),col(u,v)],painted,false);
+    const attr=liveFace(geoMesh);
+    parts.push(o=>{
+      for(let j=0,k=0;j<=m;j++)for(let i=0;i<=n;i++)attr.setXYZ(k++,...position(i/n,j/m,o));
+      attr.needsUpdate=true;
+    });
+    return geoMesh;
+  }
+  const lens=moving(106,66,(u,v,k)=>shape(2*u-1,v,k),(u,v)=>{
+    const [x,y]=shape(2*u-1,v,1);return iris(x,y,side);
+  });
+  // 眼尾与上下睑随同一开合系数重形，合眼时贴合脸颊弧面。
+  moving(66,3,(u,v,k)=>{
+    const q=u*2-1,[x,y]=shape(q,1,k);
+    const w=.003+(.019+.014*k)*pow(sin(PI*u*.87),.62);
+    return cameo(x,y+.55*w+(v-.5)*2*w,.023);
+  },()=>0x321829);
+  moving(48,2,(u,v,k)=>{
+    const [x,y]=shape(2*u-1,0,k);
+    return cameo(x,y+(v-.5)*(.004+.027*pow(u,3))*k,.011);
+  },u=>tint(0xe09984,0x472130,u));
+  for(let i=0;i<2;i++){
+    moving(24,3,(u,v,k)=>{
+      const q=.79-i*.2,[x,y]=shape(q,1,k);
+      const xx=x+side*u*(i ? .101:.139),w=(i ? .023:.039)*pow(1-u,1.21);
+      const yy=y+blend(-.037,.027,u)*k+(i ? .058:.072)*u*u+(v-.5)*2*w;
+      return cameo(xx,yy,.026);
+    },()=>0x321829);
+  }
+  let old=1;
+  eyelids.push(open=>{
+    if(open===old)return;old=open;lens.visible=open>.03;
+    for(const f of parts)f(open);
+  });
+}
+pair.forEach(eye);
+function updateFace(p,close){
+  updateMouth(p);
+  for(const brow of brows)brow(p);
+  for(const blinkEye of eyelids)blinkEye(1-close);
+}
+
+// 03 · 盘云髻。发壳并非整球；额角开口独立设定，后枕收束接披发。
+const hairLine=profile([[0,5.553],[.19,5.433],[.57,5.272],[.8,5.241],[.92,5.103],[1.03,4.876],[1.27,4.614],[1.49,4.47],[1.79,4.08],[2.25,3.797],[PI,3.69]]);
+const skull=profile([
+ [3.69,.698,.612,-.213],[3.9,.838,.744,-.174],[4.2,1.053,.908,-.132],[4.48,1.198,1.023,-.091],
+ [4.81,1.241,1.069,-.062],[5.095,1.235,1.067,-.051],[5.294,1.205,1.044,-.047],
+ [5.47,1.148,1.011,-.044],[5.65,1.077,.959,-.044],[5.81,.958,.87,-.042],
+ [5.974,.766,.738,-.03],[6.11,.519,.506,-.033],[6.18,.302,.297,-.034],[6.209,.006,.006,-.035]
+]);
+function scalp(a,y,off=0){
+  const [w,d,z]=skull(y),x=sin(a),c=cos(a);
+  return [x*(w+off),y,z+(d+off)*(c>0?sqrt(max(0,1-pow(abs(x),2.4))):c)];
+}
+surface(head,132,56,(u,v)=>{
+  const a=u*TAU,[start]=hairLine(min(a,TAU-a)),y=blend(start,6.209,sin(v*PI/2));
+  const ridge=sin(23*a+.67*sin(4*v))+.24*sin(54*a-4*v);
+  return [...scalp(a,y,.007*ridge*sin(v*PI)),tone(tint(COAL,PLUM,.29+.57*v),.96+.083*ridge)];
+},hair);
+// 发壳沿开口往内收边，避免转到侧后方时看到中空断面。
+surface(head,132,6,(u,v)=>{
+  const a=u*TAU,[start]=hairLine(min(a,TAU-a)),[x,y,z]=scalp(a,start);
+  return [x*(1-.327*v),y+.118*v-.031*sin(PI*v),z*(1-.343*v),tint(PLUM,COAL,v)];
+},hair,true,true);
+// 发束截面有扁率、偏转、暗边和连续的描金式丝光。内绺与外挑细丝各自收尖。
+function lock(parent,pts,w,d,options={}){
+  const {dir=[0,0,1],roll=0,lit=.44,twine=true,start=.16,full=.46,gloss=.47,tip=.028}=options;
+  function taper(t){
+    return max(.003,(start+(1-start)*smooth(0,full,t))*(1-(1-tip)*pow(smooth(full*.88,1,t),1.42)));
+  }
+  const strand=sweep(parent,pts,t=>w*taper(t),t=>d*pow(taper(t),.83),dir,(a,t)=>{
+    const f=sin(a),k=cos(a),l=.32+lit*(.5+.5*k)-.31*pow(abs(f),3);
+    const polish=bell((t-gloss+.046*f)/.083)*(.41+.59*sq(cos(f*6+t)));
+    const light=polish*.38+.062*sq(cos(f*14+t*5))+.14*bell((f+.29)/.37);
+    return tint(tint(0x1d172b,PLUM,l),HEATHER,(.04+light)*smooth(.12,.64,k));
+  },hair,34,18,roll);
+  if(twine)for(const a of [-.72,.49]){
+    const wire=[];
+    for(let j=4;j<32;j++)wire.push(strand.at(a+.125*sin(j*.18),j/34,1.008));
+    thread(parent,wire,min(w*.022,.0052),a<0?0x473349:0x302237,hair,29,5);
+  }
+  return strand;
+}
+const [tresses,back]=joint(head,0,4.685,-1.215);
+for(const s of pair){
+  function mirror(points){return points.map(([x,y,z])=>[x*s,y,z])}
+  // 从分缝沿发际线掠向鬓边，左右各有一处不对称的燕尾。
+  lock(head,mirror([[.026,6.193,.008],[.117,6.101,.49],[.225,5.86,.849],[.402,5.57,.995],[.653,5.334,.939],[.877,5.19,.826],[.976,5.066,.737]]),.227,.102,{dir:(v,p)=>[s*v*.48,1-v*1.04,.06+v],roll:s*.09,gloss:.46});
+  lock(head,mirror([[.053,6.201,-.067],[.35,6.073,.481],[.621,5.85,.741],[.875,5.637,.739],[1.065,5.316,.58],[1.121,5.085,.54],[1.188,4.979,.512]]),.194,.106,{dir:v=>[s*v,1-v,.07+v*.68],roll:-s*.18,full:.51});
+  lock(head,mirror([[.009,5.986,.698],[.021,5.813,.891],[.121,5.602,1.01],[.308,5.39,1.057],[.479,5.281,1.041],[s<0 ? .632:.557,s<0?5.16:5.223,s<0 ? .963:1.004]]),.132,.079,{roll:s*.23,gloss:.32,start:.63});
+  lock(head,mirror([[.058,5.734,.95],[.069,5.522,1.003],[.151,5.331,1.055],[.268,5.248,1.045],[.349,5.21,1.034]]),.039,.029,{roll:.12*s,twine:false});
+  // 两层耳前垂发，底部反翘，留出耳饰。
+  lock(head,mirror([[.69,5.778,.598],[.921,5.46,.714],[.999,5.073,.708],[.95,4.704,.671],[.928,4.405,.649],[1.023,4.107,.636],[1.01,3.905,.643],[.897,3.77,.65]]),.145,.119,{dir:v=>[s*(.47-.37*v),0,1],roll:s*.23,start:.6,full:.386,gloss:.27});
+  lock(head,mirror([[.94,5.36,.722],[.923,5.006,.753],[.882,4.727,.711],[.857,4.505,.685],[.892,4.244,.693],[.864,4.09,.688]]),.049,.043,{roll:-.3*s,gloss:.14,twine:false,start:.55});
+  lock(head,mirror([[1.067,5.447,.396],[1.193,5.09,.39],[1.177,4.721,.384],[1.133,4.44,.32],[1.174,4.046,.27],[1.315,3.82,.245],[1.34,3.594,.249]]),.11,.123,{dir:[.53*s,0,1],roll:-.32*s,full:.269});
+  // 枕骨上盘起的头发，发带下放出四绺长发，背面也保持分层的轮廓。
+  for(let i=0;i<5;i++){
+    const a=1.44+i*.365;
+    const points=Array.from({length:10},(_,j)=>{
+      const t=j/9,theta=blend(a,2.73+i*.07,t*.79)-.164*sin(PI*t);
+      return scalp(s*theta,blend(6.202-i*.018,3.816+i*.051,t),.03);
+    });
+    lock(head,points,.245,.067,{dir:(t,p)=>[p.x,.16*(1-t),p.z],gloss:.327,roll:.21*s,full:.335,twine:i%2===0});
+  }
+  lock(back,mirror([[.344,4.765,-.518],[.611,4.022,-.539],[.752,3.498,-.54],[.863,2.808,-.632],[1.023,2.272,-.73],[1.308,1.998,-.652],[1.465,2.017,-.603]]),.255,.177,{dir:[.6*s,0,-1],roll:.48*s,gloss:.54,full:.51,start:.65});
+  lock(back,mirror([[.254,4.732,-.65],[.412,4.205,-.723],[.484,3.521,-.813],[.566,2.619,-.869],[.768,1.998,-.926],[.906,1.591,-.94],[.82,1.364,-.896]]),.359,.199,{dir:[.19*s,0,-1],roll:-.31*s,gloss:.51,start:.76,full:.481});
+  lock(back,mirror([[.176,4.418,-.777],[.201,3.765,-.834],[.23,3.276,-.896],[.215,2.702,-.987],[.254,2.108,-1.052],[.49,1.694,-1.143],[.532,1.516,-1.195]]),.289,.211,{dir:[0,0,-1],roll:.21*s,gloss:.6,full:.43,start:.95});
+  lock(back,mirror([[.619,4.22,-.612],[.852,3.68,-.584],[.961,3.136,-.644],[1.202,2.49,-.78],[1.381,2.389,-.73],[1.47,2.431,-.712]]),.084,.074,{dir:[s,0,-1],roll:-.4*s,gloss:.47,twine:false});
+}
+lock(back,[[0,4.32,-.87],[0,3.755,-.949],[-.04,3.074,-1.069],[.031,2.525,-1.127],[-.02,2.033,-1.163],[-.16,1.662,-1.214],[-.103,1.339,-1.247]],.231,.145,{dir:[0,0,-1],full:.39});
+
+// 04 · 双髻与层瓣山茶。每片花瓣有卷边、凹心和内外色阶，不使用花片贴图。
+function camellia(parent,point,r,rotation=[0,0,0],ivory=false,small=false){
+  const flower=group(parent,...point);flower.rotation.set(...rotation);flower.scale.setScalar(r);
+  const shade=ivory?0xe9a655:0x9d1735,mid=ivory?0xffe5aa:0xe93543,light=ivory?0xfffce1:0xff8371;
+  const rows=small?[[5,1,.43,.05]]:[[8,1,.32,0],[7,.776,.478,.132],[5,.499,.621,.236]];
+  rows.forEach(([count,h,bend,base],layer)=>{
+    for(let i=0;i<count;i++){
+      const angle=i*TAU/count+.51*layer,ca=cos(angle),sa=sin(angle);
+      surface(flower,small?7:12,small?6:10,(u,v)=>{
+        const q=u*2-1,w=(small ? .612:.533)*h*pow(max(.001,sin(PI*pow(v,1.42))),.535);
+        const x=q*w,t=v*h*(1+.036*sin(i*6.83))-.035*h*sq(sin(PI*u))*pow(v,4);
+        const z=base+h*(bend*v+.17*sq(q)*sin(v*PI)+.083*q*sin(v*PI)+.043*cos(q*6)*sq(v));
+        const c=tint(shade,mid,pow(v,.72));c.lerp(rgb(light),.13*sq(q)+.75*pow(v,3));
+        return [ca*x-sa*t,sa*x+ca*t,z,c];
+      },petal,false);
+    }
+  });
+  bead(flower,[0,0,.44],[.245,.245,.182],HONEY,gold,null,12);
+  if(!small)for(let i=0;i<10;i++){
+    const a=i*2.4,l=.225*sqrt(i/9);
+    bead(flower,[sin(a)*l,cos(a)*l,.612-.067*l],.055,i%3?GILT:PEARL,stone,null,8);
+  }
+  return flower;
+}
+function leaf(parent,p,tip,w,col=LAKE,normal=[0,0,1]){
+  const axis=xyz(...tip).sub(xyz(...p)),mid=xyz(...p).addScaledVector(axis,.51).addScaledVector(xyz(...normal),.04);
+  const s=sweep(parent,[p,mid.toArray(),tip],v=>w*pow(.0001+sin(PI*pow(v,.789)),.765),v=>w*(.01+.34*sin(PI*v)),normal,(a,t)=>tint(DEEP,col,.21+.68*t+.11*sin(a)),silk,15,10);
+  const vein=Array.from({length:13},(_,i)=>s.at(-.033,i/15,1.04));
+  thread(parent,vein,.006,GILT,gold,12,5);
+}
+for(const s of pair){
+  const b=group(head,s*.88,5.931,-.184);
+  b.rotation.set(-.244,s*.24,-s*.48);
+  bead(b,[0,0,0],[.42,.467,.407],COAL,hair,null,32);
+  // 编成扭转的髻环，赤绳缠根。
+  for(let j=0;j<6;j++){
+    const start=j*TAU/6;
+    const pts=Array.from({length:11},(_,k)=>{
+      const t=k/10,a=PI*(.016+.969*t),phi=start+2.17*t;
+      return [.402*sin(a)*sin(phi),.462*cos(a),.403*sin(a)*cos(phi)];
+    });
+    lock(b,pts,.139,.083,{dir:(v,p)=>p.toArray(),twine:false,full:.47,gloss:.303,start:.06});
+  }
+  for(let i=0;i<3;i++){
+    const rad=.453-i*.035;
+    stroke(b,t=>[sin(t*TAU)*rad,-.156-i*.055+.02*cos(t*TAU),cos(t*TAU)*rad],i===1 ? .044:.013,i===1?RED:GILT,i===1?silk:gold,40);
+  }
+  // 金钗、翡翠叶、珍珠与不对称花簇。
+  thread(head,[[s*.663,5.344,.276],[s*1.066,5.624,.286],[s*1.553,5.989,.249]],.023,HONEY,gold);
+  bead(head,[s*1.555,5.989,.249],.063,GILT,gold);
+  bead(head,[s*1.606,6.029,.246],[.056,.096,.056],JADE,stone,[0,0,-s*.88]);
+  leaf(head,[s*1.042,5.595,.505],[s*1.493,5.767,.454],.097,MINT,[s*.45,0,1]);
+  leaf(head,[s*1.039,5.583,.548],[s*.921,6.039,.491],.106,JADE);
+  leaf(head,[s*1.044,5.557,.539],[s*1.367,5.379,.493],.098,JADE);
+  const plus=s>0;
+  camellia(head,[s*1.046,5.618,.617],plus ? .371:.269,[-.106,s*.522,-s*.29],!plus);
+  camellia(head,[s*1.25,5.396,.479],plus ? .167:.185,[-.045,.676*s,.29],plus,true);
+  for(let i=0;i<6;i++){
+    const a=.95+i*.331;
+    bead(head,[s*(1.028+.353*cos(a)),5.57+.329*sin(a),.541+.121*i/5],.035+.013*(i%2),i===1?HONEY:PEARL,stone);
+  }
+  thread(head,[[s*.752,5.955,.593],[s*.904,6.063,.549],[s*1.13,5.978,.511],[s*1.032,5.751,.55]],.012,GILT,gold);
+  for(let k=0;k<(plus?3:2);k++){
+    const len=(plus?[.935,1.184,.733]:[.689,.936])[k],x=1.264+.104*k;
+    const support=[s*x,5.451+.103*k,.477-.073*k];
+    thread(head,[[s*1.086,5.583,.487],[s*(x-.048),5.565+.109*k,.455-.072*k],support],.018,HONEY,gold);
+    const d=group(head,...support);
+    drops.push({d,phase:2*s+.99*k,side:s,length:len});
+    thread(d,[[0,0,0],[0,-len*.47,0],[0,-len,0]],.009,GILT,gold,8,6);
+    for(let j=0;j<6;j++){
+      const t=[.038,.18,.389,.626,.824,.98][j];
+      bead(d,[0,-len*t,0],j===0||j===4 ? .037:.025,j%2?PEARL:HONEY,j%2?stone:gold,null,10);
+    }
+    bead(d,[0,-len-.044,0],[.046,.071,.046],k===1?ROSE:JADE,stone);
+    if(k===1){
+      bead(d,[0,-len-.134,0],[.051,.036,.051],GILT,gold);
+      surface(d,24,14,(u,t)=>{
+        const a=u*TAU,r=(.024+.044*t+.004*cos(12*a))*(1-.97*smooth(.959,1,t));
+        return [sin(a)*r,-len-.142-.37*t,cos(a)*r,tint(RED,0xff7351,.16+.74*t)];
+      },silk,true,true);
+      stroke(d,t=>[sin(TAU*t)*.039,-len-.232,cos(TAU*t)*.039],.01,HONEY,gold,18);
+    }else{
+      surface(d,16,14,(u,t)=>{
+        const r=.057*pow(max(.001,sin(pow(t,1.37)*PI)),.62);
+        return [r*sin(TAU*u),-len-.119-t*.211,r*cos(TAU*u),tint(0x1f8886,MINT,t)];
+      },stone,true,true);
+    }
+  }
+}
+// 后枕的金丝珠络穿过一枚山茶扣，两侧有垂落的红绸。
+for(const s of pair){
+  const swag=t=>{
+    const a=blend(1.768,PI,t)*s,y=5.45-.724*t-.218*sin(t*PI);
+    return scalp(a,y,.129);
+  };
+  stroke(head,swag,.015,HONEY,gold,44);
+  for(let i=1;i<13;i++)bead(head,swag(i/13),i%4===0 ? .053:.031,PEARL,stone,null,10);
+  leaf(head,[0,4.742,-1.213],[s*.453,4.808,-1.179],.092,MINT,[0,0,-1]);
+  thread(head,[[s*.03,4.633,-1.212],[s*.315,4.446,-1.248],[s*.402,4.542,-1.236],[s*.104,4.7,-1.233]],.035,RED,silk);
+}
+camellia(head,[0,4.728,-1.225],.243,[0,PI,.13]);
+
+// 05 · 绣鞋和十二幅裙。外层留出正中的素绫，里层从开衩一直延伸到后身。
+const gaitLegs=[];
+for(const s of pair){
+  // figure 空间，髋高 2.46，踝高 .24；脚保留原始局部原点与外八角。
+  const hip=group(figure,s*.327,2.46,s*.06),knee=group(hip,0,-1.11,0);
+  const ankle=group(knee,0,-1.11,0),foot=group(ankle,0,-.24,0);
+  foot.rotation.y=s*.176;
+  gaitLegs.push({s,hip,knee,ankle});
+  bead(hip,[0,-.53,0],[.212,.684,.216],CREAM,silk);
+  bead(knee,[0,0,0],[.176,.192,.186],CREAM,silk);
+  bead(knee,[0,-.42,-.018],[.178,.54,.183],CREAM,silk);
+  bead(knee,[0,-.852,0],[.143,.356,.15],CREAM,silk);
+  stroke(knee,t=>[.177*sin(t*TAU),-.33,.181*cos(t*TAU)-.018],.014,MINT,silk,32);
+
+  bead(foot,[0,.098,.071],[.215,.089,.369],0x602735,silk);
+  bead(foot,[0,.183,.104],[.217,.158,.356],RED,silk,null,24);
+  stroke(foot,t=>[.214*sin(t*TAU),.132,.099+.349*cos(t*TAU)],.014,HONEY,gold,36);
+  stroke(foot,t=>[.18*sin(t*TAU),.281-.033*cos(t*TAU),.028+.207*cos(t*TAU)],.021,GILT,silk,30);
+  camellia(foot,[0,.286,.371],.092,[-.64,0,0],true,true);
+}
+const skirtProfile=profile([[0,1.269,1.058],[.128,1.231,1.026],[.385,1.061,.86],[.683,.805,.643],[.908,.611,.483],[1,.521,.403]]);
+function pleat(a,t){
+  const phase=a*18-.415*sq(1-t)+.53*sin(a*3)*t;
+  return cos(phase)-.346*cos(phase*2)+.17*cos(phase*3)+.3*sin(a*6-.5*t);
+}
+function gown(a,t,k=0,off=0){
+  const [width,depth]=skirtProfile(t);
+  const r=pleat(a,t)*(.014+.047*pow(1-t,.79));
+  const h=k===2 ? .692-.107*cos(4*a+.25)+.033*cos(8*a):k===1 ? .478:.341;
+  const y=blend(h+.036*cos(6*a+.06)+.022*cos(a*18-.36),2.986,t);
+  // 裙褶进腰时同时减薄三层，预留束带的呼吸量。
+  const tuck=smooth(.812,1,t);
+  const margin=(k===2 ? .077-.086*tuck:k===1?-.034*tuck:-.033-.036*tuck)+r*(1-.6*tuck)+off;
+  return [(width+margin)*sin(a),y,(depth+margin)*cos(a)-.056*sq(1-t)];
+}
+function opening(t){return .069+.774*pow(1-t,1.324)}
+function skirtAngle(u,t,k){const o=k===2?opening(t):0;return blend(o,TAU-o,u)}
+function dressShade(a,t,k){
+  let base=k===2?tint(0x156475,0x74d5c6,smooth(.035,.699,t)):k===1?tint(0xffeed2,0xbdeedc,smooth(.05,.59,t)):tint(0x3b7d80,DEEP,t);
+  if(k===2){
+    base.lerp(rgb(0x337e80),.69*smooth(.53,1,t));
+    base.lerp(rgb(0x164356),.86*(1-smooth(.055,.103,t)));
+    base.lerp(rgb(0x1e6671),.61*(1-smooth(0,.13,min(a,TAU-a)-opening(t))));
+  }else if(k===1){
+    base.lerp(rgb(0xfff8df),.78*(1-smooth(.039,.065,t)));
+    base.lerp(rgb(0x659597),.54*smooth(.42,.98,t));
+  }
+  return tone(base,(.928+.127*pleat(a,t))*(1-.25*smooth(.86,1,t)));
+}
+// 只收裙面、衣角、滚边与绣饰；鞋、腰封和挂件不参与裙摆的合批。
+const skirt=group(figure);
+for(let k=0;k<=2;k++){
+  surface(skirt,k?216:126,k?56:12,(u,t)=>{
+    const a=skirtAngle(u,t,k);
+    return [...gown(a,t,k),dressShade(a,t,k)];
+  },silk,k!==2);
+  // 折回的下摆有实体滚边，从低处看不到单面薄壳。
+  surface(skirt,162,4,(u,v)=>{
+    const t=.029*v*v,a=skirtAngle(u,t,k),p=gown(a,t,k,-.036*v);
+    p[1]-=.01*sin(v*PI);
+    return [...p,k===2?DEEP:k===1?0xc49b68:LAKE];
+  },silk,k!==2,true);
+  const trim=k===2?[[.002,.021],[.048,.008],[.072,.006]]:k===1?[[.003,.016],[.046,.007]]:[[.002,.011]];
+  for(const [t,r] of trim)stroke(skirt,u=>gown(skirtAngle(u,t,k),t,k,.004),r,k===0?MINT:k===1?0xe4b475:GILT,gold,196,7);
+}
+for(const s of pair){
+  for(const d of [0,.057,.091])stroke(skirt,t=>gown(s*(opening(t)+d),t,2,.007),d ? .007:.022,d===.057?HONEY:GILT,gold,76);
+  stroke(skirt,t=>gown(s*(.448-.284*t),t*.453,1,.008),.008,HONEY,gold,40);
+}
+// 绣线和花瓣在褶面局部坐标上缝制，不会悬空或在侧面变成朝向镜头的图块。
+function stitchFlower(parent,map,r,c1,c2,rotation,leaves=5){
+  for(let i=0;i<leaves;i++){
+    const a=rotation+i*TAU/leaves;
+    surface(parent,5,7,(u,v)=>{
+      const x=r*.437*(2*u-1)*pow(max(0,sin(PI*pow(v,1.41))),.56),y=r*v;
+      return [...map(x*cos(a)-y*sin(a),x*sin(a)+y*cos(a),.015+.009*sin(v*PI)),tint(c1,c2,v)];
+    },silk,false);
+  }
+  bead(parent,map(0,0,.022),r*.192,HONEY,gold,null,9);
+}
+function stitchLeaf(parent,map,x,y,dx,dy,w,c1,c2){
+  surface(parent,4,8,(u,v)=>{
+    const s=(u-.39)*w*sin(v*PI)/Math.hypot(dx,dy);
+    return [...map(x+v*dx+dy*s,y+v*dy-dx*s,.013+.004*sin(u*PI)),tint(c1,c2,.82*v+.18*u)];
+  },silk,false);
+}
+for(let i=0;i<15;i++){
+  const a=blend(.981,TAU-.981,i/14),t=.145+.039*sin(i*2.68);
+  const map=(x,y,o)=>gown(a+.737*x,t+.42*y,2,o);
+  stitchFlower(skirt,map,i%3===1 ? .102:.071,HONEY,CREAM,i*.883);
+  if(i===14)continue;
+  stroke(skirt,v=>{
+    const b=blend(a,a+(TAU-1.962)/14,v),h=.145+.039*blend(sin(i*2.68),sin((i+1)*2.68),v);
+    return gown(b,h-.041*sin(v*PI),2,.013);
+  },.007,GILT,gold,18,5);
+  stitchLeaf(skirt,map,.119,-.052,.116,.088,.045,JADE,CREAM);
+}
+for(const s of pair){
+  // 左右大襟山茶纹，金枝舒卷。
+  const spray=(x,y,o)=>gown(s*(.715+x),.337+y*.431,2,o);
+  stroke(skirt,t=>spray(.166-.308*t+.039*sin(t*TAU),-.326+.787*t,.013),.008,GILT,gold,42,6);
+  for(let i=0;i<5;i++){
+    const t=i*.178+.073,x=.166-.308*t+.039*sin(t*TAU),y=-.326+.787*t;
+    stitchLeaf(skirt,spray,x,y,i%2?-.128:.154,.153,.094,LAKE,MINT);
+  }
+  stitchFlower(skirt,(x,y,o)=>spray(x+.082,y-.044,o+.01),.133,0xf58859,CREAM,.18,6);
+  stitchFlower(skirt,(x,y,o)=>spray(x-.117,y-.03+.332,o+.01),.092,0xff9b6b,GILT,-.1);
+  stitchFlower(skirt,(x,y,o)=>spray(x-.096,y+.484,o+.01),.051,HONEY,CREAM,.11);
+}
+// 缀在襕上的小菱花与金籽，前后裙面采用相同返针节奏。
+for(let j=0;j<32;j++){
+  const a=j*TAU/32;
+  const mark=(x,y,o)=>gown(a+.721*x,.024+.352*y,1,o);
+  surface(skirt,4,6,(u,v)=>{
+    const x=(u-.5)*.083*(1-abs(2*v-1)),y=(v-.5)*.061;
+    return [...mark(x,y,.011),tint(BRASS,HONEY,1-sq(2*v-1))];
+  },gold,false);
+  bead(skirt,gown(a+PI/32,.025,1,.009),.011,JADE,stone,null,8);
+}
+const inset=(x,y,o)=>gown(x*.817,.162+y*.387,1,o);
+for(const s of pair){
+  stroke(skirt,t=>inset(s*(.023+.192*sin(t*PI)),t*.442-.162,.017),.008,BRASS,gold,25,6);
+  stitchLeaf(skirt,inset,s*.204,.128,s*.134,.128,.081,LAKE,JADE);
+  stitchLeaf(skirt,inset,s*.142,-.089,s*.178,.038,.072,JADE,MINT);
+}
+stitchFlower(skirt,inset,.151,RED,0xff9773,.16,7);
+for(const s of pair){
+  stroke(skirt,t=>inset(s*(.023+.128*sin(PI*t)),.284+.347*t,.015),.007,HONEY,gold,26,5);
+  stitchLeaf(skirt,inset,.109*s,.52,.117*s,.13,.07,LAKE,MINT);
+  stitchFlower(skirt,(x,y,o)=>inset(x+.139*s,y+.393,o+.012),.052,RED,0xf6a471,.15);
+}
+stitchFlower(skirt,(x,y,o)=>inset(x,y+.664,o),.074,HONEY,ROSE,.32);
+
+// 06 · 交领短襦和绛色束腰。衣襟条带按胸廓取深度，交叉处区分内外层。
+const bodyProfile=profile([[2.862,.537,.431],[3.06,.502,.391],[3.228,.548,.408],[3.486,.601,.421],[3.681,.626,.365],[3.751,.539,.33],[3.818,.355,.273],[3.871,.26,.238],[3.922,.217,.186]]);
+function bodice(a,y,off=0){
+  const [w,d]=bodyProfile(y),puff=.011*cos(11*a+3*y)*bell((y-3.31)/.21);
+  return [(w+off+puff)*sin(a),y,(d+off+puff)*cos(a)];
+}
+bead(torso,[0,3.964,0],[.224,.324,.22],PEACH,skin);
+surface(torso,84,34,(u,t)=>{
+  const a=TAU*u,y=blend(2.862,3.922,t);
+  const c=tint(0x60b3a7,0xe1f8df,smooth(3.096,3.795,y));
+  c.lerp(rgb(0xe69e83),.24*smooth(3.687,3.911,y));
+  return [...bodice(a,y),tone(c,.972+.046*cos(a*11+3*y))];
+});
+for(const s of pair){
+  const outside=s===1;
+  const lapel=(u,t)=>{
+    const y=blend(3.143,3.894,t),x=s*(blend(-.322,.21,t)+.039*sin(PI*t)+(u-.5)*.173*(1-.42*t));
+    const [w,d]=bodyProfile(y),a=Math.asin(clamp(x/w,-.995,.995));
+    const p=bodice(a,y,.004);p[2]+=(outside ? .058:.027)+.008*sin(u*PI);return p;
+  };
+  surface(torso,17,42,(u,t)=>{
+    const c=u<.158?RED:u<.235?GILT:u<.821?CREAM:DEEP;
+    return [...lapel(u,t),c];
+  },silk,false);
+  for(const u of [.172,.806,.989])stroke(torso,t=>lapel(u,t),.008,u===.806?HONEY:GILT,gold,37,6);
+}
+function sash(a,t,off=0){
+  const h=blend(2.903,3.252,t)-.051*sq(cos(a)),r=.583+.014*cos(TAU*t)+.014*sin(PI*t);
+  return [(r+off)*sin(a),h,(r-.106+off)*cos(a)];
+}
+surface(torso,88,20,(u,t)=>[...sash(u*TAU,t),tint(0x851834,0xe13d43,sin(PI*t))]);
+for(const i of [0,.096,.492,.91,1])stroke(torso,t=>sash(t*TAU,i,.004),i===.492 ? .021:.009,i===.492?0xff9570:GILT,gold,68);
+// 如意结和两股垂绦，珠玉围住中间的山茶。
+const [tiePivot,waistTies]=joint(torso,0,2.986,.524),shortPaths=[];
+for(const s of pair){
+  stroke(torso,t=>[s*(.035+.298*sq(sin(t*PI))),3.026+.073*sin(t*TAU),.513-.065*sq(sin(t*PI))],.019,HONEY,gold,36);
+  bead(torso,[s*.342,3.032,.445],.047,PEARL,stone);
+  const tail=[[s*.058,2.986,.524],[s*.159,2.806,.568],[s*.216,2.56,.656],[s*.282,2.309,.731],[s*.278,2.122,.826],[s*.353,1.989,.902]];
+  shortPaths.push(tail);
+  sweep(waistTies,tail,t=>.058+.034*t,t=>.022-.013*t,[0,0,1],(a,t)=>tint(RED,0xf6574e,.27+.56*t+.14*sin(a)),silk,38,14,s*.302);
+  const curveTail=curve(tail);
+  stroke(waistTies,t=>{const p=curveTail.getPoint(t);return [p.x,p.y,p.z+.024]},.008,GILT,gold,43,6);
+  bead(waistTies,tail[5],.039,HONEY,gold);
+  bead(waistTies,[s*.355,1.901,.929],[.053,.079,.05],JADE,stone);
+  stroke(skirt,t=>gown(s*(.12+.882*t),.963-.148*sin(t*PI)-.078*t,2,.039),.009,GILT,gold,38,6);
+  for(let i=1;i<8;i++){
+    const t=i/8;
+    bead(skirt,gown(s*(.12+.882*t),.963-.148*sin(t*PI)-.078*t,2,.043),.026,i===4?GILT:PEARL,stone,null,10);
+  }
+}
+bead(torso,[0,3.028,.516],[.177,.171,.057],HONEY,gold);
+camellia(torso,[0,3.029,.573],.152,[0,0,0],true,true);
+bead(torso,[0,2.826,.613],.052,JADE,stone);
+thread(figure,[[0,2.91,.577],[0,2.649,.682],[0,2.461,.731]],.011,GILT,gold);
+bead(figure,[0,2.443,.736],.04,GILT,gold);
+bead(figure,[0,2.298,.785],[.088,.132,.063],0x46beb2,stone,[.21,0,0]);
+bead(figure,[0,2.14,.844],.043,HONEY,gold);
+for(let i=0;i<6;i++){
+  const a=i*TAU/6;
+  thread(figure,[[0,2.13,.844],[.041*sin(a),1.975,.881+.034*cos(a)],[.062*sin(a),1.728,.972+.041*cos(a)]],.022,i%2?ROSE:RED,silk,11,6);
+}
+
+// 07 · 广袖。截面随肩、肘、腕转向，长轴逐渐垂落；袖口接里衬、镶边、内袖与手指。
+const sleeveProfile=profile([
+ // 参数  袖心 X Y Z             横轴 X Y Z             纵轴 X Y Z
+ [0,     .383,3.605,-.03,       .048,.072,-.016,      -.018,.023,.055],
+ [.122,  .539,3.57,-.016,       .194,.174,-.05,       -.035,.066,.256],
+ [.257,  .751,3.426,-.013,      .254,.225,-.067,      -.065,.141,.317],
+ [.494,  .965,3.059,.033,       .341,.172,.027,       -.091,.324,.401],
+ [.686,  1.083,2.724,.13,       .389,.103,.086,       -.104,.488,.329],
+ [.831,  1.167,2.547,.295,      .401,.074,.111,       -.091,.554,.263],
+ [1,     1.213,2.478,.529,      .404,.051,.136,       -.088,.562,.209]
+]);
+for(const s of pair){
+  const [pivot,arm]=joint(torso,s*.495,3.616,.08);
+  const S=(x,y,z)=>[s*x,y,z];
+  // The sleeve trails the wrist as one cloth piece; embroidery and cuff follow with it.
+  const sleevePivot=group(arm,s*1.213,2.478,.529);
+  const sleeveBody=group(sleevePivot,-s*1.213,-2.478,-.529);
+  function sleeve(a,t,margin=0,inside=0){
+    const [x,y,z,ax,ay,az,bx,by,bz]=sleeveProfile(t);
+    const wave=((1-4*t*(1-t))*(.035*cos(7*a+t*4.44)+.014*sin(13*a-3*t))+4*t*(1-t)*(.035*cos(8*a+1.6*t+.48*sin(3*a+4*t)+.65*s)+.014*sin(15*a-2*t+.8*s)));
+    const r=1+margin+wave*smooth(.053,.527,t);
+    const i=cos(a)*r,j=sin(a)*r;
+    return S(x+ax*i+bx*j+inside*.09,y+ay*i+by*j+.37*inside,z+az*i+bz*j-inside*.84);
+  }
+  surface(sleeveBody,82,52,(u,t)=>{
+    const a=u*TAU,band=smooth(.806,.827,t);
+    const color=tint(0xfff6da,MINT,smooth(.13,.77,t));
+    color.lerp(rgb(0x197a7c),band);
+    color.lerp(rgb(0x125566),smooth(.941,1,t));
+    return [...sleeve(a,t),tone(color,.96+.067*cos(a*7+4.44*t)+.05*sin(a*13-3*t))];
+  },silk,true,s===1);
+  surface(sleeveBody,82,15,(u,t)=>{
+    const a=u*TAU,c=tint(0x641835,0xf45143,pow(1-t,2.5));
+    return [...sleeve(a,1,-.031-.96*t*t,t*.319),c];
+  },silk,true,s!==1);
+  for(const [t,r,c] of [[.796,.01,LAKE],[.833,.016,GILT],[.954,.009,HONEY],[1,.022,CREAM]]){
+    stroke(sleeveBody,u=>sleeve(u*TAU,t,.005),r,c,t===.796?silk:gold,76,7);
+  }
+  for(let j=0;j<18;j++){
+    const center=j*TAU/18;
+    stroke(sleeveBody,t=>sleeve(center+t*TAU/18,.885+.031*cos(TAU*t),.013),.0066,GILT,gold,14,5);
+    bead(sleeveBody,sleeve(center,.866,.018),.016,CREAM,stone,null,8);
+  }
+  const blossoms=(x,y,o)=>sleeve(.587+2.24*x,.577-.52*y,2.5*o);
+  stitchLeaf(sleeveBody,blossoms,.069,.024,.178,.139,.098,LAKE,JADE);
+  stitchLeaf(sleeveBody,blossoms,-.089,-.049,-.123,-.108,.077,JADE,DEEP);
+  stitchFlower(sleeveBody,blossoms,.119,0xf59962,0xe84043,-.21,6);
+  stitchFlower(sleeveBody,(x,y,o)=>blossoms(.173+x,-.133+y,o),.061,BRASS,CREAM,.29);
+  // 袖内的白绫腕口。
+  const wrist=[S(1.065,2.931,.262),S(1.09,2.87,.515),S(1.062,2.799,.771)];
+  sweep(arm,wrist,t=>.185-.053*t,t=>.177-.048*t,[0,1,0],(a,t)=>t>.76?CREAM:MINT,silk,20,20);
+  stroke(arm,t=>S(1.063+.147*sin(t*TAU),2.8+.132*cos(t*TAU),.761+.046*cos(t*TAU)),.012,HONEY,gold,27);
+  arms.push({pivot,s,poseHand:makeHand(arm,s),sleevePivot});
+}
+// 掌指共用一张蒙皮。局部 X 从食指指向小指，Y 沿手指，Z 向掌心；在腕口外层镜像。
+function makeHand(arm,s){
+  const bones=[],colors=[],ids=[],weights=[],tri=[];
+  let points=[];
+  function bone(parent,name,x=0,y=0,z=0){
+    const b=new T.Bone();b.name=name;b.position.set(x,y,z);
+    if(parent)parent.add(b);
+    bones.push(b);return b;
+  }
+  const cuff=bone(null,'腕口'),palm=bone(cuff,'掌',0,.055,0);
+  function vertex(x,y,z,c,a=palm,b=a,t=0,reach=y){
+    // 袖内一圈固定，腕到掌渐变；每个指节两侧分摊弯曲量。
+    const free=smooth(-.012,.14,reach);
+    ids.push(0,bones.indexOf(a),bones.indexOf(b),0);
+    weights.push(1-free,free*(1-t),free*t,0);
+    rgb(c).toArray(colors,colors.length);
+    return points.push(xyz(x,y,z))-1;
+  }
+  // 同一绕序描述掌围、四个指根和掌侧的虎口，交界处直接共用顶点。
+  function rim(width,at){
+    const loop=[];
+    for(let x=0;x<width;x++)loop.push(at(x,0));
+    for(let z=0;z<4;z++)loop.push(at(width,z));
+    for(let x=width;x>0;x--)loop.push(at(x,4));
+    for(let z=4;z>0;z--)loop.push(at(0,z));
+    return loop;
+  }
+  function join(a,b,count=a.length){
+    for(let i=0;i<count;i++){
+      const j=(i+1)%a.length;
+      tri.push(a[i],b[i],a[j],a[j],b[i],b[j]);
+    }
+  }
+  const arch=u=>.016*u*u-.005,knuckle=u=>.184-.022*u*u-.006*u;
+  let last;
+  const rows=[
+    // 纵向位置、掌面半宽、侧缘弧高、中心与两侧的半厚度
+    [-.064,.086,.034,.108,.074],[.001,.086,.032,.105,.070],
+    [.038,.098,.030,.099,.061],[.059,.106,.029,.096,.060],
+    [.081,.116,.027,.091,.058],[.103,.125,.025,.086,.055],
+    [.124,.131,.023,.079,.051],[.145,.138,.018,.065,.045],
+    [.184,.146,.010,.049,.036]
+  ].map(([y,w,edge,h,side],row)=>{
+    const grid=[];
+    function at(i,j){
+      const key=5*i+j;
+      if(grid[key]!==undefined)return grid[key];
+      const u=i/8-1,v=j/2-1,distal=smooth(.124,.184,y);
+      const x=u*(w+(abs(u)===1?edge*(1-v*v):0));
+      const height=y+(knuckle(u)-.184)*distal;
+      const web=distal*sq(cos(i*PI/4));
+      const z=arch(u)*smooth(0,.184,y)+v*(blend(h,side,u*u)-.006*web);
+      return grid[key]=vertex(x,height,z,tint(PEACH,0xf7a18b,.12*distal+.24*web));
+    }
+    const loop=rim(16,at);
+    if(last){
+      // 左侧连续四行留给拇指，不在指根内部封面。
+      join(last,loop,row>2&&row<=6?loop.length-4:loop.length);
+    }else{
+      const center=vertex(0,y,0,PEACH);
+      loop.forEach((p,i)=>tri.push(center,p,loop[(i+1)%loop.length]));
+    }
+    last=loop;return at;
+  });
+  function digit(name,base,x,y,z,length,r,thumb=false){
+    const root=bone(palm,name+'根',x,y-palm.position.y,z);
+    const mid=bone(root,name+'中节',thumb?-.41*length:0,thumb?0:.41*length,0);
+    const tip=bone(mid,name+'末节',thumb?-.27*length:0,thumb?0:.27*length,0);
+    const joints=[palm,root,mid,tip],limits=[0,.28,.55,.81];
+    const bands=[[thumb?.166:.132,1.04],[.243,.993],[.325,.962],[.404,1],[.456,.973],
+      [.545,.925],[.612,.912],[.68,.948],[.735,.905],[.81,.894],
+      [.87,.85],[.923,.718],[.965,.528],[.991,.282]];
+    let prev=base;
+    for(const [t,size] of bands){
+      const d=t*length,k=t<limits[1]?0:t<limits[2]?1:2;
+      const mix=smooth(limits[k],limits[k+1],t),ring=[];
+      for(let i=0;i<base.length;i++){
+        const angle=TAU*(i/base.length-.375),u=cos(angle),v=sin(angle);
+        const crease=(bell((t-.41)/.044)+bell((t-.68)/.037))*max(0,v);
+        const width=u*r*size,depth=v*r*size*(.966-.065*crease);
+        const color=tint(PEACH,0xffaf97,.15+.44*t+.26*crease);
+        // 甲面与指腹共用曲面，末端逐圈收至同一圆顶。
+        color.lerp(rgb(0xffe7d9),.62*oval(u/.64,(t-.854)/.106)*max(0,-v));
+        ring.push(vertex(thumb?x-d:x+width,thumb?y+width:y+d,z+depth,color,
+                         joints[k],joints[k+1],mix,thumb?y+width+d*1.25:y+d));
+      }
+      join(prev,ring);prev=ring;
+    }
+    const end=vertex(thumb?x-length:x,thumb?y:y+length,z,0xffbea6,tip,tip,0,1);
+    prev.forEach((p,i)=>tri.push(end,prev[(i+1)%prev.length],p));
+    return {root,mid,tip};
+  }
+  const fingers=[
+    // 指长、半径、外展角、自然屈曲；指根沿掌弓前后错开。
+    ['食指',.164,.0335,.103,.270],['中指',.181,.034,.026,.323],
+    ['无名指',.162,.032,-.049,.376],['小指',.129,.028,-.126,.431]
+  ].map(([name,length,r,splay,curl],i)=>{
+    const u=(i-1.5)/2,base=rim(4,(x,z)=>rows[8](i*4+x,z));
+    return {...digit(name,base,.146*u,knuckle(u),arch(u),length,r),splay,curl};
+  });
+  const thumb=digit('拇指',rim(4,(i,z)=>rows[2+i](0,z)),-.142,.081,.008,.152,.042,true);
+  // 仅建模时柔化虎口和指蹼。法线、顶点色、索引与权重在绑定后不再改写。
+  const near=points.map(()=>[]);
+  for(let i=0;i<tri.length;i+=3){
+    const a=tri[i],b=tri[i+1],c=tri[i+2];
+    near[a].push(b);near[b].push(c);near[c].push(a);
+  }
+  for(let pass=0;pass<2;pass++)points=points.map((p,i)=>{
+    const mean=xyz();
+    for(const j of near[i])mean.add(points[j]);
+    return near[i].length?p.clone().lerp(mean.divideScalar(near[i].length),.32):p;
+  });
+  const geo=new T.BufferGeometry().setFromPoints(points);
+  geo.setIndex(tri);geo.computeVertexNormals();
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(ids,4));
+  geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4));
+  const mesh=new T.SkinnedMesh(geo,skin);
+  mesh.userData.live=true;mesh.frustumCulled=false;
+  mesh.castShadow=mesh.receiveShadow=true;
+  mesh.add(cuff);mesh.bind(new T.Skeleton(bones));
+  mesh.rotation.set(PI/2+.285,0,-.56,'ZXY');
+  const mount=group(arm,s*1.062,2.799,.771);mount.scale.x=s;mount.add(mesh);
+  // 只取混合后的通道，含说话的 hello / me / flower；收势和定格均直接赋角度。
+  return (wave,fold,fan,cup)=>{
+    const total=wave+fan+cup,lead=total>1?1/total:1+(1-total)*(2-total);
+    const raise=wave*lead,offer=fan*lead,listen=cup*lead;
+    const open=clamp(.83*wave+.64*fan+.26*raise+.19*offer),tuck=clamp(fold+.56*cup);
+    const gap=1-.88*fold+1.94*wave+1.45*fan+.3*cup;
+    palm.rotation.set(.40-1.10*raise-.98*offer-.86*listen+.12*fold,
+                      .03+.59*offer+.20*fold-.20*listen,.05-.21*fold-.12*raise+.39*offer+.13*listen,'XZY');
+    for(const {root,mid,tip,splay,curl} of fingers){
+      const bend=curl*(1-.88*open)+.34*tuck;
+      root.rotation.set(.55*bend-.106*open,0,splay*gap,'ZXY');
+      mid.rotation.x=bend;tip.rotation.x=.55*bend;
+    }
+    thumb.root.rotation.set(0,.13+.11*tuck-.068*open,-.31-.10*tuck+.18*open,'ZYX');
+    thumb.mid.rotation.set(0,.14+.16*tuck-.082*open,-.50-.11*tuck+.24*open,'ZYX');
+    thumb.tip.rotation.set(0,.14+.12*tuck-.09*open,-.32-.13*tuck+.19*open,'ZYX');
+  };
+}
+// 08 · 发后缎带。小结位于头发最外层，沿长发向左右分流，不与腰间挂坠共面。
+const hairTies=group(back),longPaths=[];
+for(const s of pair){
+  const points=[[s*.055,4.644,-1.198],[s*.245,4.31,-1.219],[s*.451,3.759,-1.129],[s*.671,3.035,-1.103],[s*.942,2.402,-1.047],[s*1.221,2.148,-.963],[s*1.292,1.883,-.854],[s*1.21,1.715,-.771]];
+  longPaths.push(points);
+  const ribbon=sweep(hairTies,points,t=>.063+.047*t,t=>.029-.016*t,[0,0,-1],(a,t)=>tint(RED,0xf86251,.304+.19*sin(a)+.285*t),silk,48,14,.683*s);
+  for(const a of [-.94,.94]){
+    const band=Array.from({length:49},(_,j)=>ribbon.at(a,j/48,1.065));
+    thread(hairTies,band,.007,HONEY,gold,48,6);
+  }
+  const [x,y,z]=points[7];
+  bead(hairTies,[x,y,z],.038,HONEY,gold);
+  bead(hairTies,[x,y-.103,z],[.052,.084,.052],JADE,stone);
+}
+bake(figure);
+
+// 各衣料组先按材质合批，再共用本组的骨架。权重只算一次，阴影和表面走同一套蒙皮。
+function bindCloth(root,bones,locate){
+  const parts=root.children.slice();
+  root.add(bones[0]);root.updateWorldMatrix(true,true);
+  const rig=new T.Skeleton(bones);
+  for(const part of parts){
+    const geo=part.geometry,pos=geo.attributes.position;
+    part.updateMatrix();geo.applyMatrix4(part.matrix); // 单件未合批时也换到组内坐标
+    const ids=new T.BufferAttribute(new Uint16Array(pos.count*4),4);
+    const weights=new T.BufferAttribute(new Float32Array(pos.count*4),4);
+    for(let i=0;i<pos.count;i++){
+      const [a,b,f,free=1]=locate(pos.getX(i),pos.getY(i),pos.getZ(i));
+      ids.setXYZW(i,0,a,b,0);weights.setXYZW(i,1-free,free*(1-f),free*f,0);
+    }
+    geo.setAttribute('skinIndex',ids);geo.setAttribute('skinWeight',weights);
+    const mesh=new T.SkinnedMesh(geo,part.material);
+    mesh.userData.live=true;mesh.frustumCulled=false;
+    mesh.castShadow=part.castShadow;mesh.receiveShadow=part.receiveShadow;
+    mesh.bind(rig,root.matrixWorld);root.remove(part);root.add(mesh);
+  }
+}
+// 三层共用连续的方位权重；腰下留一段不动，越近下缘越自由。0 号骨始终固定。
+const sectors=24,hemBones=Array.from({length:sectors+1},()=>new T.Bone());
+hemBones[0].add(...hemBones.slice(1));
+bindCloth(skirt,hemBones,(x,y,z)=>{
+  const q=sectors*(1+Math.atan2(x,z)/TAU),j=Math.floor(q);
+  return [1+j%sectors,1+(j+1)%sectors,q-j,smooth(2.42,.54,y)];
+});
+
+// 同一对带子共用一个批次，左右各一条关节链。按原曲线弧长投影，避免折弯处按高度错缝金线。
+const streamers=[];
+function bindTies(root,paths,short){
+  const n=short?4:6,bones=[new T.Bone()];
+  const tracks=paths.map((points,side)=>{
+    const knots=curve(points).getSpacedPoints(4*n),links=[];
+    let parent=bones[0],previous=xyz();
+    for(let j=0;j<n;j++){
+      const pivot=knots[4*j+2],link=new T.Bone();
+      link.position.subVectors(pivot,previous);parent.add(link);
+      bones.push(link);links.push(link);parent=link;previous=pivot;
+    }
+    streamers.push({links,short,s:pair[side]});return knots;
+  });
+  const edge=xyz(),offset=xyz();
+  bindCloth(root,bones,(x,y,z)=>{
+    const side=x<0?0:1,knots=tracks[side];
+    let nearest=Infinity,u=0;
+    for(let i=0;i<knots.length-1;i++){
+      edge.subVectors(knots[i+1],knots[i]);offset.set(x,y,z).sub(knots[i]);
+      const f=clamp(offset.dot(edge)/edge.lengthSq());
+      const d=offset.addScaledVector(edge,-f).lengthSq();
+      if(d<nearest){nearest=d;u=(i+f)/(knots.length-1)}
+    }
+    // 首 5% 锁在结上；末 5%、带尾滚金、金珠和玉坠都交给末节，不另算摆幅。
+    const q=n*clamp((u-.05)/.9),j=min(n-1,Math.floor(q)),next=1+side*n+j;
+    return [j?next-1:0,next,q-j];
+  });
+}
+bindTies(waistTies,shortPaths,true);
+// 只缓存前襟的顶点和原高；三层布、滚边、刺绣共用同一开口曲线，保留原蒙皮。
+const gaitPanels=[];
+skirt.traverse(o=>{
+  if(!o.isMesh)return;
+  const pos=o.geometry.attributes.position,indices=[],base=[],depth=[],rise=[];
+  const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+    // Keep every hem vertex at its original height; gait only opens a narrow front slit.
+    const h=ease((z-.24)/.42)*ease((1.06-abs(x))/.54)*Math.max(0,2.51-y)*.016;
+    if(h>0){indices.push(i);base.push(x);depth.push(z);rise.push(h)}
+  }
+  if(indices.length)gaitPanels.push({pos,indices,base,depth,rise});
+});
+let gaitOpen=0,gaitPhase=0,gaitStyle=null;
+function poseLegs(weight){
+  if(weight!==gaitOpen){
+    gaitOpen=weight;
+    for(const {pos,indices,base,depth,rise} of gaitPanels){
+      for(let j=0;j<indices.length;j++){
+        const i=indices[j],phase=gaitPhase+Math.atan2(base[j],depth[j]);
+        pos.setX(i,base[j]+weight*rise[j]*Math.sin(phase));
+        pos.setZ(i,depth[j]+weight*rise[j]*.62*Math.cos(phase));
+      }
+      pos.needsUpdate=true;
+    }
+  }
+  for(const {s,hip,knee,ankle} of gaitLegs){
+    const phase=gaitPhase+(s<0?PI:0),swing=Math.max(0,sin(phase));
+    const bend=weight*(gaitStyle?.flex||0)*swing*swing;
+    const stride=weight*(gaitStyle?.stride||0)*cos(phase);
+    hip.rotation.x=-bend+stride;
+    knee.rotation.x=2*bend;
+    ankle.rotation.x=-bend-stride;
+    // 补回支撑腿前后摆动造成的离地量。
+    hip.position.y=2.46-2.22*(1-cos(stride));
+  }
+}
+bindTies(hairTies,longPaths,false);
+
+// 09 · 影棚。三盏定向灯加天光，主灯投射实阴影；桌面只留随视角变化的柔和接触影。
+scene.add(new T.HemisphereLight(0xfffaf5,0xffdadb,1.43));
+function lamp(color,intensity,x,y,z){
+  const l=new T.DirectionalLight(color,intensity);
+  l.position.set(x,y+3.24,z);l.target.position.set(0,3.24,0);
+  scene.add(l,l.target);return l;
+}
+const key=lamp(0xfff2e6,2.02,-4.6,6.1,5.47);
+lamp(0xd2eeff,.946,5.3,1.557,5.21);
+lamp(0xffdfad,2.37,2.6,3.3,-4.04);
+key.castShadow=true;
+Object.assign(key.shadow.camera,{left:-4,right:4,top:4,bottom:-4,near:3,far:16});
+key.shadow.camera.updateProjectionMatrix();
+key.shadow.mapSize.setScalar(mobile?768:1024);
+key.shadow.normalBias=.014;key.shadow.bias=-.00031;key.shadow.intensity=.49;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+renderer.outputColorSpace=T.SRGBColorSpace;
+const shadow=group(scene);
+function pool(x,z,w,d,opacity){
+  const n=64,m=18;
+  const patch=surface(shadow,n,m,(u,v)=>[x+sin(u*TAU)*v*w,-.012,z+cos(u*TAU)*v*d,0x623d39],painted);
+  const colors4=new Float32Array(n*(m+1)*4);
+  for(let j=0;j<=m;j++)for(let i=0;i<n;i++){
+    const p=(j*n+i)*4;
+    rgb(0x633e38).toArray(colors4,p);colors4[p+3]=opacity*sq(1-sq(j/m))*bell(1.37*j/m);
+  }
+  patch.geometry.setAttribute('color',new T.BufferAttribute(colors4,4));
+  patch.material=new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true,transparent:true,depthWrite:false});
+}
+pool(.091,-.071,1.914,1.403,.223);pool(.024,.052,1.023,.893,.228);
+for(const s of pair)pool(s*.326,s*.06,.421,.668,.413);
+// 只在行礼时舒展的落英，每片有独立的弯曲与转动。
+for(let i=0;i<13;i++){
+  const flower=surface(scene,9,10,(u,v)=>{
+    const q=2*u-1;
+    return [q*.079*pow(max(.0001,sin(v*PI)),.57),.23*(v-.5)-.019*pow(v,4)*(1-q*q),.023*q*q+.048*v*v,tint(ROSE,0xffc4a5,v)];
+  },petal,false);
+  flower.castShadow=false;flower.receiveShadow=false;flower.visible=false;petals.push(flower);
+}
+
+// 10 · 视角、手势与动作共用一个时钟。默认构图同时满足高度和宽度，缩放围绕上半身。
+const home=0,zoomStep=1.15,maxZoom=2.45;
+// 逻辑比例用双精度正规数；相机另按 WebGL 单精度保护投影系数。
+const minNormal64=2**-1022,minNormal32=2**-126;
+const view={yaw:home,aim:home,zoom:1,target:1,aspect:1,extent:7.2,clear:false,spin:0,focusY:3.218,baseExtent:7.2};
+const model={age:0,bowAt:-10,turn:0};
+const touches=new Map();let gesture=null;
+const distance=()=>{const [a,b]=touches.values();return Math.hypot(a.x-b.x,a.y-b.y)};
+function fit(){
+  const w=max(1,stage.clientWidth),h=max(1,stage.clientHeight);
+  view.aspect=w/h;view.extent=max(view.baseExtent,4.85/view.aspect); // 默认视角给小跳和转身时的袖缘留出余量
+  const ratio=min(max(1.34,window.devicePixelRatio||1),mobile?1.85:2.1,sqrt(3750000/(w*h)));
+  renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);
+  const y=view.extent*.5,x=y*view.aspect;
+  camera.left=-x;camera.right=x;camera.top=y;camera.bottom=-y;
+  updateCamera();
+}
+function updateCamera(){
+  const y=view.focusY+(view.zoom>1?(1-1/view.zoom)*2.958:0);
+  camera.position.set(0,y+1.946,18);camera.lookAt(0,y,0);
+  // 正交矩阵的横纵系数是 zoom / 半幅。保护送入 GPU 的矩阵，不回写用户比例。
+  camera.zoom=max(view.zoom,minNormal32*max(camera.right,camera.top));
+  camera.updateProjectionMatrix();
+}
+function magnify(z){
+  if(!Number.isFinite(z)||z<=0)return;
+  manualInput();
+  view.target=clamp(z,minNormal64,maxZoom);
+  const pct=view.target*100;
+  const text=pct>=10?Math.round(pct):pct>=.01?Number(pct.toPrecision(2)):pct.toExponential(1);
+  $('zoom').textContent=text+'%';
+  $('more').disabled=view.target>=maxZoom;
+}
+function stepZoom(up){magnify(up?view.target*zoomStep:view.target/zoomStep)}
+
+// 动作只写相对待机的增量。切换时从上一帧的实际姿态混入新动作，不排队、不重启时钟。
+const gaitClips={
+  march:{duration:Infinity,period:1.04,still:.26,flex:.55,stride:.035,arm:.11},
+  stroll:{duration:Infinity,period:1.58,still:.395,flex:.37,stride:.175,arm:.19},
+  jog:{duration:Infinity,period:.68,still:.17,flex:.72,stride:.246,arm:.28}
+};
+const clips={
+  ...gaitClips,
+  bow:{duration:2.86,still:1.2},wave:{duration:2.46,still:.81},listen:{duration:2.65,still:1.3},
+  shake:{duration:1.92,still:.71},hop:{duration:1.43,still:.59},doze:{duration:3.58,still:2.08},
+  talk:{duration:3.68,still:2.50},
+  dance:{duration:2.86,still:1.37},glance:{duration:1.86},nod:{duration:1.44},cuff:{duration:2.12}
+};
+const neutral={lift:0,turn:0,dip:0,bend:0,twist:0,lean:0,nod:0,look:0,tilt:0,close:0,
+               jaw:0,spread:0,round:0,press:0,smile:0,brow:0,quirk:0,
+               fold:0,fan:0,wave:0,cup:0,flutter:0,bloom:0};
+const channels=Object.keys(neutral),frame={...neutral},outgoing={...neutral};
+const moveButtons=document.querySelectorAll('button[data-move]'),idleButton=$('idle');
+const reactions=['glance','nod','cuff'];
+let action=null,idleEnabled=true,idleAt=0,lastReaction='';
+function postpone(){idleAt=model.age+16+12*Math.random()}
+function highlight(name){
+  for(const button of moveButtons){
+    if(button.dataset.move===name)button.setAttribute('aria-current','true');
+    else button.removeAttribute('aria-current');
+  }
+}
+function restPose(){
+  action=null;Object.assign(frame,neutral);Object.assign(outgoing,neutral);model.bowAt=-10;
+gaitStyle=null;gaitPhase=0;poseLegs(0);
+  highlight(null);postpone();
+}
+function play(name,automatic=false){
+  if(failed||(gesture&&name))return;
+  if(gaitClips[name]&&action?.name===name)name=null;
+  if(name==='talk'&&action?.name==='talk')name=null; // 再点按当前姿态淡出。
+  if(name==='bow'&&action?.name==='bow'&&model.age-model.bowAt<=2.51)return;
+  Object.assign(outgoing,frame);
+  // 旋舞中换动作，沿最短弧收回；越接近背面，越多留一点收势时间。
+  outgoing.turn=Math.atan2(sin(frame.turn),cos(frame.turn));
+  const fade=action&&!reduced ? .24+.115*abs(outgoing.turn):0;
+  const duration=!name?fade:reduced?1.2:clips[name].duration;
+  action={name,at:model.age,fade,duration,automatic};
+  if(name==='bow')model.bowAt=model.age;
+  highlight(name);
+}
+function manualInput(rotating=false){
+  postpone();
+  if(action?.automatic||action?.name==='dance')play(null);
+  // 接手旋转时以眼前朝向为起点，不能让收势或旧拖动与手指争夺朝向。
+  if(rotating&&frame.turn){
+    const offset=Math.atan2(sin(frame.turn),cos(frame.turn));
+    view.yaw+=offset;view.aim+=offset;
+    if(gesture&&!gesture.pinch)gesture.angle+=offset;
+    frame.turn=outgoing.turn=0;
+  }
+}
+function reset(){
+  for(const id of touches.keys())if(stage.hasPointerCapture(id))stage.releasePointerCapture(id);
+  touches.clear();gesture=null;stage.classList.remove('moving');
+  restPose();view.yaw=view.aim=home;view.spin=model.turn=0;resetCloth();
+  magnify(1);view.zoom=1;
+}
+function greet(){play('bow')}
+function syncIdle(){
+  const enabled=idleEnabled&&!reduced;
+  idleButton.disabled=reduced;
+  idleButton.setAttribute('aria-checked',String(enabled));
+  idleButton.querySelector('span').textContent=reduced?'减少动态':'待机';
+  idleButton.title=reduced?'系统已开启减少动态：暂停待机反应，点选动作展示定格':(enabled?'关闭':'开启')+'待机小反应';
+  if(!enabled&&action?.automatic)play(null);
+  postpone();
+}
+idleButton.addEventListener('click',()=>{idleEnabled=!idleEnabled;syncIdle()});
+motionPreference.addEventListener('change',event=>{
+  reduced=event.matches;restPose();view.spin=model.turn=0;resetCloth();syncIdle();
+});
+document.addEventListener('visibilitychange',postpone);
+syncIdle();
+$('alpha').addEventListener('click',()=>{
+  if(failed)return;
+  postpone();view.clear=!view.clear;shadow.visible=!view.clear;
+  document.body.classList.toggle('clear',view.clear);
+  $('alpha').setAttribute('aria-pressed',String(view.clear));
+  $('alpha').title=view.clear?'恢复月色背景':'切换透明底，方格表示透明区域';
+});
+for(const button of moveButtons)button.addEventListener('click',()=>play(button.dataset.move));
+$('reset').addEventListener('click',reset);
+const gaitButtons=document.querySelectorAll('#gaits button');
+for(const button of gaitButtons)button.addEventListener('click',()=>play(button.dataset.gait));
+$('more').addEventListener('click',()=>stepZoom(true));
+$('less').addEventListener('click',()=>stepZoom(false));
+stage.addEventListener('wheel',event=>{
+  if(failed||event.deltaY===0)return;
+  event.preventDefault();
+  const dy=event.deltaY*(event.deltaMode===1?18:event.deltaMode===2?180:1);
+  magnify(view.target*exp(-clamp(dy,-180,180)*.00147));
+},{passive:false});
+stage.addEventListener('pointerdown',event=>{
+  if(failed||event.button!==0||touches.size>=2)return;
+  manualInput();
+  touches.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  stage.setPointerCapture(event.pointerId);stage.classList.add('moving');
+  if(touches.size===2){gesture={pinch:true,dist:distance()};return}
+  view.aim=view.yaw;view.spin=0;
+  gesture={x:event.clientX,y:event.clientY,angle:view.yaw,moved:false};
+});
+stage.addEventListener('pointermove',event=>{
+  if(!touches.has(event.pointerId))return;
+  touches.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  if(gesture.pinch){
+    const gap=distance();
+    if(!Number.isFinite(gap)||gap<=0)return;
+    if(gesture.dist>0)magnify(view.target*(gap/gesture.dist));
+    gesture.dist=gap;return;
+  }
+  const dx=event.clientX-gesture.x,dy=event.clientY-gesture.y;
+  if(Math.hypot(dx,dy)>4)gesture.moved=true;
+  if(gesture.moved){
+    if(!gesture.rotating){manualInput(true);gesture.rotating=true}
+    view.aim=gesture.angle+TAU*dx/max(261,min(682,stage.clientWidth*.96));
+  }
+});
+function release(event){
+  if(!touches.delete(event.pointerId))return;
+  if(touches.size){
+    const [last]=touches.values();
+    // 双指变回单指后重计拖动阈值，松开时也不把它当成轻点。
+    gesture={...last,moved:false,afterPinch:true,angle:view.aim};return;
+  }
+  const tap=!gesture.moved&&!gesture.pinch&&!gesture.afterPinch&&event.type==='pointerup';
+  gesture=null;stage.classList.remove('moving');postpone();
+  if(tap)greet();
+}
+for(const name of ['pointerup','pointercancel','lostpointercapture'])stage.addEventListener(name,release);
+window.addEventListener('keydown',event=>{
+  if(failed||event.altKey||event.ctrlKey||event.metaKey)return;
+  switch(event.key){
+    case 'ArrowLeft':manualInput(true);view.aim-=PI/12;break;
+    case 'ArrowRight':manualInput(true);view.aim+=PI/12;break;
+    case 'Home':case '0':reset();break;
+    case '+':case '=':stepZoom(true);break;
+    case '-':case '_':stepZoom(false);break;
+    case ' ':case 'Enter':
+      if(event.target.closest?.('button'))return;
+      if(!event.repeat)greet();break;
+    default:return;
+  }
+  event.preventDefault();
+});
+// 无声短句「你好，陪我赏花吧」。按韵母转折插值：[秒，开颌，展宽，圆唇，双唇压合]。
+const talkMouth=profile([
+  [0,0,0,0,0],[.14,0,.16,0,0],[.23,.13,.53,0,0],[.35,.29,1,0,0],[.44,.21,.59,0,0], // 你 n-i
+  [.60,.92,.10,0,0],[.79,.36,0,.95,0],                                           // 好 h-a-o
+  [.93,0,0,0,0],[1.12,0,0,0,0],                                                  // 逗号，含笑换气
+  [1.21,0,0,0,1],[1.29,0,0,0,1],[1.40,.58,.50,0,0],[1.54,.25,.95,0,0],           // 陪 p-e-i
+  [1.67,.26,0,1,0],[1.81,.62,0,.83,0],                                          // 我 w-o
+  [1.96,.14,.18,.25,0],[2.10,.96,.14,0,0],[2.23,.33,.06,.05,0],                 // 赏 sh-a-ng
+  [2.35,.27,0,.95,0],[2.50,1,.12,0,0],[2.61,.71,.18,0,0],                       // 花 h-u-a
+  [2.71,0,0,0,1],[2.79,0,0,0,1],[2.91,.69,.18,0,0],[3.04,.38,.34,0,0],          // 吧 b-a
+  [3.20,0,0,0,0]                                                                // 收口，笑意稍留
+]);
+// 各段以秒计，pulse 的四个时刻依次为起、到、留、收。
+function sampleMove(name,u,p){
+  if(gaitClips[name]){
+    gaitStyle=gaitClips[name];
+    gaitPhase=TAU*(u%gaitStyle.period)/gaitStyle.period;
+    p.twist=-.058*cos(gaitPhase);
+    p.lean=.024*sin(gaitPhase);
+    return;
+  }
+  const pulse=(a,b,c,d)=>smooth(a,b,u)*(1-smooth(c,d,u));
+  switch(name){
+    case 'talk':{
+      [p.jaw,p.spread,p.round,p.press]=talkMouth(u);
+      const hello=pulse(.02,.32,.62,.99),me=pulse(1.1,1.56,1.82,2.21);
+      const flower=pulse(1.78,2.33,2.56,3.14),end=pulse(2.62,2.97,3.05,3.55);
+      p.smile=.65*pulse(.04,.33,1.03,1.36)+.84*pulse(1.95,2.55,3.29,3.66);
+      p.brow=.64*hello+.34*me+.78*flower;p.quirk=.29*me-.24*end;
+      p.close=pulse(.89,.99,1.02,1.17)+.16*pulse(2.97,3.18,3.28,3.61);
+      p.nod=-.045*hello+.092*pulse(.36,.67,.72,1.12)-.058*flower+.075*end;
+      p.look=-.063*hello+.055*me;p.tilt=-.065*hello+.09*flower+.052*end;
+      p.wave=.41*hello;p.fold=.24*me;p.fan=.36*flower;
+      break;
+    }
+    case 'bow':{
+      const bow=pulse(.382,1.042,1.377,2.113),smile=pulse(1.891,2.17,2.285,2.757);
+      p.fold=pulse(0,.594,1.857,2.492);p.dip=.059*bow;p.bend=.249*bow;
+      p.nod=.17*bow-.026*smile;p.tilt=.104*smile;p.close=pulse(.492,.774,1.599,1.924);
+      p.flutter=pulse(.321,.767,1.884,2.746);p.bloom=pulse(.365,.878,2.151,2.851);
+      p.brow=-.32*bow+.46*smile;p.smile=.88*smile;
+      break;
+    }
+    case 'wave':{
+      const prep=pulse(0,.22,.26,.54),up=pulse(.18,.68,1.81,2.39);
+      const beat=sin(TAU*1.65*(u-.63))*pulse(.54,.78,1.71,2.1);
+      p.dip=.045*prep;p.fold=.26*prep+.09*up;p.wave=.96*up+.18*beat;
+      p.look=-.12*up;p.lean=-.041*up;p.tilt=-.093*up+.023*beat;
+      p.nod=.085*prep+.072*pulse(1.78,2.04,2.06,2.44);p.flutter=.49*up;
+      p.brow=.64*up;p.quirk=.14*beat;p.smile=.96*up;p.spread=.38*up;
+      break;
+    }
+    case 'listen':{
+      const prep=pulse(0,.21,.24,.53),ear=pulse(.17,.84,1.84,2.59),echo=pulse(1.04,1.29,1.4,1.78);
+      p.bend=.075*ear;p.lean=-.036*ear;p.look=-.19*ear;
+      p.tilt=.048*prep-.185*ear-.043*echo;p.nod=-.065*ear+.066*echo;
+      p.cup=pulse(.32,.96,1.75,2.44)+.064*echo;p.fold=.075*ear;
+      p.brow=.46*ear;p.quirk=.39*ear+.12*echo;p.round=.25*ear;
+      break;
+    }
+    case 'shake':{
+      const no=sin((u-.18)*TAU*1.39)*pulse(.13,.39,1.22,1.83);
+      p.nod=.083*pulse(0,.19,.22,.46)-.024*pulse(.42,.61,1.24,1.7);
+      p.look=.436*no;p.twist=-.055*no;p.tilt=.057*no;p.fold=.39*pulse(.05,.4,1.43,1.91);
+      p.close=pulse(.04,.16,.21,.38);p.flutter=.64*pulse(.25,.56,1.33,1.91);
+      p.brow=-1.3*p.fold;p.smile=-1.7*p.fold;p.press=1.8*p.fold;
+      break;
+    }
+    case 'hop':{
+      const crouch=pulse(0,.24,.26,.36),land=pulse(.84,.96,1,1.34);
+      const f=clamp((u-.36)/.48),air=4*f*(1-f);
+      p.lift=.217*air;p.dip=.098*crouch+.079*land;p.bend=.142*crouch+.092*land;
+      p.nod=.102*crouch-.036*air+.085*land;p.tilt=.067*pulse(.73,1.04,1.12,1.42);
+      p.fold=.37*crouch+.22*land;p.fan=pulse(.24,.56,.77,1.16);
+      p.close=pulse(.32,.47,.7,.89);p.flutter=.93*pulse(.21,.51,.99,1.42);
+      p.brow=.81*air;p.smile=.96*p.fan;p.jaw=.56*air;p.spread=.42*air;
+      break;
+    }
+    case 'doze':{
+      const sleep=pulse(.21,1.12,2.56,3.12),slip=pulse(1.49,2.03,2.22,2.79),wake=pulse(2.65,2.96,3,3.55);
+      p.dip=.056*sleep+.029*slip;p.bend=.086*sleep;p.nod=.146*sleep+.168*slip-.119*wake;
+      p.tilt=.136*sleep-.064*wake;p.fold=.64*sleep;p.fan=.24*wake;
+      p.close=max(.62*pulse(0,.34,.38,.62),pulse(.55,1.1,2.59,2.87),pulse(3.05,3.15,3.2,3.37));
+      p.brow=-.51*sleep+.85*wake;p.round=.42*sleep+.68*wake;p.jaw=.12*sleep+.33*wake;
+      break;
+    }
+    case 'dance':{
+      const prep=pulse(0,.34,.36,.71),open=pulse(.24,.86,1.89,2.66),finish=pulse(1.99,2.25,2.32,2.84);
+      p.turn=TAU*smooth(.39,2.18,u)-.265*prep+.105*finish;
+      p.fold=.46*prep+.35*finish;p.fan=1.08*open;p.dip=.061*prep+.048*finish;
+      p.twist=.088*open;p.look=.18*prep-.14*open;p.tilt=.086*open-.067*finish;
+      p.nod=.09*prep-.069*open+.078*finish;p.flutter=pulse(.33,.83,2.07,2.83);
+      p.smile=.84*open+.43*finish;p.brow=.53*open;p.quirk=-.26*finish;
+      break;
+    }
+    case 'glance':{
+      const peek=pulse(0,.63,1.09,1.83);
+      p.look=.164*peek;p.tilt=-.062*peek;p.nod=-.046*peek;break;
+    }
+    case 'nod':
+      p.nod=.119*pulse(0,.34,.39,.81)+.049*pulse(.73,.97,1.04,1.42);
+      p.close=pulse(.12,.26,.32,.48);break;
+    case 'cuff':{
+      const tuck=pulse(.08,.78,1.17,2.09);
+      p.fold=.29*tuck;p.wave=.24*tuck;p.look=-.1*tuck;p.nod=.073*tuck;break;
+    }
+  }
+}
+function advanceMove(){
+  if(!action&&idleEnabled&&!reduced&&!gesture&&!document.hidden&&model.age>=idleAt&&
+     view.aim===view.yaw&&view.target===view.zoom){
+    const pool=reactions.filter(name=>name!==lastReaction);
+    lastReaction=pool[Math.floor(Math.random()*pool.length)];play(lastReaction,true);
+  }
+  if(!action)return;
+  const {name,at,fade,duration}=action,elapsed=model.age-at;
+  if(elapsed>=duration){restPose();return}
+  Object.assign(frame,neutral);
+  if(name)sampleMove(name,reduced?clips[name].still:elapsed,frame);
+  if(reduced){
+    // 点选只短暂定格在标志姿态，不跳、不转、不飘花。
+    frame.lift=frame.turn=frame.flutter=frame.bloom=0;
+  }else if(elapsed<fade){
+    const mix=ease(elapsed/fade);
+    for(const k of channels)frame[k]=blend(outgoing[k],frame[k],mix);
+  }
+}
+// X：转动惯性，Y：起落，Z：横风。裙摆取第二段，短绦取前四段，长带延迟至第六段。
+const clothDrive=xyz(),wake=Array.from({length:6},()=>({lag:xyz(),velocity:xyz()}));
+let clothYaw=null,clothHeight=0;
+function resetCloth(){
+  clothYaw=null;clothHeight=0;clothDrive.set(0,0,0);
+  for(const {lag,velocity} of wake){lag.set(0,0,0);velocity.set(0,0,0)}
+}
+function poseCloth(p,t,dt){
+  // 短绦固定在腰结，俯身时抵消前倾，保留垂度；长带仍随发后关节。
+  tiePivot.rotation.x=-1.36*waist.rotation.x-.36*p.dip;
+  const yaw=figure.rotation.y,height=p.lift-p.dip;
+  if(!reduced&&clothYaw!==null&&dt>0){
+    // 读混合后的实际朝向。旋舞跨整圈、打断和手势接管都只取最短角差。
+    const delta=yaw-clothYaw,rate=1/max(.002,dt);
+    const spin=.215*Math.atan2(sin(delta),cos(delta))*rate+.8*p.twist;
+    const rise=.66*(clothHeight-height)*rate+1.65*p.lift+.1*p.fan;
+    const wind=.17*sin(1.78*t)+.07*sin(3.07*t+.5)+.22*p.flutter*sin(5.24*t)
+              -1.4*p.lean+.78*p.tilt-.38*p.look+.1*p.wave;
+    clothDrive.set(clamp(spin,-1,1),clamp(rise,-1,1),clamp(wind,-.7,.7));
+    // 只细分原时钟的 dt。普通收势不清速度，依次回弹；复位和减少动态清空整条链。
+    const steps=Math.ceil(dt*120),h=dt/steps;
+    for(let step=0;step<steps;step++){
+      let goal=clothDrive;
+      for(let j=0;j<wake.length;j++){
+        const {lag,velocity}=wake[j],omega=31-1.6*j,k=omega*omega*h;
+        velocity.multiplyScalar(1-1.32*omega*h).addScaledVector(goal,k).addScaledVector(lag,-k);
+        lag.addScaledVector(velocity,h);goal=lag;
+      }
+    }
+  }
+  clothYaw=yaw;clothHeight=height;
+  // 每帧从绑定姿态写绝对量；两侧开衩、前幅刺绣和后襕沿圆周错峰起伏。
+  const {x:turn,y:lift,z:gust}=wake[1].lag,echo=wake[4].lag.z;
+  const flare=clamp(.9*sq(turn)+.68*abs(lift));
+  for(let i=0;i<sectors;i++){
+    const bone=hemBones[i+1],a=TAU*i/sectors;
+    const ripple=.068*gust*sin(2*a)+.044*echo*cos(3*a)+.038*flare*sin(3*a-4.9*t);
+    const twist=-.256*turn+.063*gust+.32*ripple,spread=.123*flare+.64*ripple;
+    bone.rotation.y=twist;
+    bone.position.set(.107*gust+spread*sin(a+twist),
+      clamp(.055*sq(turn)+.128*lift+.034*turn*sin(a)+ripple,-.128,.213),.92*spread*cos(a+twist));
+  }
+  for(const {links,short,s} of streamers){
+    const n=links.length;
+    for(let j=0;j<n;j++){
+      const {x:spin,y:rise,z:wind}=wake[j].lag,u=(j+.5)/n;
+      const energy=clamp(.84*abs(spin)+.7*abs(rise));
+      const curl=.26*wind+.112*energy*sin(4.95*t+.72*s-3.7*u);
+      const bend=short?clamp(-.22*spin+.79*curl+s*(.16*rise+.068*energy),-.34,.34)
+                      :clamp(.37*spin+1.18*curl+s*(.255*rise+.19*energy),-.68,.68);
+      const pitch=(short?-.115:.26)*energy+(short?-.07:.12)*abs(wind),k=(.64+.88*u)/n;
+      links[j].rotation.set(pitch*k,(-.13*spin+.27*s*wind)*k,bend*k,'ZXY');
+    }
+  }
+}
+function pose(dt){
+  gaitStyle=null;
+  advanceMove();
+  const p=frame,t=model.age,u=t-model.bowAt,rest=reduced?0:1;
+  const breath=sin(t*1.938-.41)*rest,sway=sin(t*1.11)*rest;
+  const previous=view.yaw;
+  view.yaw=blend(view.yaw,view.aim,reduced?1:1-exp(-dt*(gesture?41:13)));
+  if(abs(view.yaw-view.aim)<.00012)view.yaw=view.aim;
+  if(view.zoom!==view.target){
+    // 在对数空间收敛，误差按比例判断；跨越多个量级也不依赖固定的小数步长。
+    const gap=Math.log(view.target)-Math.log(view.zoom);
+    view.zoom=reduced||abs(gap)<.00012?view.target:exp(Math.log(view.target)-gap*exp(-dt*18));
+  }
+  view.spin=reduced?0:blend(view.spin,clamp((view.yaw-previous)/max(.002,dt),-4,4),1-exp(-10*dt));
+  model.turn=blend(model.turn,view.spin,1-exp(-dt*5));
+  figure.rotation.y=shadow.rotation.y=outfit.rotation.y=view.yaw+p.turn;
+  figure.visible=shadow.visible=mode==='jiangxue'&&!view.clear;outfit.visible=mode==='outfit';
+  figure.position.y=p.lift;
+  const gaitTarget=gaitStyle?1:0;
+  poseLegs(reduced?gaitTarget:gaitTarget?Math.min(1,gaitOpen+dt*4):Math.max(0,gaitOpen-dt*4));
+  for(const button of gaitButtons){
+    const pressed=String(button.dataset.gait===action?.name);
+    if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
+  }
+  for(const patch of shadow.children)patch.material.opacity=1-2.5*p.lift;
+  waist.position.y=2.99+.018*breath-p.dip;
+  waist.rotation.set(p.bend-.006*breath,p.twist+.014*sway,p.lean+.009*sway);
+  neck.position.y=3.892+.011*breath;
+  neck.rotation.set(p.nod+.012*breath,p.look+.034*sin(t*.984+.77)*rest,-.021+.022*sway+p.tilt);
+  tresses.rotation.set(-.54*(p.bend+p.nod)+.018*sin(t*1.89)*rest,.016*model.turn-.16*p.look,
+                       .016*sin(1.537*t-.7)*rest+.014*model.turn-.42*p.tilt);
+  poseCloth(p,t,dt);
+  const blink=(phase)=>smooth(0,.087,phase)*(1-smooth(.103,.232,phase));
+  const close=reduced?p.close:max(p.close,blink((t+1.476)%4.286),blink((t+4.744)%11.41));
+  updateFace(p,close);
+  for(const {pivot,s,poseHand,sleevePivot} of arms){
+    const gaitSwing=gaitStyle&&!reduced?Math.sin(gaitPhase+(s<0?PI:0))*gaitStyle.arm:0;
+    const sleeveLag=reduced?0:.035*Math.sin(t*2.2+s*.8)+.26*p.flutter+.34*gaitSwing+.045*s*model.turn;
+    const wave=s<0?p.wave:0,cup=s>0?p.cup:0;
+    const forward=(s>0 ? .429:.356)*p.fold+.752*wave+.91*cup+.392*p.fan;
+    const inward=(s>0 ? .494:.525)*p.fold+.235*wave+.09*cup+.085*p.fan;
+    const outward=.012*sway*(1-p.fold)+.883*wave+.417*cup+.587*p.fan;
+    pivot.rotation.set(-.113+.016*breath-forward-gaitSwing,-s*(.142+inward),s*(outward+.30*gaitSwing),'YXZ');
+    sleevePivot.rotation.set(.20*sleeveLag,.12*s*sleeveLag,s*sleeveLag,'XYZ');
+    poseHand(wave,p.fold,p.fan,cup);
+  }
+  for(const {d,phase,side,length} of drops){
+    const lag=.056*sin(t*2.617+phase*.66)*rest+.104*sin(6.73*t+length*1.133)*p.flutter;
+    d.rotation.x=-waist.rotation.x-neck.rotation.x+lag-.105*side*model.turn;
+    const swing=-neck.rotation.z+side*(.054+.026*sin(t*2.21+phase)*rest)+.021*model.turn+.39*lag;
+    d.rotation.z=side*clamp(side*swing,.013,.174);
+  }
+  petals.forEach((mesh,i)=>{
+    const v=(u-.45-.061*i)/1.607;
+    mesh.visible=p.bloom>0&&v>0&&v<1&&!view.clear;
+    if(!mesh.visible)return;
+    const a=i*2.39996,scale=.63+.31*cos(i*4.96);
+    mesh.position.set((i%2?1:-1)*(.921+1.01*sqrt(v))+.352*sin(a+v*5.4),5.46+.435*cos(a)+.77*sin(v*PI)-4.512*v,.484+1.09*sin(a+v*2.629));
+    mesh.rotation.set(a+v*5.084,a+v*2.183,v*2.31);
+    mesh.scale.setScalar(scale*p.bloom*sin(v*PI));
+  });
+  updateCamera();
+}
+// 11 · 首帧判据：先绘制，再核对三角形提交与画布上脸部、衣身的非透明像素。
+// 页面标题不把脚本解析完成或仅创建上下文当成模型加载成功。
+function paintedFrame(){
+  if(failed||gl.isContextLost()||renderer.info.render.triangles<1000)return false;
+  const pixel=new Uint8Array(4),w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+  for(const height of [4.57,3.224,1.557]){
+    const p=xyz(0,height,0).project(camera);
+    const x=Math.floor((p.x+1)*w/2),y=Math.floor((p.y+1)*h/2);
+    pixel.fill(0);gl.readPixels(x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+    if(pixel[3]<225||pixel[0]+pixel[1]+pixel[2]<21)return false;
+  }
+  return !gl.isContextLost();
+}
+let last=0;
+function draw(now){
+  if(failed)return;
+  const active=gesture||action||view.aim!==view.yaw||view.target!==view.zoom;
+  if(!active&&now-last<31){requestAnimationFrame(draw);return}
+  const dt=min(.133,max(.001,(now-last)/1000));last=now;
+  model.age+=dt;pose(dt);
+  renderer.render(scene,camera);
+  if(!failed)requestAnimationFrame(draw);
+}
+window.__studio={scene,camera,renderer,figure,shadow,outfit,view,fit,pose,get mode(){return mode},setMode(m){mode=m;pose(0)}};
+try{
+  fit();pose(0);renderer.render(scene,camera);
+  if(failed)return;
+  if(!paintedFrame()){
+    stop('未能绘出完整首帧，已显示静态小像。请开启浏览器图形加速并刷新。');return;
+  }
+  window.addEventListener('resize',fit);
+  document.body.className='ready';
+  document.title='Sayinput · 绛雪 · 3D 材质预览';
+  last=performance.now();requestAnimationFrame(draw);
+}catch(err){stop('手办绘制中断，已显示静态小像。请刷新或换用支持 WebGL 2 的浏览器。',err)}
+})();
+</script>
+<script>
+(()=>{
+'use strict';
+const buttons=[...document.querySelectorAll('#wardrobe button')];
+function select(name){
+  for(const b of buttons)b.setAttribute('aria-selected',String(b.dataset.model===name));
+  document.body.classList.toggle('outfit-mode',name==='outfit');
+  const studio=window.__studio;
+  if(studio&&studio.setMode){
+    studio.view.focusY=name==='outfit'?2.38:3.218;
+    studio.view.baseExtent=name==='outfit'?5.15:7.2;
+    studio.setMode(name);
+    studio.fit&&studio.fit();
+  }
+  document.title=name==='outfit'?'Sayinput · 服装 · 3D 预览':'Sayinput · 绛雪 · 3D 材质预览';
+}
+for(const b of buttons)b.addEventListener('click',()=>select(b.dataset.model));
+window.__selectModel=select;
+const q=new URLSearchParams(location.search),wanted=q.get('model');
+if(wanted==='outfit')select('outfit');else if(wanted==='jiangxue')select('jiangxue');
+const yaw=q.get('yaw');
+if(yaw!==null&&window.__studio){
+  const a=parseFloat(yaw)*Math.PI/180;
+  window.__studio.view.yaw=window.__studio.view.aim=a;
+  if(window.__studio.pose)window.__studio.pose(0);
+  if(window.__studio.renderer)window.__studio.renderer.render(window.__studio.scene,window.__studio.camera);
+}
+})();
+</script>
+<script src="./outfit.js"></script>
+</body>
+</html>
